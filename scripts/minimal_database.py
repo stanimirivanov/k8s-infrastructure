@@ -12,14 +12,14 @@ from pathlib import Path
 from . import bootstrap_failure as failure
 from . import consumer_runtime as runtime
 from . import (
-    database_assets,
-    database_runtime,
     host_admission,
     host_observation,
     minimal_bootstrap,
 )
 from . import minimal_database_resources as resources
 from . import minimal_network as network
+from .capabilities.database import assets as database_assets
+from .capabilities.database import runtime as database_runtime
 from .capabilities.network import assets as network_assets
 from .capabilities.network import fixtures as network_fixtures
 from .capabilities.network import resources as pod_resources

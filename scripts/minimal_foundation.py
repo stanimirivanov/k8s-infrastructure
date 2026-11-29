@@ -65,7 +65,7 @@ def _kubeadm_patches() -> dict[str, dict]:
 
 def bounded_storage_config(data: dict) -> dict:
     """Keep the pinned storage scripts and bound their generated minimal-demo Pod."""
-    from .database_assets import selection
+    from .capabilities.database.assets import selection
 
     image = selection()["images"]["kind-helper"]
     helper = yaml.safe_load(data["helperPod.yaml"])
