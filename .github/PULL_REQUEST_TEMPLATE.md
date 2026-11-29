@@ -11,6 +11,13 @@ Provider/account/region and target identity; state ownership, compatibility, cre
 
 - **Before:** Reproduction, output or previous behavior.
 - **After:** Verified result and exact commands.
+- **Changed protected paths.** For each changed path, find the last matching
+  `.github/CODEOWNERS` rule in each revision (base and pull request). List the path
+  if either revision's last matching rule is an explicit rule other than the
+  repository-wide `*` default. Write `None` if no paths qualify.
+- **Replaced checks.** For each replacement, show equivalent coverage of the
+  same inputs, targets, and failure cases with before and after commands and
+  results.
 
 `make verify` and `make validate`; live acceptance only when explicitly authorized.
 
