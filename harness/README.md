@@ -130,9 +130,9 @@ Stage the pinned Just binary and reviewed fixture revisions described in the
 [registered kind walkthrough](../docs/development/registered-kind-lifecycle.md#run-the-offline-gate).
 Use `make kind-plan-check` from the checkout root to reproduce the native
 failure. The harness forwards native output and preserves Make's status.
-A missing Make executable, unset or empty `KIND_TEST_JUST`, or a five-minute
-timeout reports incomplete evidence. Native output above 64 KiB per stream
-is marked as truncated. SIGTERM stops the Make process group and exits with
-status 143.
+A missing Make executable, unset or empty `KIND_TEST_JUST`, or a 300-second
+command timeout reports incomplete evidence. Native output above 64 KiB per
+stream is marked as truncated. On SIGTERM, the harness stops the Make process
+group, forwards partial native output, and exits with status 143.
 
 See the [harness changelog](CHANGELOG.md) for changes to guides and checks.

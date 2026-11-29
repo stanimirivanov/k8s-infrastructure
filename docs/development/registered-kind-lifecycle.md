@@ -84,6 +84,10 @@ in this checkout or in directories selected by `KIND_TEST_QUALIFIED_CHECKOUT`
 and `KIND_TEST_PRE_EXTRACTION_CHECKOUT`. The separate legacy fixture uses
 `KIND_TEST_LEGACY_JUSTFILE` or the legacy revision in the local repository.
 
+The harness gives the local Make command a 300-second watchdog. The hosted
+job's five-minute budget also includes fixture checkouts and Just setup, so
+GitHub Actions can cancel the job before the harness watchdog expires.
+
 The workflow uses its original pull request and `main` push path filters.
 For a harness-only change, use the local command or dispatch the workflow
 manually. To roll back the hosted invocation, restore `run: make kind-plan-check`

@@ -183,18 +183,24 @@ class HarnessCommandTests(TestCase):
         self.assertIn("pr-quality: Makefile: incomplete: Helm v4.1.4 is unavailable", result.stderr)
         self.assertIn("make verify exited with status 2", result.stderr)
 
-    def test_kind_plan_sigterm_stops_make(self) -> None:
-        self.assert_sigterm_stops_make("kind-plan")
+    def test_kind_plan_sigterm_forwards_partial_output_and_stops_make(self) -> None:
+        stdout, stderr = self.assert_sigterm_stops_make("kind-plan")
+
+        self.assertEqual(stdout, "partial Make stdout\n")
+        self.assertEqual(stderr, "partial Make stderr\n")
 
     def test_pr_quality_sigterm_stops_make(self) -> None:
-        self.assert_sigterm_stops_make("pr-quality")
+        self.assertEqual(self.assert_sigterm_stops_make("pr-quality"), ("", ""))
 
-    def assert_sigterm_stops_make(self, check_id: str) -> None:
+    def assert_sigterm_stops_make(self, check_id: str) -> tuple[str, str]:
         pid_file = self.checkout / "make.pid"
         env = self.install_make_fixture(
             "import os\n"
+            "import sys\n"
             "from pathlib import Path\n"
             "from time import sleep\n"
+            "print('partial Make stdout', flush=True)\n"
+            "print('partial Make stderr', file=sys.stderr, flush=True)\n"
             "pid = Path('make.pid.tmp')\n"
             "pid.write_text(str(os.getpid()), encoding='utf-8')\n"
             "pid.replace('make.pid')\n"
@@ -216,11 +222,12 @@ class HarnessCommandTests(TestCase):
                 make_pid = int(pid_file.read_text(encoding="utf-8"))
 
                 process.terminate()
-                _, stderr = process.communicate(timeout=5)
+                stdout, stderr = process.communicate(timeout=5)
 
                 with self.assertRaises(ProcessLookupError):
                     os.kill(make_pid, 0)
                 self.assertEqual(process.returncode, 128 + signal.SIGTERM, stderr)
+                return stdout, stderr
             finally:
                 process.kill()
                 process.wait(timeout=5)
