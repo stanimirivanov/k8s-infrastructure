@@ -66,6 +66,17 @@ path = "harness/tests"
 fix = "Resolve the failing behavior or fixture named in the unittest output."
 blocking = true
 
+[checks.provider-independence]
+description = "Check provider imports, source digest parity, and native tests without the harness."
+category = "computational"
+stages = ["pr"]
+dispatch = "harness.provider_independence"
+guide = "docs/development/harness.md#provider-independence"
+remediation = "harness/README.md#repair-provider-independence-failures"
+prerequisites = "Git checkout and locked Python environment. Native tests use local fixtures and loopback sockets."
+fix = "Remove provider dependencies on the harness or its adapters. Use the native diagnostics to restore archive parity."
+blocking = true
+
 [compatibility."scripts/check_docs.py"]
 check = "markdown-links"
 commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/check_docs.py"]
@@ -156,6 +167,11 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "workflows-asset / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "workflows-asset / Install Helm for pinned networking render" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
 "workflows-asset / make workflows-asset-check" = { kind = "harness", command = "make workflows-asset-check", sha256 = "7934d6221d0925f0868942c1a8a0d685c59c3cfb05e8162499c6d4f4b1ea0d82" }
+"provider-independence / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
+"provider-independence / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"provider-independence / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
+"provider-independence / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
+"provider-independence / uv run --locked --offline python -m harness check provider-independence" = { kind = "harness", command = "uv run --locked --offline python -m harness check provider-independence", sha256 = "43f2c755353786b41400a82de790d0c7b5c2a65b81a01a7c4716381eac4f2b7d" }
 
 [inventory.executable]
 "clusters/local-kind/registered-kind/run.sh" = "operational"

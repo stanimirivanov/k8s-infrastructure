@@ -31,6 +31,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Kind substrate | `make kind-baseline-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `make kind-plan-check` | Syntax-checks the Bash launcher and private modules. Exercises direct and Just commands, exact approvals, recovery, bootstrap, teardown, and reviewed plan compatibility in the dedicated offline hosted job. Set `KIND_TEST_JUST` to the absolute path of the [pinned just binary](../local-kind-opentofu.md#install-just-on-linux-amd64). |
+| Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout and the locked Python environment. |
 | PR metadata | `make pr-event-check` | Reproduce the separate CI check against `GITHUB_EVENT_PATH`; no API calls. |
 | Supply chain | `make supply-chain` | Lock consistency and known vulnerability audit; current advisory data may need network access. |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
@@ -63,6 +64,19 @@ validates the manifest and documentation and runs the Markdown and repository
 policy unit suites. The stages use the active locked environment and inspect
 tracked and unignored working-tree files, including uncommitted additions.
 Use `make verify` for the full offline suite and its native tool checks.
+
+## Provider independence
+
+The dedicated CI job archives `HEAD` after the locked environment is ready.
+The check inspects Python imports throughout `scripts/` and `tests/`. The
+manifest's compatibility adapters can import the harness. Provider modules and
+tests must be independent of those adapters and the harness.
+
+The check runs the existing provider digest command before and after removing
+`harness/` from the temporary archive. Native unittest discovery runs from
+the stripped archive with Python import paths isolated from the working tree.
+Stage the optional Just and Argo CD fixtures for a local run that includes those
+suites. Their dedicated CI checks still provide the pinned inputs.
 
 ## Check contracts
 

@@ -9,6 +9,7 @@ CHECK_DISPATCHES = {
     "focused-tests": "focused-unittest",
     "manifest-lint": "manifest-lint",
     "markdown-links": "harness.check_docs",
+    "provider-independence": "harness.provider_independence",
     "repository-policy": "harness.repository_policy",
     "script-sprawl": "harness.sprawl",
 }
