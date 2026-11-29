@@ -51,8 +51,51 @@ managers, inheritance hierarchies or speculative frameworks.
 - Use precise errors for invalid input, identity mismatch, missing prerequisite,
   timeout, dependency failure, partial operation and internal defect.
 - Do not add lint-suppression comments merely to silence findings.
-- Comments and docstrings explain contracts and non-obvious constraints rather
-  than syntax.
+
+### Python docstrings and comments
+
+- Use triple double quotes, an imperative summary that ends with a period, and
+  a blank line between the summary and any additional detail.
+  [PEP 257](https://peps.python.org/pep-0257/)
+- Use Google-style `Args`, `Returns`, `Raises`, or `Attributes` sections when
+  they help the reader. Put types in annotations. Use built-in generics such as
+  `list[str]` and `dict[str, int]` where appropriate. Describe constraints,
+  guarantees, side effects, and exceptions that callers need to handle.
+  [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
+  · [PEP 484](https://peps.python.org/pep-0484/)
+  · [PEP 585](https://peps.python.org/pep-0585/)
+- Wrap comment and docstring prose at 72 columns. Use complete sentences in
+  block comments. Keep inline comments sparse and use them to explain the reason
+  for a non-obvious constraint or workaround.
+  [PEP 8](https://peps.python.org/pep-0008/#maximum-line-length)
+- Document the purpose of public modules and the contracts of public entry
+  points and callable interfaces. Document private helpers when callers need
+  to know a non-obvious precondition or side effect. Use one sentence where it
+  conveys the contract. Trivial helpers, getters, special methods, and
+  overrides may rely on clear names, annotations, or inherited documentation.
+  Treat documented operator commands and consumer imports as public entry
+  points. Use the canonical docstrings for compatibility re-exports.
+- Treat docstrings that feed command help as part of the CLI output. Preserve
+  legacy help and diagnostics during documentation updates and verify parity
+  when editing their source.
+
+Start with the harness and compatibility code introduced by the first harness
+pull request. Apply the standard to provider modules as their package moves
+reach review.
+
+### Python documentation checks
+
+- On the Python files touched by the first harness pull request, run Ruff
+  with `D205`, `D400`, `D401`, and `W505` and a 72-column documentation
+  limit. Use the existing formatter for quote style. Review any expansion
+  of the lint scope separately.
+- Register deterministic, explanatory docstring examples with
+  `doctest.DocTestSuite` in the existing unittest suite. Use tests with
+  fixtures for filesystem, subprocess, Docker, and Kubernetes behavior.
+- Review docstrings for useful caller contracts and apply the documented
+  exemptions. Revisit `interrogate` if missing documentation becomes a
+  recurring issue. Measure the agreed public surface before proposing a
+  coverage threshold.
 
 ## Terraform and provider stacks
 

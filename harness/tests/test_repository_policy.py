@@ -1,4 +1,4 @@
-"""Regression tests for the repository's executable contributor policy."""
+"""Test the repository's executable contributor policy."""
 
 import io
 import json
@@ -49,7 +49,7 @@ class RepositoryPolicyTests(TestCase):
             self.assertTrue(
                 any("required skill sections" in error for error in check_templates(root))
             )
-            # Skill-compatible issue formats may reorder sections and add context.
+            # Issue templates may reorder the required sections.
             issue.write_text(
                 "**Repository:** k8s-infrastructure\n"
                 + "\n".join(f"## {heading}" for heading in reversed(ISSUE_HEADINGS)),

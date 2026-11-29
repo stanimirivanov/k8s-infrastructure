@@ -1,4 +1,6 @@
-"""Check local engineering policy that CI and contributors must agree on."""
+"""
+Check local engineering policy that CI and contributors must agree on.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ def _relative(root: Path, path: Path) -> str:
 
 
 def check_documentation(root: Path) -> list[str]:
-    """Check links and required summaries in selectively read documents."""
+    """Check links and the placement of required guide summaries."""
     errors = validate_links(root)
     for path in markdown_files(root):
         relative = _relative(root, path)
@@ -52,7 +54,7 @@ def check_documentation(root: Path) -> list[str]:
 
 
 def check_templates(root: Path) -> list[str]:
-    """Validate skill-compatible templates without fixing issue prose or order."""
+    """Check required templates, their sections, and identity."""
     errors: list[str] = []
     for name, expected in (
         (".github/ISSUE_TEMPLATE/work-item.md", ISSUE_HEADINGS),
@@ -79,7 +81,12 @@ def _mapping(value: object) -> Mapping[str, object]:
 
 
 def check_pr_event(event: Mapping[str, object]) -> list[str]:
-    """Validate human PR metadata without using the GitHub API."""
+    """Check a local GitHub event for a visible closing issue reference.
+
+    Return an empty list for accepted events, including Dependabot
+    pull requests. Return diagnostics for missing pull request data
+    or an absent closing reference in a human pull request.
+    """
     request = _mapping(event.get("pull_request"))
     if not request:
         return ["pull_request: event payload is missing pull_request"]
@@ -91,7 +98,7 @@ def check_pr_event(event: Mapping[str, object]) -> list[str]:
     visible = "\n".join(visible_lines(body)) if isinstance(body, str) else ""
     visible = re.sub(r"<!--[\s\S]*?-->", "", visible)
     visible = re.sub(r"`[^`]*`", "", visible)
-    # Accept local numbers and fully qualified cross-repository references.
+    # Shared infrastructure pull requests may close consumer issues.
     closing = re.compile(
         r"\b(?:closes?|fix(?:es)?|resolves?)\s+"
         r"(?:#[1-9][0-9]*|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*|"
@@ -105,7 +112,7 @@ def check_pr_event(event: Mapping[str, object]) -> list[str]:
 
 
 def check_adrs(root: Path) -> list[str]:
-    """Check ADR numbering, metadata, and index links without rewriting history."""
+    """Report invalid ADR numbering, metadata, or index entries."""
     directory = root / "docs/decisions"
     index = directory / "README.md"
     if not index.is_file():
@@ -142,7 +149,10 @@ def check_adrs(root: Path) -> list[str]:
 
 
 def check_repository(root: Path) -> list[str]:
-    """Return deterministic, actionable diagnostics for repository policy drift."""
+    """Return sorted, deduplicated diagnostics for the checkout.
+
+    Check required files, documentation, templates, and ADRs.
+    """
     root = root.resolve()
     errors: list[str] = []
     for required in (
@@ -160,6 +170,19 @@ def check_repository(root: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Check repository policy and report results to stdout.
+
+    Args:
+        argv: Arguments without the program name. Use the process
+            arguments when this is None. The PR event option reads
+            the local file named by GITHUB_EVENT_PATH.
+
+    Returns:
+        Zero when all requested checks pass or 1 for any violation.
+
+    Raises:
+        SystemExit: If argument parsing prints help or rejects input.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--pr-event",

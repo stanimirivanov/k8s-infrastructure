@@ -13,9 +13,9 @@ GITHUB_EVENT_PATH=/absolute/path/to/event.json python -m harness check repositor
 ```
 
 Use `list` and `explain` to read check stages, prerequisites, guides, and
-remediation. Run checks individually by ID. Run `lint` after editing the
-manifest to verify its check entries, documentation references, and
-compatibility adapters.
+remediation. Run checks individually by ID. `check` validates the required
+legacy adapter declarations before dispatch. `lint` validates those
+declarations and verifies that the guide and remediation references resolve.
 
 The [engineering harness guide](../docs/development/harness.md) describes the
 full verification suite and its native prerequisites. `make test` runs the

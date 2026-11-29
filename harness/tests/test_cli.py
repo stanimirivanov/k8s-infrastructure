@@ -1,4 +1,4 @@
-"""Exercise the documented harness command in a checkout without site packages."""
+"""Test harness commands without site packages."""
 
 import json
 import os

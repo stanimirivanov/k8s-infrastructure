@@ -22,7 +22,11 @@ def _string_list(value: object) -> bool:
 
 
 def check_metadata_errors(checks: object) -> list[str]:
-    """Report malformed check entries before describing or dispatching them."""
+    """Return diagnostics for invalid check metadata.
+
+    Accept an unchecked value from the TOML parser. Validate this value
+    before checking adapter declarations or file references.
+    """
     if not isinstance(checks, dict) or not checks:
         return ["checks: expected a nonempty table of checks"]
     errors = []
@@ -47,7 +51,11 @@ def check_metadata_errors(checks: object) -> list[str]:
 
 
 def compatibility_errors(checks: dict[str, dict[str, Any]], compatibility: object) -> list[str]:
-    """Validate the legacy adapter declarations without reading the checkout."""
+    """Check legacy adapter declarations without reading files.
+
+    Pass validated check metadata and the unchecked compatibility
+    table. Return diagnostics for missing or invalid declarations.
+    """
     if not isinstance(compatibility, dict):
         return ["compatibility: expected a table of legacy entry points"]
 
@@ -97,7 +105,20 @@ def _reference_error(root: Path, reference: object) -> str | None:
 def pairing_errors(
     root: Path, checks: dict[str, dict[str, Any]], compatibility: dict[str, dict[str, Any]]
 ) -> list[str]:
-    """Report broken check-to-guide, remediation, and compatibility references."""
+    """Check local guide, remediation, and adapter references.
+
+    Each check requires a guide. A blocking check also requires a
+    remediation reference.
+
+    Args:
+        root: Resolved checkout directory.
+        checks: Validated check metadata keyed by check ID.
+        compatibility: Validated adapter declarations.
+
+    Returns:
+        Diagnostics for missing references or unresolved paths and
+        headings. An empty result means all references resolve.
+    """
     errors = []
     for check_id, check in checks.items():
         fields = ["guide"]

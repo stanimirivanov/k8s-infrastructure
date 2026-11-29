@@ -1,4 +1,4 @@
-"""Validate local Markdown paths and heading anchors without network access."""
+"""Validate Markdown paths and heading anchors offline."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ EXTERNAL_SCHEMES = {"http", "https", "mailto"}
 
 
 def markdown_files(root: Path) -> list[Path]:
-    """Return repository Markdown files while excluding local/generated trees."""
+    """Return sorted Markdown paths outside ignored directories."""
     return sorted(
         path
         for path in root.rglob("*.md")
@@ -31,7 +31,7 @@ def markdown_files(root: Path) -> list[Path]:
 
 
 def visible_lines(text: str) -> list[str]:
-    """Blank fenced code while preserving line positions for diagnostics."""
+    """Blank fenced code while preserving the input line numbers."""
     lines: list[str] = []
     fence: str | None = None
     for line in text.splitlines():
@@ -45,7 +45,13 @@ def visible_lines(text: str) -> list[str]:
 
 
 def heading_anchors(text: str) -> set[str]:
-    """Return GitHub-style anchors, including suffixes for duplicate headings."""
+    """Return GitHub-style anchors for Markdown headings.
+
+    Repeated headings receive numeric suffixes.
+
+    >>> sorted(heading_anchors("# Review\\n## Review"))
+    ['review', 'review-1']
+    """
     counts: dict[str, int] = {}
     anchors: set[str] = set()
     for line in visible_lines(text):
@@ -68,7 +74,14 @@ def _targets(text: str) -> list[str]:
 
 
 def validate_links(root: Path) -> list[str]:
-    """Return diagnostics for broken, escaping, or unsupported Markdown links."""
+    """Check Markdown links within a checkout.
+
+    Accept HTTP, HTTPS, and mailto links without network access.
+
+    Returns:
+        Diagnostics for broken, escaping, or unsupported links. Each
+        diagnostic identifies its source document relative to root.
+    """
     repository = root.resolve()
     errors: list[str] = []
     for document in markdown_files(repository):
@@ -101,7 +114,11 @@ def validate_links(root: Path) -> list[str]:
 
 
 def main() -> int:
-    """Validate documentation links for the repository containing this module."""
+    """Check Markdown in the checkout that contains this module.
+
+    Print diagnostics to stdout. Return 1 if any links are invalid
+    or 0 after reporting success.
+    """
     errors = validate_links(Path(__file__).resolve().parents[1])
     for error in errors:
         print(error)

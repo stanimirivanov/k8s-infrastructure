@@ -12,6 +12,15 @@ MANIFEST = Path(__file__).with_name("manifest.toml")
 
 
 def main() -> int:
+    """Run a harness command using the process arguments.
+
+    Returns:
+        Zero for success or a failing status for invalid metadata or
+        check violations.
+
+    Raises:
+        SystemExit: If argument parsing prints help or rejects input.
+    """
     parser = argparse.ArgumentParser(prog="python -m harness", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="list registered checks and their stages")
