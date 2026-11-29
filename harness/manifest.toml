@@ -66,6 +66,18 @@ path = "harness/tests"
 fix = "Resolve the failing behavior or fixture named in the unittest output."
 blocking = true
 
+[checks.pr-quality]
+description = "Run full offline repository verification with make verify."
+category = "computational"
+stages = ["pr"]
+dispatch = "make-verify"
+guide = "docs/development/harness.md#pr-quality-verification"
+remediation = "harness/README.md#repair-pr-quality-failures"
+prerequisites = "Make, uv, the locked Python environment, and Helm v4.1.4"
+path = "Makefile"
+fix = "Stage the listed tools or address the native diagnostic and rerun make verify."
+blocking = true
+
 [checks.provider-independence]
 description = "Check provider imports, source digest parity, and native tests without the harness."
 category = "computational"
@@ -153,7 +165,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "validate / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "validate / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
 "validate / make doctor" = { kind = "harness", command = "make doctor", sha256 = "a2a553decc1a38d8a06103166c5a81b7f8a4eac57155b3f981573962a87ea06c" }
-"validate / make verify" = { kind = "harness", command = "make verify", sha256 = "2a7130c7dd7ad99e597cf03f636a2d24fcd13e0dc740136cb8699e4530c49b95" }
+"validate / uv run --locked --offline python -m harness check pr-quality" = { kind = "harness", command = "uv run --locked --offline python -m harness check pr-quality", sha256 = "3c88a92a5838bf25163a50bbfc3732909336b90081d9ded85a9137b67e1fea9a" }
 "validate / Set up pinned OpenTofu" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
 "validate / Validate kind substrate offline" = { kind = "harness", command = "scratch=$(mktemp -d \"$RUNNER_TEMP/kind-iac.XXXXXX\")", sha256 = "906bddd0874e8a19d897176b9d87e1e53162f8c2d856495bae440bb4a09f21f0" }
 "validate / Verify the baseline Argo CD overlay from pinned inputs" = { kind = "harness", command = "scratch=$(mktemp -d \"$RUNNER_TEMP/kind-baseline-argocd.XXXXXX\")", sha256 = "0d5c190eb414860fe4f4e1d9f3dbabb6d5dfe4418baf0bd95a41ad6d91060686" }

@@ -11,10 +11,10 @@ from typing import TextIO
 DIAGNOSTIC_LIMIT = 64 * 1024
 
 
-def write_diagnostics(output: bytes, stream: TextIO) -> None:
+def write_diagnostics(output: bytes, stream: TextIO, *, limit: int = DIAGNOSTIC_LIMIT) -> None:
     """Forward bounded native output to the original stream."""
-    stream.write(output[:DIAGNOSTIC_LIMIT].decode("utf-8", errors="replace"))
-    if len(output) > DIAGNOSTIC_LIMIT:
+    stream.write(output[:limit].decode("utf-8", errors="replace"))
+    if len(output) > limit:
         stream.write("\n[Native diagnostic output truncated.]\n")
     stream.flush()
 
@@ -25,6 +25,7 @@ def run_tool(
     *,
     timeout: int,
     stdout_limit: int = DIAGNOSTIC_LIMIT,
+    stderr_limit: int = DIAGNOSTIC_LIMIT,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Capture a native exit status and a bounded prefix of each stream.
@@ -54,7 +55,7 @@ def run_tool(
         stdout, stderr = bytearray(), bytearray()
         try:
             selector.register(process.stdout, selectors.EVENT_READ, (stdout, stdout_limit))
-            selector.register(process.stderr, selectors.EVENT_READ, (stderr, DIAGNOSTIC_LIMIT))
+            selector.register(process.stderr, selectors.EVENT_READ, (stderr, stderr_limit))
             while selector.get_map():
                 remaining = deadline - monotonic()
                 if remaining <= 0:

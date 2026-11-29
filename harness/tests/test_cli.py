@@ -62,6 +62,58 @@ class HarnessCommandTests(TestCase):
         self.assertIn("Remediation: harness/README.md#repair-markdown-links", explained.stdout)
         self.assertNotIn("repository-policy", explained.stdout)
 
+    def install_make_fixture(self, source: str) -> dict[str, str]:
+        make = self.checkout / "make"
+        make.write_text(f"#!{sys.executable}\n{source}", encoding="utf-8")
+        make.chmod(0o755)
+        return {**os.environ, "PATH": str(self.checkout)}
+
+    def test_pr_quality_preserves_complete_native_verify_output(self) -> None:
+        env = self.install_make_fixture(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "assert sys.argv[1:] == ['verify']\n"
+            "assert Path.cwd() == Path(__file__).parent\n"
+            "print('configuration and chart evidence')\n"
+            "print('native test evidence\\n' * 5000 + 'Ran 516 tests', file=sys.stderr)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "pr-quality", env=env)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "configuration and chart evidence\n")
+        self.assertTrue(result.stderr.endswith("Ran 516 tests\n"))
+        self.assertEqual(
+            len(result.stderr), len("native test evidence\n" * 5000 + "Ran 516 tests\n")
+        )
+
+    def test_pr_quality_preserves_native_failure_with_bounded_output(self) -> None:
+        env = self.install_make_fixture(
+            "import sys\n"
+            "print('configuration check failed', file=sys.stderr, flush=True)\n"
+            "print('x' * 600_000)\n"
+            "print('y' * 600_000, file=sys.stderr)\n"
+            "sys.exit(7)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "pr-quality", env=env)
+
+        self.assertEqual(result.returncode, 7)
+        self.assertTrue(result.stderr.startswith("configuration check failed\n"))
+        for stream in (result.stdout, result.stderr):
+            self.assertLess(len(stream), 600_000)
+            self.assertIn("Native diagnostic output truncated", stream)
+        self.assertIn("make verify exited with status 7", result.stderr)
+
+    def test_pr_quality_reports_missing_make_as_incomplete(self) -> None:
+        result = self.python(
+            "-m", "harness", "check", "pr-quality", env={**os.environ, "PATH": str(self.checkout)}
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("pr-quality: Makefile: incomplete: cannot run make verify", result.stderr)
+        self.assertIn("Remediation: harness/README.md#repair-pr-quality-failures", result.stderr)
+
     def test_markdown_check_keeps_module_and_absolute_path_commands(self) -> None:
         scripts = self.checkout / "scripts"
         scripts.mkdir()

@@ -1,5 +1,13 @@
 # Repository checks
 
+## TL;DR
+
+- Use `python -m harness list` and `explain` to find checks and prerequisites.
+- Run checks from the checkout root. Bootstrap the locked environment before
+  running the offline stages or full PR quality check.
+- Use the check's native output and the remediation sections below to diagnose
+  failures.
+
 Run these commands from the checkout root with Python 3.12 or newer. Discovery,
 manifest lint, Markdown links, and repository policy use the standard library.
 
@@ -10,6 +18,7 @@ python -m harness lint
 python -m harness check markdown-links
 python -m harness check repository-policy
 GITHUB_EVENT_PATH=/absolute/path/to/event.json python -m harness check repository-policy --pr-event
+uv run --locked --offline python -m harness check pr-quality
 uv run --locked --offline python -m harness check script-sprawl
 uv run --locked --offline python -m harness stage edit
 uv run --locked --offline python -m harness stage commit
@@ -65,6 +74,10 @@ allows restoring `python -m scripts.repository_policy --pr-event` in the
 `Validate pull request event` step together with its original inventory entry
 and exact approved fingerprint
 `53ca35903ca04e8ace236a2419435961a61f70b9d3dc97f98fe550b4e14a1223`.
+The [PR quality rollback](../docs/development/harness.md#pr-quality-verification)
+restores the `validate / make verify` inventory entry with kind `harness`,
+command `make verify`, and fingerprint
+`2a7130c7dd7ad99e597cf03f636a2d24fcd13e0dc740136cb8699e4530c49b95`.
 For an approved workflow change, review the step and update its `command` and
 `sha256` using the first command line in the workflow and the fingerprint
 reported by the check.
@@ -80,6 +93,17 @@ its blocking checks. An `incomplete` diagnostic means required evidence was
 unavailable or timed out and contributes status `2`. Use `make bootstrap` to
 stage the locked Python environment and rerun the stage with Git available.
 Once bootstrapped, the stages run without downloading tools or reaching a cluster.
+
+## Repair PR quality failures
+
+Stage Make, the locked Python environment, and Helm v4.1.4. Address the native
+diagnostic and rerun `make verify` from the checkout root to reproduce the
+failure. If no Make executable could start or the run timed out, the harness
+reports the check as incomplete. Native output above 512 KiB per stream is
+marked as truncated. Use the
+[PR quality guide](../docs/development/harness.md#pr-quality-verification)
+to replay the dedicated OpenTofu and Argo CD render checks with their staged
+inputs.
 
 ## Repair provider independence failures
 

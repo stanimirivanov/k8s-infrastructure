@@ -1,5 +1,12 @@
 # Harness changelog
 
+## PR quality verification
+
+- Routed the hosted aggregate verification step through the harness using
+  `make verify` and documented how to restore the prior invocation.
+- Retained the staged OpenTofu and pinned Argo CD render checks in the validation
+  workflow.
+
 ## Trusted-base PR metadata
 
 - Routed the hosted PR metadata job through the standard-library repository
