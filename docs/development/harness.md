@@ -4,6 +4,7 @@
 
 - Run `make bootstrap` once, `make verify` while editing, and `make validate`
   before handoff when current advisory data is available.
+- Run the harness `edit` or `commit` stage for focused offline feedback.
 - `make verify` is offline after bootstrap and validates the reviewed local
   kind and Argo CD configuration without contacting a cluster.
 - `make supply-chain` checks the lock and known vulnerabilities; advisory data
@@ -44,9 +45,24 @@ commands continue to work. The validation job calls the Make targets rather
 than repeating their individual commands. Linux run `make verify`;
 separate jobs run `make supply-chain` and the PR metadata check.
 
-Use `python -m harness list` to discover the Markdown and repository policy
-checks. The [repository checks guide](../../harness/README.md) covers individual
+Use `python -m harness list` to discover available checks and their stages.
+The [repository checks guide](../../harness/README.md) covers individual
 invocation, manifest lint, and provider-only test discovery.
+
+## Manual stages
+
+After bootstrap, run these commands from a Git checkout:
+
+```sh
+uv run --locked --offline python -m harness stage edit
+uv run --locked --offline python -m harness stage commit
+```
+
+`edit` runs Ruff lint and checks the executable inventory. `commit` also
+validates the manifest and documentation and runs the Markdown and repository
+policy unit suites. The stages use the active locked environment and inspect
+tracked and unignored working-tree files, including uncommitted additions.
+Use `make verify` for the full offline suite and its native tool checks.
 
 ## Check contracts
 
