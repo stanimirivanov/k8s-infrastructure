@@ -27,7 +27,7 @@ def read_bounded(path: Path, maximum: int = 65536) -> str:
 
 def reserve(target: Target, endpoint: str) -> dict[str, Any]:
     """Reserve exclusive private files before creating the target."""
-    from ...profile_transition_state import reject_pending
+    from .transition.state import reject_pending
 
     reject_pending(target)
     paths = [target.path(suffix) for suffix in ("owner.json", "kind.yaml", "kubeconfig")]
@@ -56,7 +56,7 @@ def reserve(target: Target, endpoint: str) -> dict[str, Any]:
 
 def load(target: Target) -> dict[str, Any]:
     """Require an exact matching ownership record and configuration."""
-    from ...profile_transition_state import reject_pending
+    from .transition.state import reject_pending
 
     reject_pending(target)
     record = json.loads(read_bounded(target.path("owner.json"), 16384))
