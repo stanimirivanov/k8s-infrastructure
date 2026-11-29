@@ -56,12 +56,13 @@ jobs:
           } >> "$GITHUB_ENV"
 
           mkdir "$scratch/bin"
-          staging="$GITHUB_WORKSPACE/harness/hosted_fixtures.py"
-          python3 "$staging" kind "$scratch/bin"
-          python3 "$staging" kubectl "$scratch/bin" --download-timeout 60
-          printf '%s/bin\n' "$scratch" >> "$GITHUB_PATH"
-
-          python3 "$staging" kind-provider "$scratch"
+          (
+            cd "$GITHUB_WORKSPACE"
+            python3 -m harness hosted-stage kind "$scratch/bin"
+            python3 -m harness hosted-stage kubectl "$scratch/bin" --download-timeout 60
+            printf '%s/bin\n' "$scratch" >> "$GITHUB_PATH"
+            python3 -m harness hosted-stage kind-provider "$scratch"
+          )
           tofu init -lockfile=readonly -input=false -backend-config="path=$scratch/cluster.tfstate"
 
       - name: Confirm vacant Docker target and save create plan

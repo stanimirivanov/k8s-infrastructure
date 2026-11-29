@@ -1,6 +1,5 @@
-"""Stage the reviewed hosted CI fixtures in caller-owned scratch space."""
+"""Stage the reviewed hosted CI fixtures in private scratch space."""
 
-import argparse
 import hashlib
 import json
 import os
@@ -11,7 +10,10 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
+from typing import BinaryIO
+
+from .native import run_tool, write_diagnostics
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,7 @@ class _Artifact:
     url: str
     sha256: str
     timeout: int
+    max_bytes: int
     mode: int
 
 
@@ -31,6 +34,7 @@ _PROVIDER_ARCHIVE = _Artifact(
     "terraform-provider-kind_0.0.4_linux_amd64.zip",
     "7c9d7a8817d0a3293e4a358d9ab88f16c69ef13c6479130e5a790c0b2d1a4e46",
     120,
+    17_000_000,
     0o444,
 )
 _ARTIFACTS = {
@@ -39,6 +43,7 @@ _ARTIFACTS = {
         "https://github.com/kubernetes-sigs/kind/releases/download/v0.31.0/kind-linux-amd64",
         "eb244cbafcc157dff60cf68693c14c9a75c4e6e6fedaf9cd71c58117cb93e3fa",
         60,
+        12_000_000,
         0o500,
     ),
     "kubectl": _Artifact(
@@ -46,6 +51,7 @@ _ARTIFACTS = {
         "https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl",
         "a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989",
         120,
+        60_000_000,
         0o500,
     ),
     "baseline-argocd": _Artifact(
@@ -54,16 +60,19 @@ _ARTIFACTS = {
         "e258ee23c3e52266d407572f4bcdfe7d9ed36cb5/manifests/install.yaml",
         "9a87f2b3e14c278f12501eb0ef5c3955b27cf05370ca425381c6a908cf85a5c5",
         120,
+        2_000_000,
         0o600,
     ),
 }
+ARTIFACT_FIXTURES = tuple(_ARTIFACTS)
 _JUST_ARCHIVE = "just-1.59.0-x86_64-unknown-linux-musl.tar.gz"
 _JUST_URL = f"https://github.com/casey/just/releases/download/1.59.0/{_JUST_ARCHIVE}"
 _JUST_CHECKSUM = _ROOT / "clusters/local-kind/iac-pilot/just-linux-amd64.sha256"
+_JUST_MAX_BYTES = 3_000_000
 
 
-def _fetch(url: str, output: Path, timeout: int) -> None:
-    subprocess.run(
+def _fetch(url: str, output: Path, timeout: int, max_bytes: int) -> None:
+    _run_native(
         [
             "curl",
             "--fail",
@@ -74,17 +83,18 @@ def _fetch(url: str, output: Path, timeout: int) -> None:
             "=https",
             "--max-time",
             str(timeout),
+            "--max-filesize",
+            str(max_bytes),
             url,
             "--output",
-            output,
+            str(output),
         ],
         timeout=timeout + 5,
-        check=True,
     )
 
 
 def _download(artifact: _Artifact, path: Path, timeout: int | None = None) -> None:
-    _fetch(artifact.url, path, timeout or artifact.timeout)
+    _fetch(artifact.url, path, timeout or artifact.timeout, artifact.max_bytes)
     with path.open("rb") as downloaded:
         digest = hashlib.file_digest(downloaded, "sha256").hexdigest()
     if digest != artifact.sha256:
@@ -110,15 +120,15 @@ def _stage_provider(destination: Path) -> None:
     if os.path.lexists(destination / "opentofu.tfrc"):
         raise FileExistsError(f"mirror configuration already exists in {destination}")
     provider = mirror / _PROVIDER
-    mirror_path = str(mirror).replace("${", "$${").replace("%{", "%%{")
     with TemporaryDirectory(dir=destination) as temporary:
         archive = Path(temporary) / _PROVIDER_ARCHIVE.filename
         _download(_PROVIDER_ARCHIVE, archive)
         config = Path(temporary) / "opentofu.tfrc"
+        # OpenTofu CLI configuration parses paths as literal strings.
         config.write_text(
             "provider_installation {\n"
             "  filesystem_mirror {\n"
-            f"    path    = {json.dumps(mirror_path, ensure_ascii=False)}\n"
+            f"    path    = {json.dumps(str(mirror), ensure_ascii=False)}\n"
             f'    include = ["{_PROVIDER}"]\n'
             "  }\n"
             "}\n",
@@ -142,16 +152,18 @@ def _stage_just(destination: Path) -> None:
         stage = Path(temporary)
         archive = stage / _JUST_ARCHIVE
         just = stage / "just"
-        _fetch(_JUST_URL, archive, 60)
-        subprocess.run(
-            ["sha256sum", "--check", "--strict", "-"],
-            cwd=stage,
-            input=ledger,
-            check=True,
-            timeout=30,
-        )
-        subprocess.run(["tar", "-xzf", archive, "just"], cwd=stage, check=True, timeout=30)
-        subprocess.run([just, "--version"], cwd=stage, check=True, timeout=10)
+        _fetch(_JUST_URL, archive, 60, _JUST_MAX_BYTES)
+        with TemporaryFile(dir=stage) as checksum:
+            checksum.write(ledger)
+            checksum.seek(0)
+            _run_native(
+                ["sha256sum", "--check", "--strict", "-"],
+                cwd=stage,
+                stdin=checksum,
+                timeout=30,
+            )
+        _run_native(["tar", "-xzf", str(archive), "just"], cwd=stage, timeout=30)
+        _run_native([str(just), "--version"], cwd=stage, timeout=10)
         archive.chmod(0o600)
         _publish_pair(archive, destination / archive.name, just, destination / just.name)
 
@@ -202,9 +214,14 @@ def _check_baseline_argo(scratch: Path) -> None:
     _run_native(["make", "kind-baseline-argo-check"], env, timeout=300)
 
 
-def _run_native(command: list[str], env: dict[str, str], *, timeout: int) -> None:
-    from .native import run_tool, write_diagnostics
-
+def _run_native(
+    command: list[str],
+    env: dict[str, str] | None = None,
+    *,
+    timeout: int,
+    cwd: Path = _ROOT,
+    stdin: BinaryIO | None = None,
+) -> None:
     limit = 512 * 1024
 
     def forward(stdout: bytes, stderr: bytes) -> None:
@@ -214,14 +231,20 @@ def _run_native(command: list[str], env: dict[str, str], *, timeout: int) -> Non
     try:
         result = run_tool(
             command,
-            _ROOT,
+            cwd,
             env=env,
+            stdin=stdin,
             timeout=timeout,
             stdout_limit=limit,
             stderr_limit=limit,
             cancel_on_sigterm=True,
             on_cancel=forward,
         )
+    except FileNotFoundError as error:
+        if error.filename != command[0]:
+            raise
+        print(f"incomplete: {command[0]}: {error.strerror}", file=sys.stderr)
+        raise subprocess.CalledProcessError(127, command) from error
     except subprocess.TimeoutExpired as error:
         forward(error.stdout or b"", error.stderr or b"")
         raise
@@ -233,7 +256,7 @@ HOSTED_CHECKS = {"kind-tofu": _check_kind_tofu, "baseline-argocd": _check_baseli
 
 
 def run_hosted_check(check: str, scratch_parent: Path) -> int:
-    """Prepare one hosted check in private scratch and run its native gate."""
+    """Stage inputs in private scratch and run the native gate."""
     try:
         with TemporaryDirectory(prefix=f"{check}.", dir=scratch_parent) as temporary:
             HOSTED_CHECKS[check](Path(temporary).resolve(strict=True))
@@ -249,22 +272,11 @@ def _shell_status(error: subprocess.CalledProcessError) -> int:
     return error.returncode if error.returncode > 0 else 128 - error.returncode
 
 
-def main() -> int:
-    """Stage the selected fixture and preserve a failing download status."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fixture", choices=("just", "kind-provider", *_ARTIFACTS))
-    parser.add_argument("destination", type=Path, help="existing private destination directory")
-    parser.add_argument(
-        "--download-timeout",
-        type=int,
-        choices=(60, 120),
-        help="override the default download limit for kind, kubectl or baseline-argocd",
-    )
-    args = parser.parse_args()
-    if args.download_timeout and args.fixture not in _ARTIFACTS:
-        parser.error("--download-timeout requires kind, kubectl or baseline-argocd")
+def run_hosted_stage(fixture: str, destination: Path, timeout: int | None) -> int:
+    """Stage a reviewed fixture and preserve a failing native status."""
+    previous_umask = os.umask(0o077)
     try:
-        destination = args.destination.resolve(strict=True)
+        destination = destination.resolve(strict=True)
         metadata = destination.stat()
         if (
             not stat.S_ISDIR(metadata.st_mode)
@@ -272,20 +284,17 @@ def main() -> int:
             or metadata.st_mode & 0o077
         ):
             raise ValueError("destination must be a private directory owned by the current user")
-        os.umask(0o077)
-        if args.fixture == "kind-provider":
+        if fixture == "kind-provider":
             _stage_provider(destination)
-        elif args.fixture == "just":
+        elif fixture == "just":
             _stage_just(destination)
         else:
-            _stage_artifact(args.fixture, destination, args.download_timeout)
+            _stage_artifact(fixture, destination, timeout)
     except subprocess.CalledProcessError as error:
         return _shell_status(error)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        print(f"{args.fixture}: {error}", file=sys.stderr)
+        print(f"{fixture}: {error}", file=sys.stderr)
         return 1
+    finally:
+        os.umask(previous_umask)
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

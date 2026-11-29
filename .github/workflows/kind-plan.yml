@@ -63,7 +63,7 @@ jobs:
           umask 077
           tools="$RUNNER_TEMP/kind-plan-tools"
           mkdir -- "$tools"
-          python3 -m harness.hosted_fixtures just "$tools"
+          python3 -m harness hosted-stage just "$tools"
           printf 'KIND_TEST_JUST=%s/just\n' "$tools" >> "$GITHUB_ENV"
       - name: Exercise registered lifecycle and reviewed legacy fixtures without cluster access
         env:

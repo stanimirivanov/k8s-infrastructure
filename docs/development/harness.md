@@ -90,11 +90,14 @@ Replay `make verify` and the dedicated Make targets with the same staged inputs.
 
 ## Hosted fixture staging
 
-From the checkout root, run `python3 -m harness.hosted_fixtures FIXTURE DESTINATION`
+From the checkout root, run `python3 -m harness hosted-stage FIXTURE DESTINATION`
 to fetch a reviewed Linux AMD64 artifact over HTTPS. Supply an existing private
-directory owned by the current user. The command verifies the pinned input
-before publishing its files. A failed download preserves curl's exit status.
-Create a fresh scratch directory before retrying setup.
+directory owned by the current user. The command limits download size and time
+for each artifact and verifies the pinned input before publishing it. Use curl
+8.4.0 or later to limit response sizes even when a server omits the length.
+A failed download preserves curl's exit status. An unavailable tool reports
+incomplete with exit status 127. Create a fresh scratch directory before
+retrying setup.
 
 | Fixture | Files and prerequisites |
 |:--|:--|
@@ -117,8 +120,10 @@ staging command and retains its own backend, module data, kubeconfig, target
 checks and cleanup.
 
 For local offline verification, provide the staged inputs explicitly and run
-the native commands in the verification tiers. The manual `edit` and `commit`
-stages do not invoke hosted fixture staging.
+the native commands in the verification tiers. The standard PR validation
+suite exercises the shared staging command offline with a local substitute
+for curl. Use the original path filters or manual dispatch to run the
+dedicated workflows with the pinned upstream inputs.
 
 For rollback, restore the original setup steps from revision `1cafb95` in
 [validate.yml](../../.github/workflows/validate.yml),

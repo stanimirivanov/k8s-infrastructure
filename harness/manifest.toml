@@ -135,7 +135,6 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 
 [inventory.python]
 "harness/__main__.py" = "harness"
-"harness/hosted_fixtures.py" = "setup"
 "scripts/argocd.py" = "operational"
 "scripts/bounded_docker.py" = "worker"
 "scripts/configuration_check.py" = "verification"
@@ -173,13 +172,13 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "offline-plan / Check out reviewed legacy fixture" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "1c8d88197fb214c5904cdedd5bfcc16ea25dd96fdbb1d20cedc838deb39ac36a" }
 "offline-plan / Check out qualified provider revision" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "db7e91297dfb78bfb68643bbdb2ed6d8dcae3879686caab4f4106ab2ce551e04" }
 "offline-plan / Check out reviewed pre-extraction lifecycle" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "d665b70b4c7057d56737991e792ef80fda8e5e675862ddca85c742a2524e6a35" }
-"offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "509b39eb6fd985f6f348a04d31098ed5d813a830ed16bddf10ea4c3817feaaa4" }
+"offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "b74d98b0894e741d97015b48b64c7da9c0f3baeea546c7a5ba3a73f3014e0c83" }
 "offline-plan / Exercise registered lifecycle and reviewed legacy fixtures without cluster access" = { kind = "harness", command = "python3 -m harness check kind-plan", sha256 = "c6af3af6f41c707f0bbe6cef2d3360e5e1f1b5b9ebababc41dbbe9e27a419915" }
 
 [inventory.ci.".github/workflows/kind-rehearsal.yml"]
 "rehearse / actions/checkout" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "123f882a760ee7835f4856d4a415a318c847739474381f4fe0f8cf20d038bbd5" }
 "rehearse / Set up pinned OpenTofu" = { kind = "declarative", command = "./.github/actions/setup-pinned-opentofu", sha256 = "ba69f178e17b465ed1c09c13a3b8fd1688d89e80eeb6669e36cf7486f014db6b" }
-"rehearse / setup" = { kind = "operational", command = "umask 077", sha256 = "41f96f6aa117a4921d2bbb5e866899e551dfdab1556622edc0bc1aa7c5fbe074" }
+"rehearse / setup" = { kind = "operational", command = "umask 077", sha256 = "86269cbf1cb21e5834648cdeeb4188e4868bcdbe0efaae5e728cdb6fa7bd68eb" }
 "rehearse / plan" = { kind = "operational", command = "umask 077", sha256 = "83d4a985e109c47471694be8476becee252edf34a908a8b9798ab1b621b0ae33" }
 "rehearse / create" = { kind = "operational", command = "umask 077", sha256 = "fd8df23b26158983a3a83fc1ffcc617d02f78604f13e6eda27bf6ceeffb88fc5" }
 "rehearse / nodes" = { kind = "operational", command = "test \"$(kubectl config current-context)\" = \"$KIND_CONTEXT\"", sha256 = "4d88f3914f78e7de39f02f6a32f94b20e873d5a48f957c9196c564ce6a581d39" }
