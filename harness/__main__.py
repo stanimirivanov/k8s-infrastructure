@@ -3,12 +3,21 @@
 import argparse
 import sys
 import tomllib
-from importlib import import_module
 from pathlib import Path
 
-from .manifest import check_metadata_errors, compatibility_errors, pairing_errors
+from .checks import manifest_errors, run_check
+from .manifest import MANUAL_STAGE_CHECKS, check_metadata_errors, compatibility_errors
 
 MANIFEST = Path(__file__).with_name("manifest.toml")
+
+
+def _manifest_failure(errors: list[str]) -> int:
+    for error in errors:
+        print(f"manifest-lint: harness/manifest.toml: {error}", file=sys.stderr)
+    print("  Fix: Correct the manifest or restore the required stage checks.", file=sys.stderr)
+    print("  Guide: docs/development/harness.md#manual-stages", file=sys.stderr)
+    print("  Remediation: harness/README.md#repair-manual-stage-failures", file=sys.stderr)
+    return 1
 
 
 def main() -> int:
@@ -30,47 +39,49 @@ def main() -> int:
     run.add_argument("check")
     run.add_argument("--pr-event", action="store_true", help="also validate PR metadata")
     commands.add_parser("lint", help="validate manifest entries and documentation references")
+    stage = commands.add_parser("stage", help="run an offline edit or commit stage")
+    stage.add_argument("stage", choices=MANUAL_STAGE_CHECKS)
     args = parser.parse_args()
 
     try:
         with MANIFEST.open("rb") as source:
             manifest = tomllib.load(source)
     except (OSError, ValueError) as error:
-        print(f"harness/manifest.toml: {error}", file=sys.stderr)
-        return 1
+        return _manifest_failure([str(error)])
 
     checks = manifest.get("checks", {})
     compatibility = manifest.get("compatibility", {})
     errors = check_metadata_errors(checks)
-    if not errors and args.command in {"check", "lint"}:
+    if not errors and args.command in {"check", "lint", "stage"}:
         errors = compatibility_errors(checks, compatibility)
+    root = MANIFEST.resolve().parents[1]
     if not errors and args.command == "lint":
-        errors = pairing_errors(MANIFEST.resolve().parents[1], checks, compatibility)
+        errors = manifest_errors(root, manifest)
     if errors:
-        for error in errors:
-            print(f"harness/manifest.toml: {error}", file=sys.stderr)
-        return 1
+        return _manifest_failure(errors)
     if args.command == "lint":
         print("Harness manifest is valid.")
         return 0
+    if args.command == "stage":
+        status = 0
+        for check_id, check in checks.items():
+            if args.stage not in check["stages"]:
+                continue
+            outcome = run_check(root, manifest, check_id)
+            if outcome == 0:
+                print(f"{check_id}: passed", flush=True)
+            elif check["blocking"]:
+                status = max(status, outcome)
+        return status
 
     if args.command != "list":
         if args.check not in checks:
             parser.error(f"unknown check {args.check!r}")
         check = checks[args.check]
         if args.command == "check":
-            dispatch = check["dispatch"]
-            if args.pr_event and dispatch != "harness.repository_policy":
+            if args.pr_event and check["dispatch"] != "harness.repository_policy":
                 run.error("--pr-event requires the repository-policy check")
-            command = import_module(dispatch).main
-            if dispatch == "harness.repository_policy":
-                status = command(["--pr-event"] if args.pr_event else [])
-            else:
-                status = command()
-            if status:
-                print(f"{args.check}: see {check.get('guide', '-')}", file=sys.stderr)
-                print(f"  Remediation: {check.get('remediation', '-')}", file=sys.stderr)
-            return status
+            return run_check(root, manifest, args.check, pr_event=args.pr_event)
         checks = {args.check: check}
     for check_id, check in checks.items():
         print(f"{check_id}: {check['description']}")

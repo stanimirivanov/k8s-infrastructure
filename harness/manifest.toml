@@ -1,3 +1,26 @@
+[checks.fast-lint]
+description = "Lint Python sources with Ruff."
+category = "computational"
+stages = ["edit", "commit"]
+dispatch = "ruff-check"
+guide = "docs/development/harness.md#manual-stages"
+remediation = "harness/README.md#repair-manual-stage-failures"
+prerequisites = "Ruff in the active locked Python environment"
+path = "pyproject.toml"
+fix = "Resolve the Ruff diagnostic or run make bootstrap and retry in the locked environment."
+blocking = true
+
+[checks.script-sprawl]
+description = "Keep executable entry points visible in the reviewed inventory."
+category = "computational"
+stages = ["edit", "commit"]
+dispatch = "harness.sprawl"
+guide = "docs/development/harness.md#extending-the-harness"
+remediation = "harness/README.md#repair-script-sprawl-violations"
+prerequisites = "Git, PyYAML in the active locked Python environment, and a Git checkout"
+fix = "Review and register the entry in harness/manifest.toml or remove unneeded logic."
+blocking = true
+
 [checks.markdown-links]
 description = "Validate local Markdown paths and heading anchors."
 category = "computational"
@@ -6,6 +29,7 @@ dispatch = "harness.check_docs"
 guide = "docs/development/harness.md#check-contracts"
 remediation = "harness/README.md#repair-markdown-links"
 prerequisites = "Python 3.12 or newer"
+fix = "Repair the local paths or heading anchors in the reported Markdown files."
 blocking = true
 
 [checks.repository-policy]
@@ -16,6 +40,30 @@ dispatch = "harness.repository_policy"
 guide = "docs/development/harness.md#check-contracts"
 remediation = "harness/README.md#repair-repository-policy-violations"
 prerequisites = "Python 3.12 or newer. With --pr-event, set GITHUB_EVENT_PATH to a local GitHub event JSON file."
+fix = "Address the repository or event rule in the native diagnostic."
+blocking = true
+
+[checks.manifest-lint]
+description = "Validate the registry and its guide and remediation references."
+category = "computational"
+stages = ["commit"]
+dispatch = "manifest-lint"
+guide = "docs/development/harness.md#extending-the-harness"
+remediation = "harness/README.md#repair-manual-stage-failures"
+prerequisites = "Python 3.12 or newer"
+fix = "Correct the manifest entry and its referenced paths or headings."
+blocking = true
+
+[checks.focused-tests]
+description = "Run the Markdown and repository policy unit suites offline."
+category = "computational"
+stages = ["commit"]
+dispatch = "focused-unittest"
+guide = "docs/development/harness.md#manual-stages"
+remediation = "harness/README.md#repair-manual-stage-failures"
+prerequisites = "Python 3.12 or newer"
+path = "harness/tests"
+fix = "Resolve the failing behavior or fixture named in the unittest output."
 blocking = true
 
 [compatibility."scripts/check_docs.py"]
@@ -25,3 +73,135 @@ commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/ch
 [compatibility."scripts/repository_policy.py"]
 check = "repository-policy"
 commands = ["python -m scripts.repository_policy", "python -m scripts.repository_policy --pr-event"]
+
+[inventory.python]
+"harness/__main__.py" = "harness"
+"scripts/argocd.py" = "operational"
+"scripts/bounded_docker.py" = "worker"
+"scripts/configuration_check.py" = "verification"
+"scripts/consumer_capacity.py" = "operational"
+"scripts/consumer_kind.py" = "operational"
+"scripts/consumer_transition.py" = "operational"
+"scripts/consumer_transition_drill.py" = "operational"
+"scripts/database.py" = "operational"
+"scripts/database_assets.py" = "worker"
+"scripts/delegated_argo.py" = "operational"
+"scripts/host_admission_cli.py" = "operational"
+"scripts/iac_pilot.py" = "operational"
+"scripts/local_kind.py" = "operational"
+"scripts/metrics_chart.py" = "verification"
+"scripts/minimal_argo.py" = "operational"
+"scripts/minimal_bootstrap.py" = "operational"
+"scripts/minimal_delegation.py" = "operational"
+"scripts/minimal_delegation_storage_worker.py" = "worker"
+"scripts/network.py" = "operational"
+"scripts/network_assets.py" = "worker"
+"scripts/resource_metrics.py" = "operational"
+"scripts/resource_peaks.py" = "operational"
+"scripts/workflows.py" = "operational"
+"tests/test_argocd.py" = "test"
+"tests/test_argocd_status.py" = "test"
+"tests/test_consumer_kind.py" = "test"
+"tests/test_local_kind.py" = "test"
+"tests/test_workflows.py" = "test"
+
+[inventory.ci.".github/workflows/kind-plan.yml"]
+"offline-plan / actions/checkout" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "123f882a760ee7835f4856d4a415a318c847739474381f4fe0f8cf20d038bbd5" }
+"offline-plan / Check out reviewed legacy fixture" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "1c8d88197fb214c5904cdedd5bfcc16ea25dd96fdbb1d20cedc838deb39ac36a" }
+"offline-plan / Check out qualified provider revision" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "db7e91297dfb78bfb68643bbdb2ed6d8dcae3879686caab4f4106ab2ce551e04" }
+"offline-plan / Check out reviewed pre-extraction lifecycle" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "d665b70b4c7057d56737991e792ef80fda8e5e675862ddca85c742a2524e6a35" }
+"offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "2a21a846cadb0630ad051c6680242977b9178b97b7e735d8243fb6cf8a3b8e27" }
+"offline-plan / Exercise registered lifecycle and reviewed legacy fixtures without cluster access" = { kind = "harness", command = "make kind-plan-check", sha256 = "b1956bbc429ddcf371c76fa709d7b3b734b1349d357ffd9c5ff7750de6e27911" }
+
+[inventory.ci.".github/workflows/kind-rehearsal.yml"]
+"rehearse / actions/checkout" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "123f882a760ee7835f4856d4a415a318c847739474381f4fe0f8cf20d038bbd5" }
+"rehearse / Set up pinned OpenTofu" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
+"rehearse / setup" = { kind = "operational", command = "umask 077", sha256 = "97bf335bd782b3298b4fcc19c5cc939ab58665ac12b9bc9544c43dbecdaff994" }
+"rehearse / plan" = { kind = "operational", command = "umask 077", sha256 = "83d4a985e109c47471694be8476becee252edf34a908a8b9798ab1b621b0ae33" }
+"rehearse / create" = { kind = "operational", command = "umask 077", sha256 = "fd8df23b26158983a3a83fc1ffcc617d02f78604f13e6eda27bf6ceeffb88fc5" }
+"rehearse / nodes" = { kind = "operational", command = "test \"$(kubectl config current-context)\" = \"$KIND_CONTEXT\"", sha256 = "4d88f3914f78e7de39f02f6a32f94b20e873d5a48f957c9196c564ce6a581d39" }
+"rehearse / probes" = { kind = "operational", command = "kubectl --context=\"$KIND_CONTEXT\" apply -f clusters/local-kind/iac-pilot/rehearsal/probes.yaml", sha256 = "5a27c23012a97a92586e55f7da955dfa54495d77532df0dda24188bfb8f7cc54" }
+"rehearse / argocd" = { kind = "operational", command = "umask 077", sha256 = "5bec8d8b82fd7f274ce5d265c7924d72251c2ec38a5086b14a3ffe9feac140d7" }
+"rehearse / repeat" = { kind = "operational", command = "tofu plan -no-color -input=false -lock-timeout=30s -detailed-exitcode \\", sha256 = "3da8f6740d330050b97ffd428c29667fcbedccc88f61f59979923544c7a54ee2" }
+"rehearse / Report target Docker inventory on failed create" = { kind = "operational", command = "format='table {{.ID}}\\t{{.Names}}\\t{{.Status}}'", sha256 = "06b6ad7f8a2da3312b9d636091be14b70d02cbf8db607e9f43fe7333a64ac95b" }
+"rehearse / Report workload status on failure" = { kind = "operational", command = "kubectl --context=\"$KIND_CONTEXT\" --request-timeout=10s -n kind-rehearsal get jobs,pods,pvc", sha256 = "4070470bf18cbe93bd0e7bbca8a89e7ea139ba4d1eb6da6248dbce545cadcd70" }
+"rehearse / destroy" = { kind = "operational", command = "umask 077", sha256 = "501654d4d8cb93423a355769fe83b40b8aeb01c1969889bb61ed5a4c147543a7" }
+"rehearse / gone" = { kind = "operational", command = "nodes=$(docker ps -aq --filter \"label=io.x-k8s.kind.cluster=$CLUSTER_NAME\")", sha256 = "255ce0cac4a4d1f4c4e76fe3a78f341c928ab58dd4093176ef96a012199eaec6" }
+"rehearse / Remove scratch saved plans" = { kind = "operational", command = "if [[ -n \"${REHEARSAL_DIR:-}\" ]]; then", sha256 = "de92f2db39462a3ad3b33991987c0cd43448aaa35b1742169c42f8fc5d98db95" }
+"rehearse / Record rehearsal results" = { kind = "operational", command = "{", sha256 = "f41bc7648b1f7fb72da88d0bdf7432f299d7d588737d0a37fa6acad46541f652" }
+
+[inventory.ci.".github/workflows/pr-metadata.yml"]
+"issue-linked-pr-metadata / Check out the trusted base revision" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "b6115cf160e58528e7af6a3d16c05bfb33759a4514be86de8a766ddc22f43725" }
+"issue-linked-pr-metadata / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "python -m scripts.repository_policy --pr-event", sha256 = "53ca35903ca04e8ace236a2419435961a61f70b9d3dc97f98fe550b4e14a1223" }
+
+[inventory.ci.".github/workflows/validate.yml"]
+"validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
+"validate / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"validate / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
+"validate / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
+"validate / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
+"validate / make doctor" = { kind = "harness", command = "make doctor", sha256 = "a2a553decc1a38d8a06103166c5a81b7f8a4eac57155b3f981573962a87ea06c" }
+"validate / make verify" = { kind = "harness", command = "make verify", sha256 = "2a7130c7dd7ad99e597cf03f636a2d24fcd13e0dc740136cb8699e4530c49b95" }
+"validate / Set up pinned OpenTofu" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
+"validate / Validate kind substrate offline" = { kind = "harness", command = "scratch=$(mktemp -d \"$RUNNER_TEMP/kind-iac.XXXXXX\")", sha256 = "906bddd0874e8a19d897176b9d87e1e53162f8c2d856495bae440bb4a09f21f0" }
+"validate / Verify the baseline Argo CD overlay from pinned inputs" = { kind = "harness", command = "scratch=$(mktemp -d \"$RUNNER_TEMP/kind-baseline-argocd.XXXXXX\")", sha256 = "0d5c190eb414860fe4f4e1d9f3dbabb6d5dfe4418baf0bd95a41ad6d91060686" }
+"supply-chain / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
+"supply-chain / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"supply-chain / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
+"supply-chain / make supply-chain" = { kind = "harness", command = "make supply-chain", sha256 = "643dba5c31712f1ce4a70fa1a1785625420f9989b8cc963d0c39b6ffc65051f6" }
+"workflows-asset / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
+"workflows-asset / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"workflows-asset / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
+"workflows-asset / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
+"workflows-asset / Install Helm for pinned networking render" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
+"workflows-asset / make workflows-asset-check" = { kind = "harness", command = "make workflows-asset-check", sha256 = "7934d6221d0925f0868942c1a8a0d685c59c3cfb05e8162499c6d4f4b1ea0d82" }
+
+[inventory.executable]
+"clusters/local-kind/registered-kind/run.sh" = "operational"
+
+[inventory.make.Makefile]
+help = "documentation"
+bootstrap = "setup"
+doctor = "diagnostics"
+fmt = "verification"
+fmt-check = "verification"
+docs-check = "verification"
+docs = "compatibility"
+check = "verification"
+test = "verification"
+configuration-check = "verification"
+workflows-asset-check = "verification"
+delegated-argo-asset-check = "verification"
+network-asset-check = "verification"
+database-asset-check = "verification"
+metrics-check = "verification"
+iac-pilot-check = "verification"
+kind-baseline-check = "verification"
+kind-baseline-argo-check = "verification"
+kind-plan-check = "verification"
+pr-event-check = "verification"
+verify = "verification"
+supply-chain = "verification"
+validate = "verification"
+
+[inventory.just.justfile]
+register = "operational"
+plan = "operational"
+apply = "operational"
+verify = "operational"
+bootstrap = "operational"
+plan-destroy = "operational"
+destroy = "operational"
+
+[inventory.just."clusters/local-kind/registered-kind/mod.just"]
+register = "operational"
+plan = "operational"
+apply = "operational"
+verify = "operational"
+bootstrap = "operational"
+plan-destroy = "operational"
+destroy = "operational"
+
+[inventory.just."clusters/local-kind/registered-kind/adapter.just"]
+_kind = "operational"

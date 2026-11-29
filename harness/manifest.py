@@ -1,16 +1,33 @@
 """Validate the harness registry and its documentation references."""
 
+import re
 from pathlib import Path
 from typing import Any
 
-CHECK_MODULES = {
+CHECK_DISPATCHES = {
+    "fast-lint": "ruff-check",
+    "focused-tests": "focused-unittest",
+    "manifest-lint": "manifest-lint",
     "markdown-links": "harness.check_docs",
     "repository-policy": "harness.repository_policy",
+    "script-sprawl": "harness.sprawl",
 }
 REQUIRED_COMPATIBILITY = {
     "scripts/check_docs.py": "markdown-links",
     "scripts/repository_policy.py": "repository-policy",
 }
+EDIT_CHECKS = ("fast-lint", "script-sprawl")
+MANUAL_STAGE_CHECKS = {
+    "edit": EDIT_CHECKS,
+    "commit": (
+        *EDIT_CHECKS,
+        "manifest-lint",
+        "markdown-links",
+        "repository-policy",
+        "focused-tests",
+    ),
+}
+KNOWN_STAGES = (*MANUAL_STAGE_CHECKS, "pr", "pr-metadata")
 
 
 def _nonempty(value: object) -> bool:
@@ -30,6 +47,7 @@ def check_metadata_errors(checks: object) -> list[str]:
     if not isinstance(checks, dict) or not checks:
         return ["checks: expected a nonempty table of checks"]
     errors = []
+    blocking_checks: dict[str, set[str]] = {stage: set() for stage in KNOWN_STAGES}
     for check_id, check in checks.items():
         if not isinstance(check, dict):
             errors.append(f"{check_id}: expected a table")
@@ -37,16 +55,27 @@ def check_metadata_errors(checks: object) -> list[str]:
         for field in ("description", "category", "prerequisites"):
             if not _nonempty(check.get(field)):
                 errors.append(f"{check_id}: {field}: expected a nonempty string")
-        if not _string_list(check.get("stages")):
+        stages = check.get("stages")
+        if not _string_list(stages):
             errors.append(f"{check_id}: stages: expected a nonempty list of stage names")
+        else:
+            for stage in stages:
+                if stage not in KNOWN_STAGES:
+                    errors.append(f"{check_id}: stages: unknown stage {stage!r}")
+                elif check.get("blocking") is True:
+                    blocking_checks[stage].add(check_id)
         dispatch = check.get("dispatch")
-        expected_dispatch = CHECK_MODULES.get(check_id)
+        expected_dispatch = CHECK_DISPATCHES.get(check_id)
         if expected_dispatch is not None and dispatch != expected_dispatch:
             errors.append(f"{check_id}: dispatch: expected {expected_dispatch!r}")
-        elif dispatch not in CHECK_MODULES.values():
-            errors.append(f"{check_id}: dispatch: expected a supported harness check module")
+        elif dispatch not in CHECK_DISPATCHES.values():
+            errors.append(f"{check_id}: dispatch: expected a supported harness check")
         if not isinstance(check.get("blocking"), bool):
             errors.append(f"{check_id}: blocking: expected a boolean")
+    for stage, required in MANUAL_STAGE_CHECKS.items():
+        for check_id in required:
+            if check_id not in blocking_checks[stage]:
+                errors.append(f"{stage}: required blocking check {check_id!r} is missing")
     return errors
 
 
@@ -75,6 +104,45 @@ def compatibility_errors(checks: dict[str, dict[str, Any]], compatibility: objec
             errors.append(f"{path}: compatibility: unknown check {check_id!r}")
         if not _string_list(adapter.get("commands")):
             errors.append(f"{path}: compatibility: expected a nonempty list of commands")
+    return errors
+
+
+def inventory_errors(inventory: object) -> list[str]:
+    """Report invalid inventory metadata before scanning files."""
+    if not isinstance(inventory, dict):
+        return ["inventory: expected a table"]
+    errors = []
+    for section in ("python", "executable", "make", "just", "ci"):
+        entries = inventory.get(section)
+        if not isinstance(entries, dict):
+            errors.append(f"inventory.{section}: expected a table")
+            continue
+        for path, entry in entries.items():
+            label = f"inventory.{section}: {path}"
+            if section in {"python", "executable"}:
+                if not _nonempty(entry):
+                    errors.append(f"{label}: expected an ownership category")
+                continue
+            if not isinstance(entry, dict):
+                errors.append(f"{label}: expected a table of individual entries")
+                continue
+            for name, details in entry.items():
+                if section != "ci":
+                    if not _nonempty(details):
+                        errors.append(f"{label}: {name}: expected an ownership category")
+                    continue
+                if not isinstance(details, dict):
+                    errors.append(f"{label}: {name}: expected a table for the step")
+                    continue
+                if details.get("kind") not in ("declarative", "harness", "setup", "operational"):
+                    errors.append(f"{label}: {name}: invalid step kind")
+                if not _nonempty(details.get("command")):
+                    errors.append(f"{label}: {name}: expected a command")
+                fingerprint = details.get("sha256")
+                if not isinstance(fingerprint, str) or not re.fullmatch(
+                    r"[a-f0-9]{64}", fingerprint
+                ):
+                    errors.append(f"{label}: {name}: expected a lowercase SHA-256 fingerprint")
     return errors
 
 
