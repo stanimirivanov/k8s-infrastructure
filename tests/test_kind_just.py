@@ -1387,6 +1387,8 @@ exec /usr/bin/mv "$@"
         self.git(self.provider, "init", "-q")
         for path in (
             Path("justfile"),
+            Path("kind.just"),
+            Path("just/kind-lifecycle.just"),
             *(BASELINE / name for name in ("main.tf", ".terraform.lock.hcl")),
         ):
             destination = self.provider / path
@@ -1538,6 +1540,117 @@ exec /usr/bin/mv "$@"
             *args,
             input_text=native,
         )
+
+    def test_discovers_grouped_recipes_without_invoking_lifecycle_tools(self):
+        for tool in ("docker", "git", "jq", "kind", "kubectl", "tofu"):
+            self.write_tool(
+                tool,
+                '#!/bin/bash\nprintf "%s\\n" "$0" >> "${0%/*}/unexpected-discovery-tool"\nexit 99\n',
+            )
+
+        bare = self.command(JUST or "just", cwd=self.provider)
+        listed = self.command(JUST or "just", "--list", "kind", cwd=self.provider)
+
+        self.assertEqual(bare.returncode, 0, bare.stderr)
+        self.assertEqual(bare.stderr, "")
+        self.assertRegex(bare.stdout, r"(?m)^\s+kind \.\.\.")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stderr, "")
+        groups = {}
+        group = ""
+        for line in listed.stdout.splitlines()[1:]:
+            entry = line.strip()
+            if entry.startswith("[") and entry.endswith("]"):
+                group = entry[1:-1]
+            elif entry and not entry.startswith("#"):
+                groups.setdefault(group, set()).add(entry.split()[0])
+        self.assertEqual(
+            groups,
+            {
+                "Registration and planning": {"register", "plan"},
+                "Provisioning and recovery": {"apply", "verify"},
+                "Argo CD": {"bootstrap"},
+                "Teardown": {"plan-destroy", "destroy"},
+            },
+        )
+        self.assertFalse((self.bin / "unexpected-discovery-tool").exists())
+        self.assertEqual(list(self.registrations.iterdir()), [])
+
+    def test_root_aliases_forward_lifecycle_arguments_and_results(self):
+        self.assert_just_lifecycle()
+
+    def test_namespaced_recipes_forward_lifecycle_arguments_and_results(self):
+        self.assert_just_lifecycle("kind")
+
+    def assert_just_lifecycle(self, *prefix: str):
+        caller = self.provider / "nested operator directory"
+        caller.mkdir()
+        registry = self.root / "private registrations"
+        registry.mkdir(mode=0o700)
+        self.env["KIND_REGISTRATIONS"] = str(registry)
+        approver = 'Reviewers\' "Operations" team'
+        approval_utc = "2026-11-28T12:32:22Z"
+        verified = "Repeat plan reports zero changes.\n"
+
+        target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
+        checkout = os.path.relpath(environment, self.provider)
+
+        def invoke(*args: str):
+            return self.command(JUST or "just", *prefix, *args, cwd=caller)
+
+        def success(*args: str):
+            result = invoke(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            return result.stdout
+
+        registration = registry / f"{target}.json"
+        self.assertEqual(success("register", target, checkout, str(candidate)), f"{registration}\n")
+        review = Path(success("plan", target, checkout).strip())
+        self.assertEqual(review.name, "REVIEW.md")
+        self.assertEqual(review.parent.parent, registry / ".plans" / target)
+        plan = review.with_name("saved.tfplan")
+        digest = hashlib.sha256(plan.read_bytes()).hexdigest()
+        self.assertEqual(
+            success("apply", target, str(plan), digest, approver, approval_utc), verified
+        )
+        self.assertEqual(success("verify", target, str(plan)), verified)
+
+        repeat_exit = self.bin / "tofu.repeat-exit"
+        repeat_exit.write_text("2\n", encoding="utf-8")
+        failed = invoke("verify", target, str(plan))
+        repeat_exit.unlink()
+        self.assertEqual(failed.returncode, 2, failed.stderr)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("Repeat plan exited 2", failed.stderr)
+
+        bootstrapped = Path(success("bootstrap", target, checkout).strip())
+        self.assertEqual(bootstrapped.name, "bootstrapped.json")
+        self.assertEqual(bootstrapped.parent.parent, review.parent.parent)
+        self.assertEqual(json.loads(bootstrapped.read_text())["target"], target)
+
+        destroy_review = Path(success("plan-destroy", target, checkout).strip())
+        self.assertEqual(destroy_review.name, "REVIEW.md")
+        self.assertEqual(destroy_review.parent.parent, review.parent.parent)
+        destroy_plan = destroy_review.with_name("saved.tfplan")
+        destroy_digest = hashlib.sha256(destroy_plan.read_bytes()).hexdigest()
+        retired = destroy_review.with_name("retired-registration.json")
+        self.assertEqual(
+            success("destroy", target, str(destroy_plan), destroy_digest, approver, approval_utc),
+            f"{retired}\n",
+        )
+        self.assertTrue(retired.exists())
+        self.assertFalse(registration.exists())
+
+        for receipt, expected_plan, expected_digest in (
+            (review.with_name("verified.json"), plan, digest),
+            (destroy_review.with_name("destroy-verified.json"), destroy_plan, destroy_digest),
+        ):
+            proof = json.loads(receipt.read_text())
+            self.assertEqual(proof["plan"], str(expected_plan))
+            self.assertEqual(proof["planSha256"], expected_digest)
+            self.assertEqual(proof["approver"], approver)
+            self.assertEqual(proof["approvalUtc"], approval_utc)
 
     def test_bootstrap_twice_uses_the_reviewed_overlay_and_records_exact_bytes(self):
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")

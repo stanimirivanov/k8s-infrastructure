@@ -9,7 +9,9 @@ on:
       - clusters/local-kind/kind-baseline/**
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
+      - just/**
       - justfile
+      - kind.just
       - tests/test_kind_just.py
   push:
     branches: [main]
@@ -20,7 +22,9 @@ on:
       - clusters/local-kind/kind-baseline/**
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
+      - just/**
       - justfile
+      - kind.just
       - tests/test_kind_just.py
   workflow_dispatch:
 
