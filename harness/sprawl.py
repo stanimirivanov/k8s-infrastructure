@@ -18,7 +18,7 @@ _GIT_TIMEOUT = 10
 _GIT_INVENTORY_LIMIT = 4 * 1024 * 1024
 _SHARED_HARNESS_COMMAND = re.compile(
     r"(?:(?:exec )?python3?|uv run --locked(?: --offline)? python) -m harness "
-    r"(?:lint|stage (?:edit|commit)|check [\w-]+(?: --pr-event)?|"
+    r"(?:lint|stage (?:edit|commit|drift)|check [\w-]+(?: --pr-event)?|"
     r'hosted-check (?:kind-tofu|baseline-argocd) "\$RUNNER_TEMP")',
     re.ASCII,
 )

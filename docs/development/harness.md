@@ -35,6 +35,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
 | PR metadata | `python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` from the trusted base checkout. Uses only the Python standard library. |
 | Supply chain | `python -m harness check supply-chain` | Runs `make supply-chain` in the dedicated hosted job. Requires Make, pinned uv, and current advisory data, which may need network access. |
+| Scheduled drift | `python -m harness stage drift` | Repeats documentation and supply-chain checks with distinct findings and incomplete outcomes. See [scheduled drift](#scheduled-drift). |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
 | Release assets | `python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires Helm v4.1.4 and HTTPS access to the approved upstream assets. |
@@ -200,6 +201,34 @@ the same uv version and advisory access. To restore the prior job invocation,
 set `run: make supply-chain` in the `supply-chain` job in
 [`.github/workflows/validate.yml`](../../.github/workflows/validate.yml) and
 restore its [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
+
+## Scheduled drift
+
+The [Deterministic drift workflow](../../.github/workflows/drift.yml) runs
+daily at 22:17 UTC on the default branch. Use **Actions → Deterministic
+drift → Run workflow** to replay it on demand. A PR changing the workflow
+file also runs the same hosted stage so maintainers can verify its wiring.
+
+The stage runs the existing Markdown links, repository policy, and Python
+supply-chain checks. Read each check's diagnostics in the run log.
+
+- Status 0 means all three checks passed.
+- Status 1 means a check completed and reported a problem. Repair the
+  reported file or lock, or review the advisory and resolve the affected
+  dependency.
+- Status 2 means some evidence is incomplete. Check the prerequisite or
+  advisory-service diagnostic and rerun. The stage still reports other
+  results, including documentation findings.
+
+Replay from an ordinary checkout with Python 3.12.14, Make, and uv 0.12.5
+using `python -m harness stage drift`. The audit queries OSV when current
+advisory data is missing from the local cache. A checkout or tool-install
+failure appears in the hosted setup step before the stage starts.
+
+To roll back the trigger, disable **Deterministic drift** in Actions or
+remove its schedule and dispatch through a PR. The individual
+`python -m harness check supply-chain`, `make docs-check`, and existing
+PR jobs are still available.
 
 ## Release asset verification
 
