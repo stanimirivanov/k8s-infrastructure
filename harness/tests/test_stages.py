@@ -16,6 +16,7 @@ FIXTURE_FILES = (
     ".github/actions/setup-pinned-opentofu/action.yml",
     ".github/ISSUE_TEMPLATE/work-item.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/workflows/drift.yml",
     ".github/workflows/kind-plan.yml",
     ".github/workflows/kind-rehearsal.yml",
     ".github/workflows/pr-metadata.yml",
@@ -343,6 +344,49 @@ class ManualHarnessTests(TestCase):
             "focused-tests",
         ):
             self.assertIn(f"{check_id}: passed", result.stdout)
+
+    def test_drift_checks_documentation_and_audit_with_distinct_outcomes(self) -> None:
+        make = self.checkout / "make"
+        uv = self.checkout / "uv"
+        uv.touch(mode=0o700)
+        env = {**environ, "PATH": str(self.checkout)}
+        diagnostics = (
+            (0, 0, "fixture audit found no vulnerabilities"),
+            (1, 2, "fixture audit found a vulnerability"),
+            (2, 2, "error: error sending request for url (https://api.osv.dev/v1/querybatch)"),
+        )
+        for stage_status, native_status, diagnostic in diagnostics:
+            with self.subTest(stage_status=stage_status):
+                make.write_text(
+                    "#!/bin/sh\n"
+                    'test "$1" = supply-chain || exit 77\n'
+                    f"echo '{diagnostic}' >&2\n"
+                    f"exit {native_status}\n",
+                    encoding="utf-8",
+                )
+                make.chmod(0o700)
+
+                result = self.harness("stage", "drift", env=env)
+                check = self.harness("check", "supply-chain", env=env)
+
+                self.assertEqual(result.returncode, stage_status, result.stderr)
+                self.assertEqual(check.returncode, native_status, check.stderr)
+                self.assertIn("markdown-links: passed", result.stdout)
+                self.assertIn("repository-policy: passed", result.stdout)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual("supply-chain: passed" in result.stdout, stage_status == 0)
+                self.assertEqual("incomplete:" in result.stderr, stage_status == 2)
+
+    def test_drift_keeps_documentation_findings_when_make_is_unavailable(self) -> None:
+        document = self.checkout / "broken.md"
+        document.write_text("[missing](absent.md)\n", encoding="utf-8")
+        result = self.harness("stage", "drift", env={**environ, "PATH": str(self.checkout)})
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("broken.md: missing link target 'absent.md'", result.stdout)
+        self.assertIn("incomplete: cannot run make supply-chain", result.stderr)
+        self.assertNotIn("supply-chain: passed", result.stdout)
+        self.assertNotIn("markdown-links: passed", result.stdout)
 
     def test_edit_preserves_native_lint_diagnostics(self) -> None:
         path = self.checkout / "scripts/broken_lint.py"

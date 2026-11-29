@@ -24,7 +24,7 @@ blocking = true
 [checks.markdown-links]
 description = "Validate local Markdown paths and heading anchors."
 category = "computational"
-stages = ["commit", "pr"]
+stages = ["commit", "pr", "drift"]
 dispatch = "harness.check_docs"
 guide = "docs/development/harness.md#check-contracts"
 remediation = "harness/README.md#repair-markdown-links"
@@ -35,7 +35,7 @@ blocking = true
 [checks.repository-policy]
 description = "Check Markdown, required guidance, contributor templates, ADRs, and optional PR metadata."
 category = "computational"
-stages = ["commit", "pr", "pr-metadata"]
+stages = ["commit", "pr", "pr-metadata", "drift"]
 dispatch = "harness.repository_policy"
 guide = "docs/development/harness.md#check-contracts"
 remediation = "harness/README.md#repair-repository-policy-violations"
@@ -104,7 +104,7 @@ blocking = true
 [checks.supply-chain]
 description = "Verify the Python lock and audit locked dependencies for known vulnerabilities."
 category = "computational"
-stages = ["pr"]
+stages = ["pr", "drift"]
 dispatch = "make-supply-chain"
 guide = "docs/development/harness.md#supply-chain-verification"
 remediation = "harness/README.md#repair-supply-chain-failures"
@@ -163,6 +163,12 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "tests/test_consumer_kind.py" = "test"
 "tests/test_local_kind.py" = "test"
 "tests/test_workflows.py" = "test"
+
+[inventory.ci.".github/workflows/drift.yml"]
+"drift / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
+"drift / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"drift / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
+"drift / Report dependency and documentation drift" = { kind = "harness", command = "exec python -m harness stage drift", sha256 = "8217f84c92a2c9730a72fc227411694b07e5d9285d42d89a0e4c8155476dc665" }
 
 [inventory.ci.".github/actions/setup-pinned-opentofu/action.yml"]
 "composite / Install OpenTofu 1.13.10" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }

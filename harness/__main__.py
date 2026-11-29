@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .checks import manifest_errors, run_check
 from .hosted_fixtures import ARTIFACT_FIXTURES, HOSTED_CHECKS, run_hosted_check, run_hosted_stage
-from .manifest import MANUAL_STAGE_CHECKS, check_metadata_errors, compatibility_errors
+from .manifest import STAGE_CHECKS, check_metadata_errors, compatibility_errors
 
 MANIFEST = Path(__file__).with_name("manifest.toml")
 
@@ -40,8 +40,8 @@ def main() -> int:
     run.add_argument("check")
     run.add_argument("--pr-event", action="store_true", help="also validate PR metadata")
     commands.add_parser("lint", help="validate manifest entries and documentation references")
-    stage = commands.add_parser("stage", help="run an offline edit or commit stage")
-    stage.add_argument("stage", choices=MANUAL_STAGE_CHECKS)
+    stage = commands.add_parser("stage", help="run an edit, commit, or drift stage")
+    stage.add_argument("stage", choices=STAGE_CHECKS)
     hosted = commands.add_parser("hosted-check", help="stage inputs and run a hosted gate")
     hosted.add_argument("check", choices=HOSTED_CHECKS)
     hosted.add_argument("scratch_parent", type=Path)
@@ -85,10 +85,13 @@ def main() -> int:
         return 0
     if args.command == "stage":
         status = 0
+        distinguish_incomplete = args.stage == "drift"
         for check_id, check in checks.items():
             if args.stage not in check["stages"]:
                 continue
-            outcome = run_check(root, manifest, check_id)
+            outcome = run_check(
+                root, manifest, check_id, distinguish_incomplete=distinguish_incomplete
+            )
             if outcome == 0:
                 print(f"{check_id}: passed", flush=True)
             elif check["blocking"]:

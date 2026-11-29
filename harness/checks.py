@@ -55,6 +55,7 @@ def _run_native(
     tool: str,
     timeout: int,
     diagnostic_limit: int = DIAGNOSTIC_LIMIT,
+    distinguish_incomplete: bool = False,
 ) -> int:
     path = check.get("path", ".")
     pr_quality = check_id == "pr-quality"
@@ -84,6 +85,7 @@ def _run_native(
     forward_diagnostics(result.stdout, result.stderr)
     status = result.returncode
     if status:
+        incomplete = False
         reason = f"{tool} exited with status {status}"
         if check_id in {"pr-quality", "workflows-asset"} and shutil.which("helm") is None:
             print(
@@ -97,22 +99,36 @@ def _run_native(
             )
         if check_id in {"supply-chain", "workflows-asset"} and shutil.which("uv") is None:
             print(f"{check_id}: {path}: incomplete: uv is unavailable on PATH", file=sys.stderr)
+            incomplete = True
         elif check_id == "supply-chain" and any(
             diagnostic.fullmatch(line)
             for line in result.stderr.splitlines()
             for diagnostic in _OSV_UNAVAILABLE_DIAGNOSTICS
         ):
             reason = f"incomplete: OSV advisory data unavailable ({reason})"
+            incomplete = True
+        elif distinguish_incomplete and status < 0:
+            reason = f"incomplete: {tool} stopped by signal {-status}"
+            incomplete = True
         _report(check_id, check, path, reason)
+        if distinguish_incomplete:
+            return 2 if incomplete else 1
     return status if status >= 0 else 128 - status
 
 
 def run_check(
-    root: Path, manifest: dict[str, Any], check_id: str, *, pr_event: bool = False
+    root: Path,
+    manifest: dict[str, Any],
+    check_id: str,
+    *,
+    pr_event: bool = False,
+    distinguish_incomplete: bool = False,
 ) -> int:
     """Run one check with native diagnostics and exit status.
 
-    Report unavailable required evidence as incomplete with status 2.
+    Report unavailable required evidence as incomplete. With
+    distinguish_incomplete, reserve status 2 for incomplete evidence
+    and return 1 for a completed check reporting findings.
     """
     check = manifest["checks"][check_id]
     dispatch = check["dispatch"]
@@ -203,6 +219,7 @@ def run_check(
             ["make", "supply-chain"],
             tool="make supply-chain",
             timeout=600,
+            distinguish_incomplete=distinguish_incomplete,
         )
     elif dispatch == "make-workflows-asset-check":
         return _run_native(
@@ -215,10 +232,16 @@ def run_check(
         )
     else:
         command = import_module(dispatch).main
-        if dispatch == "harness.repository_policy":
-            status = command(["--pr-event"] if pr_event else [])
-        else:
-            status = command()
+        try:
+            if dispatch == "harness.repository_policy":
+                status = command(["--pr-event"] if pr_event else [])
+            else:
+                status = command()
+        except (OSError, UnicodeError) as error:
+            if not distinguish_incomplete:
+                raise
+            _report(check_id, check, check.get("path", "."), f"incomplete: {error}")
+            return 2
     if status:
         _report(check_id, check, check.get("path", "."), check["description"])
     return status

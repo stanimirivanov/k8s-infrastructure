@@ -32,7 +32,11 @@ MANUAL_STAGE_CHECKS = {
         "focused-tests",
     ),
 }
-KNOWN_STAGES = (*MANUAL_STAGE_CHECKS, "pr", "pr-metadata")
+STAGE_CHECKS = {
+    **MANUAL_STAGE_CHECKS,
+    "drift": ("markdown-links", "repository-policy", "supply-chain"),
+}
+KNOWN_STAGES = (*STAGE_CHECKS, "pr", "pr-metadata")
 
 
 def _nonempty(value: object) -> bool:
@@ -77,7 +81,7 @@ def check_metadata_errors(checks: object) -> list[str]:
             errors.append(f"{check_id}: dispatch: expected a supported harness check")
         if not isinstance(check.get("blocking"), bool):
             errors.append(f"{check_id}: blocking: expected a boolean")
-    for stage, required in MANUAL_STAGE_CHECKS.items():
+    for stage, required in STAGE_CHECKS.items():
         for check_id in required:
             if check_id not in blocking_checks[stage]:
                 errors.append(f"{stage}: required blocking check {check_id!r} is missing")
