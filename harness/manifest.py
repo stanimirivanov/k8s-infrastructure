@@ -10,6 +10,7 @@ CHECK_DISPATCHES = {
     "kind-plan": "make-kind-plan-check",
     "manifest-lint": "manifest-lint",
     "markdown-links": "harness.check_docs",
+    "model-review": "harness.model_review",
     "pr-quality": "make-verify",
     "provider-independence": "harness.provider_independence",
     "repository-policy": "harness.repository_policy",
@@ -36,7 +37,7 @@ STAGE_CHECKS = {
     **MANUAL_STAGE_CHECKS,
     "drift": ("markdown-links", "repository-policy", "supply-chain"),
 }
-KNOWN_STAGES = (*STAGE_CHECKS, "pr", "pr-metadata")
+KNOWN_STAGES = (*STAGE_CHECKS, "pr", "pr-metadata", "advisory")
 
 
 def _nonempty(value: object) -> bool:

@@ -51,6 +51,7 @@ FIXTURE_DOCUMENTS = {
         "## Release asset verification\n\n"
         "## Provider independence\n\n## Extending the harness\n"
     ),
+    "docs/development/model-review-qualification.md": "# Advisory model review\n",
     "docs/development/registered-kind-lifecycle.md": "# Registered kind\n\n## Run the offline gate\n",
     "harness/README.md": (
         "# Checks\n\n## TL;DR\n\n## Repair Markdown links\n\n"
