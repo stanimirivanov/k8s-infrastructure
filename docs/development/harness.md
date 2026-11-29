@@ -32,7 +32,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `make kind-plan-check` | Syntax-checks the Bash launcher and private modules. Exercises direct and Just commands, exact approvals, recovery, bootstrap, teardown, and reviewed plan compatibility in the dedicated offline hosted job. Set `KIND_TEST_JUST` to the absolute path of the [pinned just binary](../local-kind-opentofu.md#install-just-on-linux-amd64). |
 | Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
-| PR metadata | `make pr-event-check` | Reproduce the separate CI check against `GITHUB_EVENT_PATH`; no API calls. |
+| PR metadata | `python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` from the trusted base checkout. Uses only the Python standard library. |
 | Supply chain | `make supply-chain` | Lock consistency and known vulnerability audit; current advisory data may need network access. |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
@@ -103,11 +103,25 @@ explicit exception to the general major-version action preference.
 The [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate)
 lists the local Git fixtures used by `make kind-plan-check`.
 
-The metadata workflow validates a visible closing issue link in human PR bodies.
-Titles and branches follow the selected skill without a repository-specific syntax.
-Dependabot remains exempt. The workflow reads the trusted base revision; a migration
-PR must satisfy the old base policy until this change merges. Retain its existing
-job identity so required checks continue to resolve.
+The metadata workflow checks repository policy at the exact trusted base SHA
+and validates a visible closing issue link in human PR bodies. Titles and
+branches follow the selected skill without a repository-specific syntax.
+Dependabot is exempt from the issue link requirement.
+
+To replay the job, check out its exact trusted base SHA and set
+`GITHUB_EVENT_PATH` to a local event JSON file. From the checkout root, run the
+command in the `Validate pull request event` step of
+[`.github/workflows/pr-metadata.yml`](../../.github/workflows/pr-metadata.yml)
+at that SHA. The pre-migration workflow uses
+`python -m scripts.repository_policy --pr-event`, and the migrated workflow uses
+`python -m harness check repository-policy --pr-event`. The two commands can
+format stderr differently.
+
+If the base revision lacks the harness entry point or the job runs additional
+checks, restore `python -m scripts.repository_policy --pr-event` in the workflow
+and its matching inventory entry in `harness/manifest.toml`. Replay the same
+event with the restored command. `make pr-event-check` also runs the legacy
+command through the locked environment.
 
 `make configuration-check` validates the exact checked-in Perfeng compatibility
 profile, isolated consumer profile/budgets and pinned Argo CD selection. It reads only repository-owned configuration and

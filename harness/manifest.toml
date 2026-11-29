@@ -144,7 +144,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 [inventory.ci.".github/workflows/pr-metadata.yml"]
 "issue-linked-pr-metadata / Check out the trusted base revision" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "b6115cf160e58528e7af6a3d16c05bfb33759a4514be86de8a766ddc22f43725" }
 "issue-linked-pr-metadata / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
-"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "python -m scripts.repository_policy --pr-event", sha256 = "53ca35903ca04e8ace236a2419435961a61f70b9d3dc97f98fe550b4e14a1223" }
+"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "python -m harness check repository-policy --pr-event", sha256 = "beca0cab2f2380a2efaf2f54090a105a4643a4b08c3cf78006ef500525d81d62" }
 
 [inventory.ci.".github/workflows/validate.yml"]
 "validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }

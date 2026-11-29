@@ -60,9 +60,14 @@ Register each workflow step by file, job, and step ID or name. For an unnamed
 step the inventory uses the action name or first command line. Register a new
 verification step as `harness` and use a single `python -m harness` invocation.
 Exact legacy verification steps retain their approved fingerprints until their
-hosted migration. For an approved workflow change, review the step and update
-its `command` and `sha256` using the first command line in the workflow and the
-fingerprint reported by the check.
+hosted migration. The [PR metadata rollback](../docs/development/harness.md#check-contracts)
+allows restoring `python -m scripts.repository_policy --pr-event` in the
+`Validate pull request event` step together with its original inventory entry
+and exact approved fingerprint
+`53ca35903ca04e8ace236a2419435961a61f70b9d3dc97f98fe550b4e14a1223`.
+For an approved workflow change, review the step and update its `command` and
+`sha256` using the first command line in the workflow and the fingerprint
+reported by the check.
 The fingerprint binds the command or action and its step inputs, including
 multiline shell.
 The hosted kind rehearsal steps are registered individually as operational.
