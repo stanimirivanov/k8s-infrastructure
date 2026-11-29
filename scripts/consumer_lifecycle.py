@@ -110,7 +110,7 @@ def create(target: Target) -> dict[str, Any]:
     if target.name in runtime.clusters(target):
         raise ValueError("Named consumer cluster already exists; refusing adoption")
     if target.profile in NETWORK_PROFILES:
-        from .network_runtime import listener_available
+        from .capabilities.network.runtime import listener_available
 
         listener_available(target)
     record = state.reserve(target, endpoint)
@@ -165,7 +165,7 @@ def create(target: Target) -> dict[str, Any]:
 
         configure(target)
         if target.profile in NETWORK_PROFILES:
-            from .network_runtime import install
+            from .capabilities.network.runtime import install
 
             install(target)
         return finish_creation(target, record)
