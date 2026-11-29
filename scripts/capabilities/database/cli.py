@@ -34,7 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.action == "asset-check":
-            from ...minimal_database_resources import rendered_bounds, required_images
+            from ...providers.local_kind.minimal_demo.database.resources import (
+                rendered_bounds,
+                required_images,
+            )
 
             assets = download()
             with tempfile.TemporaryDirectory(prefix="database-assets-") as directory:
@@ -89,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(
                         "Minimal-demo requires the original admission request and current host ID"
                     )
-                from ...minimal_database import qualify
+                from ...providers.local_kind.minimal_demo.database.qualification import qualify
                 from ...providers.local_kind.state import read_bounded
 
                 result = qualify(target, json.loads(read_bounded(args.request)), args.host_id)
