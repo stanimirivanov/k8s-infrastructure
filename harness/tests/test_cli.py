@@ -316,6 +316,39 @@ class HarnessCommandTests(TestCase):
         self.assertIn("make supply-chain exited with status 2", harness.stderr)
         self.assertNotIn("incomplete:", harness.stderr)
 
+    def test_workflows_asset_preserves_native_success(self) -> None:
+        env = self.install_make_fixture(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "assert sys.argv[1:] == ['workflows-asset-check']\n"
+            "assert Path.cwd() == Path(__file__).resolve().parent\n"
+            "print('native release asset verification')\n"
+            "print('native render diagnostics', file=sys.stderr)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "workflows-asset", env=env)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "native release asset verification\n")
+        self.assertEqual(result.stderr, "native render diagnostics\n")
+
+    def test_workflows_asset_preserves_native_failure(self) -> None:
+        env = self.install_make_fixture(
+            "import sys\n"
+            "assert sys.argv[1:] == ['workflows-asset-check']\n"
+            "print('Pinned networking Helm render failed; no cluster access performed')\n"
+            "print('make: *** [network-asset-check] Error 1', file=sys.stderr)\n"
+            "sys.exit(2)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "workflows-asset", env=env)
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Pinned networking Helm render failed", result.stdout)
+        self.assertTrue(result.stderr.startswith("make: *** [network-asset-check] Error 1\n"))
+        self.assertIn("workflows-asset: Makefile: make workflows-asset-check exited", result.stderr)
+        self.assertIn("harness/README.md#repair-release-asset-failures", result.stderr)
+
     def test_kind_plan_sigterm_forwards_partial_output_and_stops_make(self) -> None:
         stdout, stderr = self.assert_sigterm_stops_make("kind-plan")
 
@@ -327,6 +360,12 @@ class HarnessCommandTests(TestCase):
 
     def test_supply_chain_sigterm_forwards_partial_output_and_stops_make(self) -> None:
         stdout, stderr = self.assert_sigterm_stops_make("supply-chain")
+
+        self.assertEqual(stdout, "partial Make stdout\n")
+        self.assertEqual(stderr, "partial Make stderr\n")
+
+    def test_workflows_asset_sigterm_forwards_partial_output_and_stops_make(self) -> None:
+        stdout, stderr = self.assert_sigterm_stops_make("workflows-asset")
 
         self.assertEqual(stdout, "partial Make stdout\n")
         self.assertEqual(stderr, "partial Make stderr\n")

@@ -45,6 +45,7 @@ FIXTURE_DOCUMENTS = {
     "docs/development/harness.md": (
         "# Harness\n\n## TL;DR\n\n## Manual stages\n\n## Check contracts\n\n"
         "## PR quality verification\n\n## Supply chain verification\n\n"
+        "## Release asset verification\n\n"
         "## Provider independence\n\n## Extending the harness\n"
     ),
     "docs/development/registered-kind-lifecycle.md": "# Registered kind\n\n## Run the offline gate\n",
@@ -53,6 +54,7 @@ FIXTURE_DOCUMENTS = {
         "## Repair repository policy violations\n\n"
         "## Repair script-sprawl violations\n\n## Repair manual stage failures\n\n"
         "## Repair PR quality failures\n\n## Repair supply chain failures\n\n"
+        "## Repair release asset failures\n\n"
         "## Repair provider independence failures\n\n"
         "## Repair registered kind plan failures\n"
     ),

@@ -58,6 +58,7 @@ def _run_native(
 ) -> int:
     path = check.get("path", ".")
     pr_quality = check_id == "pr-quality"
+    forward_on_cancel = check_id in {"kind-plan", "supply-chain", "workflows-asset"}
 
     def forward_diagnostics(stdout: bytes, stderr: bytes) -> None:
         write_diagnostics(stdout, sys.stdout, limit=diagnostic_limit)
@@ -70,8 +71,8 @@ def _run_native(
             timeout=timeout,
             stdout_limit=diagnostic_limit,
             stderr_limit=diagnostic_limit,
-            cancel_on_sigterm=check_id in {"kind-plan", "pr-quality", "supply-chain"},
-            on_cancel=forward_diagnostics if check_id in {"kind-plan", "supply-chain"} else None,
+            cancel_on_sigterm=pr_quality or forward_on_cancel,
+            on_cancel=forward_diagnostics if forward_on_cancel else None,
         )
     except subprocess.TimeoutExpired as error:
         forward_diagnostics(error.output or b"", error.stderr or b"")
@@ -201,6 +202,15 @@ def run_check(
             check,
             ["make", "supply-chain"],
             tool="make supply-chain",
+            timeout=600,
+        )
+    elif dispatch == "make-workflows-asset-check":
+        return _run_native(
+            root,
+            check_id,
+            check,
+            ["make", "workflows-asset-check"],
+            tool="make workflows-asset-check",
             timeout=600,
         )
     else:

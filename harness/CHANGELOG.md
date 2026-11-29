@@ -6,6 +6,13 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Release asset verification
+
+- Routed the hosted release asset job through `make workflows-asset-check`
+  using the harness. Recorded the native command and inventory for rollback.
+- Preserved the job's pinned input checks, native render evidence, and failure
+  status.
+
 ## Supply chain verification
 
 - Routed the hosted supply-chain job through the existing `make supply-chain`

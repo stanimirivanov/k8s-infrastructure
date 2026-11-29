@@ -113,6 +113,18 @@ path = "Makefile"
 fix = "Address the native lock or audit diagnostic and rerun make supply-chain with advisory data available."
 blocking = true
 
+[checks.workflows-asset]
+description = "Verify pinned Argo, networking, and database release assets and their renders."
+category = "computational"
+stages = ["pr"]
+dispatch = "make-workflows-asset-check"
+guide = "docs/development/harness.md#release-asset-verification"
+remediation = "harness/README.md#repair-release-asset-failures"
+prerequisites = "Make, uv 0.12.5, locked Python dependencies, Helm v4.1.4, and HTTPS access to pinned upstream release assets"
+path = "Makefile"
+fix = "Address the native download, integrity, inventory, or render diagnostic and rerun make workflows-asset-check."
+blocking = true
+
 [compatibility."scripts/check_docs.py"]
 check = "markdown-links"
 commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/check_docs.py"]
@@ -202,7 +214,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "workflows-asset / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "workflows-asset / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "workflows-asset / Install Helm for pinned networking render" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
-"workflows-asset / make workflows-asset-check" = { kind = "harness", command = "make workflows-asset-check", sha256 = "7934d6221d0925f0868942c1a8a0d685c59c3cfb05e8162499c6d4f4b1ea0d82" }
+"workflows-asset / uv run --locked --offline python -m harness check workflows-asset" = { kind = "harness", command = "uv run --locked --offline python -m harness check workflows-asset", sha256 = "c0a06e37d41e43fc0667ba3b981305625b89a39b6e01824acc8154249d5b9487" }
 "provider-independence / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
 "provider-independence / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "provider-independence / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
