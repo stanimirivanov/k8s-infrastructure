@@ -77,7 +77,9 @@ locator, explicit local Docker socket, and dedicated absolute paths.
 Set `ENVIRONMENT` and `CANDIDATE` to the absolute paths to the chosen
 checkout root and candidate. With the pinned Just binary from the
 [installation procedure](local-kind-opentofu.md#install-just-on-linux-amd64),
-run from the infrastructure checkout.
+run from the infrastructure checkout. Use `just` for command discovery and
+`just --list kind` for grouped lifecycle recipes. Both `just register` and
+`just kind register` accept the same arguments, as do the other lifecycle verbs.
 
 ```bash
 just register stargazer/sandbox "$ENVIRONMENT" "$CANDIDATE"
