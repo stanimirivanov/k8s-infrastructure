@@ -63,10 +63,13 @@ the exact generated cluster name (`<consumer>-local`) and `artifactDigest` to:
 uv run --locked --offline python -m scripts.minimal_bootstrap source-digest
 ```
 
-This digest hashes the actual Python scripts, kind profiles, pinned provider
-release inventories and dependency lock, including uncommitted changes. Retain the reviewed
-Git revision or release alongside this receipt. Source or networking pin changes
-require regenerating the request. The receipt binds profile digest, node digest, tooling versions,
+This digest binds relative paths and bytes for provider Python under
+`scripts/`, including nested capability packages, plus kind profiles, pinned
+provider release inventories and the dependency lock. It includes uncommitted
+changes. Keep the reviewed provider revision, its request and its receipts
+together. Resume an in-flight run with the revision that issued them. When
+adopting a different revision, compute its digest and generate a fresh request
+for a fresh run. The receipt binds profile digest, node digest, tooling versions,
 request/admission digest, boot identity, target, owner nonce and immutable IDs.
 
 Reserve exactly 12GiB as uncredited `workload` memory for the absent nodes. Keep

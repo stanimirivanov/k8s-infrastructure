@@ -6,9 +6,9 @@ import json
 import secrets
 import time
 
+from .capabilities.delegated_argo.config import Delegation
+from .capabilities.delegated_argo.policy import resource, stamp
 from .consumer_profile import Target
-from .delegated_argo_config import Delegation
-from .delegated_argo_policy import resource, stamp
 from .kubernetes import contains, kube, reference
 from .local_kind import CommandFailure
 
@@ -89,7 +89,11 @@ def documents_for(delegation: Delegation) -> list[dict]:
 
 
 def read_fence(target: Target, delegation: Delegation) -> dict:
-    from .delegated_argo_runtime import read_resources, verify_ownership, verify_security
+    from .capabilities.delegated_argo.runtime import (
+        read_resources,
+        verify_ownership,
+        verify_security,
+    )
 
     expected = documents_for(delegation)
     found = read_resources(target, expected)

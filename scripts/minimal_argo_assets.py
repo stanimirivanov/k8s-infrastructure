@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import yaml
 
-from .delegated_argo_config import Delegation
+from .capabilities.delegated_argo.config import Delegation
 from .kubernetes import reference
 from .network_resources import resources
 

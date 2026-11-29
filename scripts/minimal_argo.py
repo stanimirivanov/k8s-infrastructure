@@ -18,8 +18,6 @@ import yaml
 from . import bootstrap_failure as failure
 from . import (
     consumer_lifecycle,
-    delegated_argo_config,
-    delegated_argo_runtime,
     minimal_argo_assets,
     minimal_argo_fence,
     minimal_argo_qualification,
@@ -28,10 +26,12 @@ from . import (
 )
 from . import consumer_runtime as runtime
 from . import minimal_bootstrap as bootstrap
+from .capabilities.delegated_argo import config as delegated_argo_config
+from .capabilities.delegated_argo import runtime as delegated_argo_runtime
+from .capabilities.delegated_argo.config import Delegation, labels
+from .capabilities.delegated_argo.render import render
 from .consumer_profile import MINIMAL_PROFILE, Target, identity
 from .consumer_state import read_bounded
-from .delegated_argo_config import Delegation, labels
-from .delegated_argo_render import render
 from .host_admission import digest
 from .kubernetes import contains, kube, reference
 from .minimal_network import check_failure_events, save_receipt, staged_images, verify_pod_authority

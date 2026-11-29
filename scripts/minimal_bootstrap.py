@@ -159,7 +159,7 @@ def source_digest(
     """Bind actual executable source, profiles and lock, including uncommitted changes."""
     paths = sorted(
         [
-            *(ROOT / "scripts").glob("*.py"),
+            *(ROOT / "scripts").rglob("*.py"),
             *(ROOT / "clusters/local-kind").rglob("*.yaml"),
             ROOT / "uv.lock",
         ]
@@ -173,7 +173,7 @@ def source_digest(
     if database_release is None:
         database_release = (ROOT / database_path).read_bytes()
     manifest[str(database_path)] = hashlib.sha256(database_release).hexdigest()
-    from .delegated_argo_config import SELECTION_PATH as argo_selection_path
+    from .capabilities.delegated_argo.config import SELECTION_PATH as argo_selection_path
 
     manifest[str(argo_selection_path)] = hashlib.sha256(
         (ROOT / argo_selection_path).read_bytes()

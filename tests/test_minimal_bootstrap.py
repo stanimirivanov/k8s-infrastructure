@@ -41,7 +41,7 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "alias"):
             bootstrap.verify_stores(value, observed, {})
 
-    def test_provider_pins_change_refuses_prior_artifact_before_provider_access(self):
+    def test_provider_input_changes_refuse_prior_artifact_before_provider_access(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
@@ -51,7 +51,8 @@ class AdmissionTests(unittest.TestCase):
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo", 18443)
         selections = (bootstrap.NETWORK_RELEASE_PATH, RELEASE_PATH, SELECTION_PATH)
-        for changed in selections:
+        nested = Path("scripts/capabilities/delegated_argo/config.py")
+        for changed in (*selections, nested):
             with self.subTest(changed=changed), TemporaryDirectory() as root:
                 with patch.object(bootstrap, "ROOT", Path(root)):
                     for relative in selections:
@@ -61,10 +62,14 @@ class AdmissionTests(unittest.TestCase):
                             (Path(__file__).resolve().parents[1] / relative).read_bytes()
                         )
                     (Path(root) / "uv.lock").touch()
+                    provider = Path(root) / nested
+                    provider.parent.mkdir(parents=True)
+                    provider.write_bytes(b"# Reviewed provider source\n")
                     value = request()
                     value.update(target=target.name, artifactDigest=bootstrap.source_digest())
                     inventory = Path(root) / changed
                     inventory.write_bytes(inventory.read_bytes() + b"\n")
+                    self.assertNotEqual(value["artifactDigest"], bootstrap.source_digest())
                     with (
                         patch.object(bootstrap.state, "load") as load,
                         self.assertRaisesRegex(ValueError, "artifact"),

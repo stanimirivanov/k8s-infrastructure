@@ -6,9 +6,9 @@ import json
 from copy import deepcopy
 
 from . import consumer_runtime as runtime
+from .capabilities.delegated_argo.policy import resource
 from .consumer_profile import LABEL, Target
 from .database_qualification import cluster, pvc, uid_delete
-from .delegated_argo_policy import resource
 from .kubernetes import kube
 from .local_kind import CommandFailure
 from .minimal_delegation_policy import (

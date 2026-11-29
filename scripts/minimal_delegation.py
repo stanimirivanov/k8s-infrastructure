@@ -26,9 +26,9 @@ from . import consumer_runtime as runtime
 from . import (
     minimal_delegation_probe as probe,
 )
+from .capabilities.delegated_argo.policy import resource
 from .consumer_profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
 from .consumer_state import read_bounded
-from .delegated_argo_policy import resource
 from .kubernetes import kube, reference
 from .minimal_delegation_policy import (
     ATTEMPT_LABEL,

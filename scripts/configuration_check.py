@@ -6,11 +6,11 @@ from . import (
     argocd,
     consumer_profile,
     database_assets,
-    delegated_argo_config,
     local_kind,
     network_assets,
     workflows,
 )
+from .capabilities.delegated_argo import config as delegated_argo_config
 
 
 def main() -> int:
