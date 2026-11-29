@@ -227,6 +227,8 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 
 [inventory.executable]
 "clusters/local-kind/registered-kind/run.sh" = "operational"
+"harness/hooks/commit" = "harness"
+"harness/hooks/edit" = "harness"
 
 [inventory.make.Makefile]
 help = "documentation"

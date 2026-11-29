@@ -6,6 +6,12 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Opt-in local hooks
+
+- Added thin local adapters for the manual edit and commit stages.
+- Documented adding and removing the adapters through existing editor, agent,
+  and Git hook configurations.
+
 ## Hosted fixture staging
 
 - Shared staging for the reviewed Just, kind, kubectl, kind provider and

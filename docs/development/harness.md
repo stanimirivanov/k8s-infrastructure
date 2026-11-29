@@ -4,7 +4,7 @@
 
 - Run `make bootstrap` once, `make verify` while editing, and `make validate`
   before handoff when current advisory data is available.
-- Run the harness `edit` or `commit` stage for focused offline feedback.
+- Run `edit` or `commit` for focused offline feedback, or opt in to local hooks.
 - `make verify` is offline after bootstrap and validates the reviewed local
   kind and Argo CD configuration without contacting a cluster.
 - `make supply-chain` checks the lock and known vulnerabilities; advisory data
@@ -64,6 +64,52 @@ validates the manifest and documentation and runs the Markdown and repository
 policy unit suites. The stages use the active locked environment and inspect
 tracked and unignored working-tree files, including uncommitted additions.
 Use `make verify` for the full offline suite and its native tool checks.
+
+## Opt-in local hooks
+
+After `make bootstrap`, make the pinned `uv` executable available on the
+hook process's `PATH`. Add the command to your existing local setup for this
+checkout. Both adapters run the corresponding offline stage and return its
+exit status.
+
+- **Edit.** Add the absolute path to
+  [`harness/hooks/edit`](../../harness/hooks/edit) as an after-edit command in
+  your editor or agent. Call the adapter in the checkout even if the editor
+  starts it in another directory.
+- **Commit.** Add [`./harness/hooks/commit`](../../harness/hooks/commit) as an
+  additional pre-commit command in your existing Git hook manager for this
+  repository. Run it from the worktree root and configure the manager to
+  reject the commit on a nonzero status. Keep the other registrations.
+
+For a standalone shell hook specific to this repository, use
+`git rev-parse --path-format=absolute --git-path hooks/pre-commit` from the
+worktree root to find its path. If you already have a shell hook, add this
+block after the existing checks succeed and before any final success exit:
+
+```sh
+if [ -f ./harness/hooks/commit ]; then
+    ./harness/hooks/commit || exit "$?"
+fi
+```
+
+The file check keeps the hook usable on older revisions without the adapter.
+If the hook delegates to a manager with `exec`, add the command in the manager
+instead. If `git config --get core.hooksPath` reports no setting and the
+resolved pre-commit path has no file or symlink, you can create a shell hook
+there. Put `#!/bin/sh` on the first line, add the block above, and make the
+file executable with `chmod +x`.
+
+Git shares its default hooks directory across linked worktrees of the same
+repository. Use a worktree-specific manager registration to opt in only one
+worktree. If your configured `core.hooksPath` is shared across repositories,
+use a repository-specific manager registration.
+
+To remove the integration, delete just the added entry in your editor or
+manager, or the added command or block in your shell hook. If you created a
+standalone hook file for the adapter and it still serves only that adapter,
+remove that file. Both [manual stages](#manual-stages) still work. If a hook
+fails, rerun the corresponding manual command and check that the hook has
+the same `uv` on its `PATH` as your terminal.
 
 ## PR quality verification
 
