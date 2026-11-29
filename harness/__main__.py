@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 from .checks import manifest_errors, run_check
+from .hosted_fixtures import HOSTED_CHECKS, run_hosted_check
 from .manifest import MANUAL_STAGE_CHECKS, check_metadata_errors, compatibility_errors
 
 MANIFEST = Path(__file__).with_name("manifest.toml")
@@ -41,7 +42,12 @@ def main() -> int:
     commands.add_parser("lint", help="validate manifest entries and documentation references")
     stage = commands.add_parser("stage", help="run an offline edit or commit stage")
     stage.add_argument("stage", choices=MANUAL_STAGE_CHECKS)
+    hosted = commands.add_parser("hosted-check", help="stage inputs and run a hosted gate")
+    hosted.add_argument("check", choices=HOSTED_CHECKS)
+    hosted.add_argument("scratch_parent", type=Path)
     args = parser.parse_args()
+    if args.command == "hosted-check":
+        return run_hosted_check(args.check, args.scratch_parent)
 
     try:
         with MANIFEST.open("rb") as source:

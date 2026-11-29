@@ -13,6 +13,7 @@ from harness.native import run_tool
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_FILES = (
+    ".github/actions/setup-pinned-opentofu/action.yml",
     ".github/ISSUE_TEMPLATE/work-item.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
     ".github/workflows/kind-plan.yml",
@@ -25,6 +26,7 @@ FIXTURE_FILES = (
     "harness/__main__.py",
     "harness/check_docs.py",
     "harness/checks.py",
+    "harness/hosted_fixtures.py",
     "harness/manifest.py",
     "harness/manifest.toml",
     "harness/native.py",
@@ -126,11 +128,54 @@ class ManualHarnessTests(TestCase):
             self.assertIn(f"scripts/{name}.py: unregistered runnable Python module", result.stderr)
         self.assertNotIn("library.py", result.stderr)
 
+    def test_sprawl_rejects_unregistered_composite_steps(self) -> None:
+        action = self.checkout / ".github/actions/sample/action.yml"
+        action.parent.mkdir(parents=True)
+        action.write_text(
+            "name: Sample\nruns:\n  using: composite\n  steps:\n"
+            "    - name: Setup\n      uses: example/setup@main\n",
+            encoding="utf-8",
+        )
+
+        result = self.harness("check", "script-sprawl")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(".github/actions/sample/action.yml: composite / Setup", result.stderr)
+
+    def test_sprawl_rejects_runtime_changes_to_a_registered_composite(self) -> None:
+        action = self.checkout / ".github/actions/setup-pinned-opentofu/action.yml"
+        action.write_text(
+            "name: Set up pinned OpenTofu\nruns:\n  using: node24\n  main: index.js\n",
+            encoding="utf-8",
+        )
+
+        result = self.harness("check", "script-sprawl")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("expected a composite action for the registered steps", result.stderr)
+
+    def test_sprawl_rejects_a_skipped_or_removed_composite_step(self) -> None:
+        action = self.checkout / ".github/actions/setup-pinned-opentofu/action.yml"
+        original = action.read_text(encoding="utf-8")
+        for replacement, evidence in (
+            (
+                original.replace("      with:\n", "      if: false\n      with:\n"),
+                "unregistered or changed Actions wiring",
+            ),
+            (original.split("  steps:", 1)[0] + "  steps: []\n", "missing registered action step"),
+        ):
+            with self.subTest(evidence=evidence):
+                action.write_text(replacement, encoding="utf-8")
+                result = self.harness("check", "script-sprawl")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("composite / Install OpenTofu 1.13.10", result.stderr)
+                self.assertIn(evidence, result.stderr)
+
     def test_sprawl_rejects_inline_shell_added_to_an_approved_ci_step(self) -> None:
         workflow = self.checkout / ".github/workflows/validate.yml"
         source = workflow.read_text(encoding="utf-8").replace(
-            "          make kind-baseline-check\n",
-            "          make kind-baseline-check\n          echo 'unreviewed shell'\n",
+            'run: exec python3 -m harness hosted-check kind-tofu "$RUNNER_TEMP"',
+            'run: exec python3 -m harness hosted-check kind-tofu "$RUNNER_TEMP"; echo unreviewed',
         )
         workflow.write_text(source, encoding="utf-8")
 
@@ -230,7 +275,10 @@ class ManualHarnessTests(TestCase):
         manifest = self.checkout / "harness/manifest.toml"
         source = manifest.read_text(encoding="utf-8")
         manifest.write_text(
-            source.replace('kind = "declarative", command', 'kind = "unknown", command', 1),
+            source.replace(
+                '"offline-plan / actions/checkout" = { kind = "declarative"',
+                '"offline-plan / actions/checkout" = { kind = "unknown"',
+            ),
             encoding="utf-8",
         )
 

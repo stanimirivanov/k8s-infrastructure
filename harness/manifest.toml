@@ -135,6 +135,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 
 [inventory.python]
 "harness/__main__.py" = "harness"
+"harness/hosted_fixtures.py" = "setup"
 "scripts/argocd.py" = "operational"
 "scripts/bounded_docker.py" = "worker"
 "scripts/configuration_check.py" = "verification"
@@ -164,18 +165,21 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "tests/test_local_kind.py" = "test"
 "tests/test_workflows.py" = "test"
 
+[inventory.ci.".github/actions/setup-pinned-opentofu/action.yml"]
+"composite / Install OpenTofu 1.13.10" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
+
 [inventory.ci.".github/workflows/kind-plan.yml"]
 "offline-plan / actions/checkout" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "123f882a760ee7835f4856d4a415a318c847739474381f4fe0f8cf20d038bbd5" }
 "offline-plan / Check out reviewed legacy fixture" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "1c8d88197fb214c5904cdedd5bfcc16ea25dd96fdbb1d20cedc838deb39ac36a" }
 "offline-plan / Check out qualified provider revision" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "db7e91297dfb78bfb68643bbdb2ed6d8dcae3879686caab4f4106ab2ce551e04" }
 "offline-plan / Check out reviewed pre-extraction lifecycle" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "d665b70b4c7057d56737991e792ef80fda8e5e675862ddca85c742a2524e6a35" }
-"offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "2a21a846cadb0630ad051c6680242977b9178b97b7e735d8243fb6cf8a3b8e27" }
+"offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "509b39eb6fd985f6f348a04d31098ed5d813a830ed16bddf10ea4c3817feaaa4" }
 "offline-plan / Exercise registered lifecycle and reviewed legacy fixtures without cluster access" = { kind = "harness", command = "python3 -m harness check kind-plan", sha256 = "c6af3af6f41c707f0bbe6cef2d3360e5e1f1b5b9ebababc41dbbe9e27a419915" }
 
 [inventory.ci.".github/workflows/kind-rehearsal.yml"]
 "rehearse / actions/checkout" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "123f882a760ee7835f4856d4a415a318c847739474381f4fe0f8cf20d038bbd5" }
-"rehearse / Set up pinned OpenTofu" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
-"rehearse / setup" = { kind = "operational", command = "umask 077", sha256 = "97bf335bd782b3298b4fcc19c5cc939ab58665ac12b9bc9544c43dbecdaff994" }
+"rehearse / Set up pinned OpenTofu" = { kind = "declarative", command = "./.github/actions/setup-pinned-opentofu", sha256 = "ba69f178e17b465ed1c09c13a3b8fd1688d89e80eeb6669e36cf7486f014db6b" }
+"rehearse / setup" = { kind = "operational", command = "umask 077", sha256 = "41f96f6aa117a4921d2bbb5e866899e551dfdab1556622edc0bc1aa7c5fbe074" }
 "rehearse / plan" = { kind = "operational", command = "umask 077", sha256 = "83d4a985e109c47471694be8476becee252edf34a908a8b9798ab1b621b0ae33" }
 "rehearse / create" = { kind = "operational", command = "umask 077", sha256 = "fd8df23b26158983a3a83fc1ffcc617d02f78604f13e6eda27bf6ceeffb88fc5" }
 "rehearse / nodes" = { kind = "operational", command = "test \"$(kubectl config current-context)\" = \"$KIND_CONTEXT\"", sha256 = "4d88f3914f78e7de39f02f6a32f94b20e873d5a48f957c9196c564ce6a581d39" }
@@ -202,9 +206,9 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "validate / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
 "validate / make doctor" = { kind = "harness", command = "make doctor", sha256 = "a2a553decc1a38d8a06103166c5a81b7f8a4eac57155b3f981573962a87ea06c" }
 "validate / uv run --locked --offline python -m harness check pr-quality" = { kind = "harness", command = "uv run --locked --offline python -m harness check pr-quality", sha256 = "3c88a92a5838bf25163a50bbfc3732909336b90081d9ded85a9137b67e1fea9a" }
-"validate / Set up pinned OpenTofu" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
-"validate / Validate kind substrate offline" = { kind = "harness", command = "scratch=$(mktemp -d \"$RUNNER_TEMP/kind-iac.XXXXXX\")", sha256 = "906bddd0874e8a19d897176b9d87e1e53162f8c2d856495bae440bb4a09f21f0" }
-"validate / Verify the baseline Argo CD overlay from pinned inputs" = { kind = "harness", command = "scratch=$(mktemp -d \"$RUNNER_TEMP/kind-baseline-argocd.XXXXXX\")", sha256 = "0d5c190eb414860fe4f4e1d9f3dbabb6d5dfe4418baf0bd95a41ad6d91060686" }
+"validate / Set up pinned OpenTofu" = { kind = "declarative", command = "./.github/actions/setup-pinned-opentofu", sha256 = "ba69f178e17b465ed1c09c13a3b8fd1688d89e80eeb6669e36cf7486f014db6b" }
+"validate / Validate kind substrate offline" = { kind = "harness", command = "exec python3 -m harness hosted-check kind-tofu \"$RUNNER_TEMP\"", sha256 = "661cfb871364dc74ed5640f5417f67a634f5de00aae4e26bcae9075db76640d5" }
+"validate / Verify the baseline Argo CD overlay from pinned inputs" = { kind = "harness", command = "exec python3 -m harness hosted-check baseline-argocd \"$RUNNER_TEMP\"", sha256 = "51dd6ebe17e174721a960fba1783413444b290fe6bf016395f28ef476ce9bf44" }
 "supply-chain / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
 "supply-chain / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "supply-chain / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
