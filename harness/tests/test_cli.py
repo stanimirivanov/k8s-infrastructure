@@ -96,6 +96,13 @@ class HarnessCommandTests(TestCase):
         event_path = self.checkout / "event.json"
         env = {**os.environ, "GITHUB_EVENT_PATH": str(event_path)}
         success = "repository-policy: repository policy checks passed\n"
+        guidance = (
+            "repository-policy: .: Check Markdown, required guidance, contributor templates, "
+            "ADRs, and optional PR metadata.\n"
+            "  Fix: Address the repository or event rule in the native diagnostic.\n"
+            "  Guide: docs/development/harness.md#check-contracts\n"
+            "  Remediation: harness/README.md#repair-repository-policy-violations\n"
+        )
         for author, body, exit_code, stdout in (
             ("contributor", "Closes #109", 0, success),
             (
@@ -121,7 +128,10 @@ class HarnessCommandTests(TestCase):
                 harness = self.python(
                     "-m", "harness", "check", "repository-policy", "--pr-event", cwd=ROOT, env=env
                 )
-                self.assertEqual((harness.returncode, harness.stdout), (exit_code, stdout))
+                self.assertEqual(
+                    (harness.returncode, harness.stdout, harness.stderr),
+                    (exit_code, stdout, guidance if exit_code else ""),
+                )
 
     def test_manifest_lint_validates_guide_and_remediation_pairings(self) -> None:
         valid = self.python("-m", "harness", "lint", cwd=ROOT)

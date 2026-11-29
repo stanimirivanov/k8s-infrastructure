@@ -1,5 +1,10 @@
 # Harness changelog
 
+## Trusted-base PR metadata
+
+- Routed the hosted PR metadata job through the standard-library repository
+  policy check and documented how to restore the previous invocation.
+
 ## Provider independence
 
 - Added a dedicated CI job for provider imports, source digest parity, and

@@ -21,4 +21,4 @@ jobs:
         with:
           python-version-file: .python-version
       - name: Validate pull request event
-        run: python -m scripts.repository_policy --pr-event
+        run: python -m harness check repository-policy --pr-event
