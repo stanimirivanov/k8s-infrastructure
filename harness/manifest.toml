@@ -163,6 +163,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "scripts/minimal_bootstrap.py" = "operational"
 "scripts/minimal_delegation.py" = "operational"
 "scripts/minimal_delegation_storage_worker.py" = "worker"
+"scripts/providers/local_kind/minimal_demo/delegation/storage_worker.py" = "worker"
 "scripts/network.py" = "operational"
 "scripts/network_assets.py" = "worker"
 "scripts/resource_metrics.py" = "operational"
