@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from scripts.check_docs import validate_links
+from harness.check_docs import validate_links
 
 
 class DocumentationLinkTests(TestCase):

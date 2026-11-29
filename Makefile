@@ -53,6 +53,7 @@ check: fmt-check docs-check
 
 test:
 	$(UV_RUN) python -m unittest discover -s tests -v
+	$(UV_RUN) python -m unittest discover -s harness/tests -v
 
 configuration-check:
 	$(UV_RUN) python -m scripts.configuration_check
