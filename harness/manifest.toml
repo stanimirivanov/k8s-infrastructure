@@ -101,6 +101,18 @@ prerequisites = "Git checkout, locked Python environment, and Helm v4.1.4. Nativ
 fix = "Remove provider dependencies on the harness or its adapters. Use the native diagnostics to restore archive parity."
 blocking = true
 
+[checks.supply-chain]
+description = "Verify the Python lock and audit locked dependencies for known vulnerabilities."
+category = "computational"
+stages = ["pr"]
+dispatch = "make-supply-chain"
+guide = "docs/development/harness.md#supply-chain-verification"
+remediation = "harness/README.md#repair-supply-chain-failures"
+prerequisites = "Python 3.12 or newer, Make, uv 0.12.5, and access to current OSV advisory data"
+path = "Makefile"
+fix = "Address the native lock or audit diagnostic and rerun make supply-chain with advisory data available."
+blocking = true
+
 [compatibility."scripts/check_docs.py"]
 check = "markdown-links"
 commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/check_docs.py"]
@@ -184,7 +196,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "supply-chain / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
 "supply-chain / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "supply-chain / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
-"supply-chain / make supply-chain" = { kind = "harness", command = "make supply-chain", sha256 = "643dba5c31712f1ce4a70fa1a1785625420f9989b8cc963d0c39b6ffc65051f6" }
+"supply-chain / python -m harness check supply-chain" = { kind = "harness", command = "python -m harness check supply-chain", sha256 = "b0a467365d5ad82c9cd9d77bd852d35cedac2228687b16177e9fbd520ca6221d" }
 "workflows-asset / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
 "workflows-asset / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "workflows-asset / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }

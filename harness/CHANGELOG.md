@@ -6,6 +6,13 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Supply chain verification
+
+- Routed the hosted supply-chain job through the existing `make supply-chain`
+  lock and advisory checks and documented the native rollback command.
+- Reported unavailable OSV advisory data as incomplete with native diagnostics
+  and Make's exit status.
+
 ## Offline registered kind planning
 
 - Routed the dedicated hosted step through `python3 -m harness check kind-plan`

@@ -18,6 +18,7 @@ python -m harness lint
 python -m harness check markdown-links
 python -m harness check repository-policy
 GITHUB_EVENT_PATH=/absolute/path/to/event.json python -m harness check repository-policy --pr-event
+python -m harness check supply-chain
 uv run --locked --offline python -m harness check pr-quality
 uv run --locked --offline python -m harness check script-sprawl
 uv run --locked --offline python -m harness stage edit
@@ -84,6 +85,10 @@ keeps the `offline-plan / Exercise registered lifecycle and reviewed legacy
 fixtures without cluster access` entry with kind `harness`, restores command
 `make kind-plan-check`, and restores fingerprint
 `b1956bbc429ddcf371c76fa709d7b3b734b1349d357ffd9c5ff7750de6e27911`.
+The [supply-chain rollback](../docs/development/harness.md#supply-chain-verification)
+restores the `supply-chain / make supply-chain` entry with kind `harness`,
+command `make supply-chain`, and fingerprint
+`643dba5c31712f1ce4a70fa1a1785625420f9989b8cc963d0c39b6ffc65051f6`.
 For an approved workflow change, review the step and update its `command` and
 `sha256` using the first command line in the workflow and the fingerprint
 reported by the check.
@@ -112,6 +117,17 @@ truncated. Use the
 [PR quality guide](../docs/development/harness.md#pr-quality-verification)
 to replay the dedicated OpenTofu and Argo CD render checks with their staged
 inputs.
+
+## Repair supply chain failures
+
+Stage Make and uv 0.12.5 and run `make supply-chain` to reproduce the native
+diagnostics. If uv cannot obtain or read the required OSV data, inspect the
+native diagnostic and rerun the check when advisory data is available. A
+missing Make executable or a ten-minute timeout also reports incomplete
+evidence. If Make fails and uv is absent from `PATH`, the harness reports
+incomplete uv evidence alongside the native diagnostics. Native output above
+64 KiB per stream is marked as truncated. On SIGTERM, the harness stops the
+Make process group, forwards partial native output, and exits with status 143.
 
 ## Repair provider independence failures
 

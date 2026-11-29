@@ -1,4 +1,4 @@
-"""Run offline tools with bounded execution and captured output."""
+"""Run native tools with bounded execution and captured output."""
 
 import os
 import selectors

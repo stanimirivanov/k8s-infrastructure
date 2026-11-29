@@ -1,6 +1,7 @@
 """Dispatch checks and report required evidence that could not run."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,20 @@ from .native import DIAGNOSTIC_LIMIT, run_tool, write_diagnostics
 
 # The full verbose unittest suite exceeds the per-tool diagnostic limit.
 _PR_QUALITY_DIAGNOSTIC_LIMIT = 512 * 1024
+
+# Match uv 0.12.5 fetch errors for the default advisory endpoints.
+_OSV_ADVISORY_URL = rb"https://api\.osv\.dev/v1/(?:querybatch|vulns/[\w.-]+)"
+_OSV_UNAVAILABLE_DIAGNOSTICS = (
+    re.compile(
+        rb"error: Network connectivity is disabled, but the requested data wasn't "
+        rb"found in the cache for: `" + _OSV_ADVISORY_URL + rb"`"
+    ),
+    re.compile(
+        rb"error: (?:error sending request|error decoding response body|"
+        rb"HTTP status (?:client error \(4\d{2}|server error \(5\d{2})(?: [^)]+)?\))"
+        rb" for url \(" + _OSV_ADVISORY_URL + rb"\)"
+    ),
+)
 
 
 def manifest_errors(root: Path, manifest: dict[str, Any]) -> list[str]:
@@ -55,8 +70,8 @@ def _run_native(
             timeout=timeout,
             stdout_limit=diagnostic_limit,
             stderr_limit=diagnostic_limit,
-            cancel_on_sigterm=check_id in {"kind-plan", "pr-quality"},
-            on_cancel=forward_diagnostics if check_id == "kind-plan" else None,
+            cancel_on_sigterm=check_id in {"kind-plan", "pr-quality", "supply-chain"},
+            on_cancel=forward_diagnostics if check_id in {"kind-plan", "supply-chain"} else None,
         )
     except subprocess.TimeoutExpired as error:
         forward_diagnostics(error.output or b"", error.stderr or b"")
@@ -68,6 +83,7 @@ def _run_native(
     forward_diagnostics(result.stdout, result.stderr)
     status = result.returncode
     if status:
+        reason = f"{tool} exited with status {status}"
         if pr_quality and shutil.which("helm") is None:
             print(
                 f"{check_id}: {path}: incomplete: Helm v4.1.4 is unavailable on PATH",
@@ -78,7 +94,15 @@ def _run_native(
                 f"{check_id}: {path}: incomplete: KIND_TEST_JUST is unset or empty",
                 file=sys.stderr,
             )
-        _report(check_id, check, path, f"{tool} exited with status {status}")
+        elif check_id == "supply-chain" and shutil.which("uv") is None:
+            print(f"{check_id}: {path}: incomplete: uv is unavailable on PATH", file=sys.stderr)
+        elif check_id == "supply-chain" and any(
+            diagnostic.fullmatch(line)
+            for line in result.stderr.splitlines()
+            for diagnostic in _OSV_UNAVAILABLE_DIAGNOSTICS
+        ):
+            reason = f"incomplete: OSV advisory data unavailable ({reason})"
+        _report(check_id, check, path, reason)
     return status if status >= 0 else 128 - status
 
 
@@ -169,6 +193,15 @@ def run_check(
             ["make", "kind-plan-check"],
             tool="make kind-plan-check",
             timeout=300,
+        )
+    elif dispatch == "make-supply-chain":
+        return _run_native(
+            root,
+            check_id,
+            check,
+            ["make", "supply-chain"],
+            tool="make supply-chain",
+            timeout=600,
         )
     else:
         command = import_module(dispatch).main

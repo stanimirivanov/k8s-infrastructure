@@ -34,7 +34,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Registered kind lifecycle | `python3 -m harness check kind-plan` | Runs `make kind-plan-check` in the dedicated offline hosted job. See the [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate) for the pinned Just binary and reviewed fixtures. |
 | Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
 | PR metadata | `python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` from the trusted base checkout. Uses only the Python standard library. |
-| Supply chain | `make supply-chain` | Lock consistency and known vulnerability audit; current advisory data may need network access. |
+| Supply chain | `python -m harness check supply-chain` | Runs `make supply-chain` in the dedicated hosted job. Requires Make, pinned uv, and current advisory data, which may need network access. |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
 | Argo Workflows release asset | `make workflows-asset-check` | Network-only verification of the official manifest digest, resource inventory and namespace-scoped RBAC; no cluster access. |
@@ -43,8 +43,8 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Database capability assets | `make database-asset-check` | Verify official CNPG/Barman/cert-manager and kind storage bytes, actual resource inventory, immutable images and controller bounds; included in the existing asset job. |
 
 `make docs` remains an alias for `make docs-check` so existing contributor
-commands continue to work. Separate jobs run `make supply-chain` and the PR
-metadata check.
+commands continue to work. The supply-chain and PR metadata checks run in
+separate jobs.
 
 Use `python -m harness list` to discover available checks and their stages.
 The [repository checks guide](../../harness/README.md) covers individual
@@ -86,6 +86,24 @@ To restore the prior invocation, change the PR quality step in
 `run: make verify` and restore the corresponding
 [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
 Replay `make verify` and the dedicated Make targets with the same staged inputs.
+
+## Supply chain verification
+
+The `supply-chain` job uses Python from `.python-version` and uv 0.12.5.
+`python -m harness check supply-chain` runs `make supply-chain` from the
+checkout root. Make runs `uv lock --check` before `uv audit --locked` and
+stops after a failed lock check. The harness forwards native diagnostics and
+preserves Make's exit status. If Make fails and uv is absent from `PATH`, the
+harness reports incomplete uv evidence alongside the native diagnostics. An
+OSV cache miss in offline mode, a failed OSV request, an OSV HTTP error, or an
+unreadable OSV response reports `incomplete` with the audit diagnostic. Lock
+mismatches and vulnerability findings retain their native failures.
+
+To replay the native gate, run `make supply-chain` from the checkout root with
+the same uv version and advisory access. To restore the prior job invocation,
+set `run: make supply-chain` in the `supply-chain` job in
+[`.github/workflows/validate.yml`](../../.github/workflows/validate.yml) and
+restore its [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
 
 ## Provider independence
 

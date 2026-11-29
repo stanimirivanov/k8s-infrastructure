@@ -14,6 +14,7 @@ CHECK_DISPATCHES = {
     "provider-independence": "harness.provider_independence",
     "repository-policy": "harness.repository_policy",
     "script-sprawl": "harness.sprawl",
+    "supply-chain": "make-supply-chain",
 }
 REQUIRED_COMPATIBILITY = {
     "scripts/check_docs.py": "markdown-links",
