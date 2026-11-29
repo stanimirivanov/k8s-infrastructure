@@ -7,7 +7,8 @@ import re
 from copy import deepcopy
 from dataclasses import dataclass
 
-from . import database_policy, host_admission
+from . import host_admission
+from .capabilities.database import policy as database_policy
 from .capabilities.delegated_argo.policy import binding, resource, rule
 from .capabilities.network.resources import EXTRA_MEMORY, pod_bounds
 from .consumer_profile import LABEL, MINIMAL_PROFILE, Target

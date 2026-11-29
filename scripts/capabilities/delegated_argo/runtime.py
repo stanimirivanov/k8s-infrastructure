@@ -104,8 +104,8 @@ def inventory(
 
 def apply(target: Target, delegation: Delegation) -> dict[str, Any]:
     if delegation.database_namespaces:
-        from ...database_policy import health as scope_health
-        from ...database_runtime import health as database_health
+        from ..database.policy import health as scope_health
+        from ..database.runtime import health as database_health
 
         database_health(target)
         scope_health(target, delegation.database_namespaces)
@@ -207,8 +207,8 @@ def verify_admission(target: Target, documents: list[dict]) -> None:
 
 def health(target: Target, delegation: Delegation) -> dict[str, Any]:
     if delegation.database_namespaces:
-        from ...database_policy import health as scope_health
-        from ...database_runtime import health as database_health
+        from ..database.policy import health as scope_health
+        from ..database.runtime import health as database_health
 
         database_health(target)
         scope_health(target, delegation.database_namespaces)

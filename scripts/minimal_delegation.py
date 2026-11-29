@@ -15,8 +15,6 @@ from pathlib import Path
 from . import bootstrap_failure as failure
 from . import (
     consumer_lifecycle,
-    database_assets,
-    database_runtime,
     host_admission,
     host_observation,
     minimal_bootstrap,
@@ -26,6 +24,8 @@ from . import consumer_runtime as runtime
 from . import (
     minimal_delegation_probe as probe,
 )
+from .capabilities.database import assets as database_assets
+from .capabilities.database import runtime as database_runtime
 from .capabilities.delegated_argo.policy import resource
 from .capabilities.network.resources import pod_bounds, quantity
 from .consumer_profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile

@@ -168,7 +168,7 @@ def source_digest(
     if network_release is None:
         network_release = (ROOT / NETWORK_RELEASE_PATH).read_bytes()
     manifest[str(NETWORK_RELEASE_PATH)] = hashlib.sha256(network_release).hexdigest()
-    from .database_assets import RELEASE_PATH as database_path
+    from .capabilities.database.assets import RELEASE_PATH as database_path
 
     if database_release is None:
         database_release = (ROOT / database_path).read_bytes()

@@ -9,12 +9,12 @@ import secrets
 import time
 from datetime import datetime
 
-from . import database_runtime
+from .capabilities.database import runtime as database_runtime
+from .capabilities.database.assets import MANAGER
+from .capabilities.database.qualification import cluster
 from .capabilities.network.qualification import wait_condition
 from .consumer_profile import Target
 from .consumer_runtime import remaining_timeout
-from .database_assets import MANAGER
-from .database_qualification import cluster
 from .kubernetes import contains, kube, reference
 
 RECOVERY_NAME = "minimal-demo-certificate-restart-probe"
