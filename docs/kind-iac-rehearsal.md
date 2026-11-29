@@ -128,7 +128,9 @@ preview offline.
 The operation lock and OpenTofu state lock serialize operations. The
 command refuses a saved plan if its digest, module, Docker daemon, state
 or target inventory differs from planning. It checks the live UID before
-bootstrap or destroy and refuses replacement or extra plan actions.
+bootstrap or destroy and refuses replacement or extra plan actions. Keep the
+reviewed infrastructure revision with the matching private saved plan and
+approval record so you can resume with the original runner after a rollback.
 
 If an apply is interrupted, run `observe --execute` to compare live Docker
 and Kubernetes identity with canonical state. Use `recover --execute`

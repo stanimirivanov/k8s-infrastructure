@@ -1,6 +1,7 @@
 """Offline checks through the #74 laptop rehearsal command."""
 
 import contextlib
+import hashlib
 import io
 import json
 import unittest
@@ -41,6 +42,7 @@ class PilotLifecycleTests(unittest.TestCase):
         self.commands = []
         self.output = ""
         self.daemon = "laptop-daemon"
+        self.initialize = iac_pilot.Runtime.initialize
         self.enterContext(patch("scripts.iac_pilot.Path.home", return_value=home))
         self.enterContext(
             patch("scripts.iac_pilot.Runtime.initialize", return_value="pinned-module")
@@ -102,6 +104,10 @@ class PilotLifecycleTests(unittest.TestCase):
             )
         if command[0] == "tofu":
             action = command[2]
+            if action == "version":
+                return json.dumps({"terraform_version": "1.13.10"})
+            if action == "init":
+                return ""
             if action == "plan":
                 path = Path(next(arg[5:] for arg in command if arg.startswith("-out=")))
                 path.write_bytes(b"reviewed saved plan")
@@ -339,6 +345,45 @@ class PilotLifecycleTests(unittest.TestCase):
                 for _, call in self.commands
             )
         )
+
+    def test_saved_plan_binds_exact_module_and_dependency_lock_from_checkout(self):
+        payload = b"offline provider mirror fixture"
+        package = (
+            self.target.directory
+            / "mirror/registry.terraform.io/elioseverojunior/kind"
+            / "terraform-provider-kind_0.0.4_linux_amd64.zip"
+        )
+        self.target.directory.mkdir(parents=True, mode=0o700)
+        package.parent.mkdir(parents=True, mode=0o700)
+        package.write_bytes(payload)
+        package.chmod(0o400)
+
+        root = Path(__file__).resolve().parents[1] / "clusters/local-kind/iac-pilot"
+        names = ("main.tf", ".terraform.lock.hcl")
+        module_files = {name: (root / name).read_bytes() for name in names}
+        module_manifest = {
+            name: hashlib.sha256(data).hexdigest() for name, data in module_files.items()
+        }
+        canonical = json.dumps(module_manifest, sort_keys=True, separators=(",", ":")) + "\n"
+        expected_module = hashlib.sha256(canonical.encode()).hexdigest()
+        expected_plan = hashlib.sha256(b"reviewed saved plan").hexdigest()
+
+        self.plan_action = "create"
+        with (
+            patch.object(iac_pilot.Runtime, "initialize", self.initialize),
+            patch("scripts.iac_pilot_runtime.PACKAGE_DIGEST", hashlib.sha256(payload).hexdigest()),
+        ):
+            self.invoke("plan-create")
+            saved = self.read_record("create-plan")
+            self.assertEqual(saved["module"], expected_module)
+            self.assertEqual(saved["plan"], expected_plan)
+            self.assertEqual(saved["statePath"], str(self.target.state))
+            for name, contents in module_files.items():
+                self.assertEqual((self.target.directory / "opentofu" / name).read_bytes(), contents)
+            self.invoke("apply-create", digest=expected_plan)
+
+        self.assertEqual(self.read_record("last-operation"), saved)
+        self.assertEqual(self.apply_payloads, [b"reviewed saved plan"])
 
     def test_apply_requires_the_reviewed_digest(self):
         self.plan_action = "create"
