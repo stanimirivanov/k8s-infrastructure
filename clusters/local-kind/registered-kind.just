@@ -1,6 +1,6 @@
 set default-list
 
-import 'just/kind-lifecycle.just'
+import 'registered-kind-lifecycle.just'
 
 # Reserve a reviewed local kind target
 [group: 'Registration and planning']

@@ -7,11 +7,11 @@ on:
       - Makefile
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
+      - clusters/local-kind/registered-kind.just
+      - clusters/local-kind/registered-kind-lifecycle.just
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
-      - just/**
       - justfile
-      - kind.just
       - tests/test_kind_just.py
   push:
     branches: [main]
@@ -20,11 +20,11 @@ on:
       - Makefile
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
+      - clusters/local-kind/registered-kind.just
+      - clusters/local-kind/registered-kind-lifecycle.just
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
-      - just/**
       - justfile
-      - kind.just
       - tests/test_kind_just.py
   workflow_dispatch:
 

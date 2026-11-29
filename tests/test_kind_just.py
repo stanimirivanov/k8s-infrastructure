@@ -1387,8 +1387,8 @@ exec /usr/bin/mv "$@"
         self.git(self.provider, "init", "-q")
         for path in (
             Path("justfile"),
-            Path("kind.just"),
-            Path("just/kind-lifecycle.just"),
+            Path("clusters/local-kind/registered-kind.just"),
+            Path("clusters/local-kind/registered-kind-lifecycle.just"),
             *(BASELINE / name for name in ("main.tf", ".terraform.lock.hcl")),
         ):
             destination = self.provider / path
