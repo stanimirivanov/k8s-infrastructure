@@ -24,6 +24,8 @@ Use the native Linux cgroup v2 and ext4 prerequisites in the
 consumer name, private state root and optional HTTPS port of the existing
 capped cluster. Keep its cold-bootstrap receipt and original admission
 request. The selected source and artifact digest must agree with the receipt.
+Keep prior receipts with the reviewed infrastructure revision that produced
+them. Use that revision to replay its receipt after a rollback.
 The process must have access to the named kubeconfig, the owned Docker target
 and the host kernel counter files. Reuse the allocated tooling cgroup and
 record its cost. The [host admission guide](host-admission.md) owns the
