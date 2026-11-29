@@ -20,7 +20,7 @@ line-length = 100
 select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 
 [tool.ty.src]
-include = ["scripts", "tests"]
+include = ["harness", "scripts", "tests"]
 
 [tool.ty.terminal]
 error-on-warning = true

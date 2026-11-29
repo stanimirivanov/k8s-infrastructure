@@ -44,6 +44,10 @@ commands continue to work. The validation job calls the Make targets rather
 than repeating their individual commands. Linux run `make verify`;
 separate jobs run `make supply-chain` and the PR metadata check.
 
+Use `python -m harness list` to discover the Markdown and repository policy
+checks. The [repository checks guide](../../harness/README.md) covers individual
+invocation, manifest lint, and provider-only test discovery.
+
 ## Check contracts
 
 The repository policy checker reports the affected path and rule. It validates

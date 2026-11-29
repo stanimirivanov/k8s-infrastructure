@@ -1,0 +1,27 @@
+[checks.markdown-links]
+description = "Validate local Markdown paths and heading anchors."
+category = "computational"
+stages = ["commit", "pr"]
+dispatch = "harness.check_docs"
+guide = "docs/development/harness.md#check-contracts"
+remediation = "harness/README.md#repair-markdown-links"
+prerequisites = "Python 3.12 or newer"
+blocking = true
+
+[checks.repository-policy]
+description = "Check Markdown, required guidance, contributor templates, ADRs, and optional PR metadata."
+category = "computational"
+stages = ["commit", "pr", "pr-metadata"]
+dispatch = "harness.repository_policy"
+guide = "docs/development/harness.md#check-contracts"
+remediation = "harness/README.md#repair-repository-policy-violations"
+prerequisites = "Python 3.12 or newer. With --pr-event, set GITHUB_EVENT_PATH to a local GitHub event JSON file."
+blocking = true
+
+[compatibility."scripts/check_docs.py"]
+check = "markdown-links"
+commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/check_docs.py"]
+
+[compatibility."scripts/repository_policy.py"]
+check = "repository-policy"
+commands = ["python -m scripts.repository_policy", "python -m scripts.repository_policy --pr-event"]

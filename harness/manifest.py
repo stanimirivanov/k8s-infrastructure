@@ -1,0 +1,134 @@
+"""Validate the harness registry and its documentation references."""
+
+from pathlib import Path
+from typing import Any
+
+CHECK_MODULES = {
+    "markdown-links": "harness.check_docs",
+    "repository-policy": "harness.repository_policy",
+}
+REQUIRED_COMPATIBILITY = {
+    "scripts/check_docs.py": "markdown-links",
+    "scripts/repository_policy.py": "repository-policy",
+}
+
+
+def _nonempty(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _string_list(value: object) -> bool:
+    return isinstance(value, list) and bool(value) and all(_nonempty(item) for item in value)
+
+
+def check_metadata_errors(checks: object) -> list[str]:
+    """Return diagnostics for invalid check metadata.
+
+    Accept an unchecked value from the TOML parser. Validate this value
+    before checking adapter declarations or file references.
+    """
+    if not isinstance(checks, dict) or not checks:
+        return ["checks: expected a nonempty table of checks"]
+    errors = []
+    for check_id, check in checks.items():
+        if not isinstance(check, dict):
+            errors.append(f"{check_id}: expected a table")
+            continue
+        for field in ("description", "category", "prerequisites"):
+            if not _nonempty(check.get(field)):
+                errors.append(f"{check_id}: {field}: expected a nonempty string")
+        if not _string_list(check.get("stages")):
+            errors.append(f"{check_id}: stages: expected a nonempty list of stage names")
+        dispatch = check.get("dispatch")
+        expected_dispatch = CHECK_MODULES.get(check_id)
+        if expected_dispatch is not None and dispatch != expected_dispatch:
+            errors.append(f"{check_id}: dispatch: expected {expected_dispatch!r}")
+        elif dispatch not in CHECK_MODULES.values():
+            errors.append(f"{check_id}: dispatch: expected a supported harness check module")
+        if not isinstance(check.get("blocking"), bool):
+            errors.append(f"{check_id}: blocking: expected a boolean")
+    return errors
+
+
+def compatibility_errors(checks: dict[str, dict[str, Any]], compatibility: object) -> list[str]:
+    """Check legacy adapter declarations without reading files.
+
+    Pass validated check metadata and the unchecked compatibility
+    table. Return diagnostics for missing or invalid declarations.
+    """
+    if not isinstance(compatibility, dict):
+        return ["compatibility: expected a table of legacy entry points"]
+
+    errors = []
+    for path, check_id in REQUIRED_COMPATIBILITY.items():
+        if path not in compatibility:
+            errors.append(f"{path}: compatibility: expected an adapter for {check_id!r}")
+    for path, adapter in compatibility.items():
+        if not isinstance(adapter, dict):
+            errors.append(f"{path}: compatibility: expected a table")
+            continue
+        check_id = adapter.get("check")
+        required_check = REQUIRED_COMPATIBILITY.get(path)
+        if required_check is not None and check_id != required_check:
+            errors.append(f"{path}: compatibility: expected an adapter for {required_check!r}")
+        elif not isinstance(check_id, str) or check_id not in checks:
+            errors.append(f"{path}: compatibility: unknown check {check_id!r}")
+        if not _string_list(adapter.get("commands")):
+            errors.append(f"{path}: compatibility: expected a nonempty list of commands")
+    return errors
+
+
+def _reference_error(root: Path, reference: object) -> str | None:
+    if not isinstance(reference, str) or not reference.strip():
+        return "missing reference"
+    name, separator, anchor = reference.partition("#")
+    try:
+        path = (root / name).resolve()
+        if Path(name).is_absolute() or not path.is_relative_to(root):
+            return f"expected a repository-relative path in {reference!r}"
+        if not path.is_file():
+            return f"missing file {name!r}"
+    except (OSError, RuntimeError, ValueError) as error:
+        return f"invalid path {name!r}: {error}"
+    if separator:
+        from .check_docs import heading_anchors
+
+        try:
+            anchors = heading_anchors(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError) as error:
+            return f"cannot read {name!r}: {error}"
+        if anchor not in anchors:
+            return f"missing heading in {reference!r}"
+    return None
+
+
+def pairing_errors(
+    root: Path, checks: dict[str, dict[str, Any]], compatibility: dict[str, dict[str, Any]]
+) -> list[str]:
+    """Check local guide, remediation, and adapter references.
+
+    Each check requires a guide. A blocking check also requires a
+    remediation reference.
+
+    Args:
+        root: Resolved checkout directory.
+        checks: Validated check metadata keyed by check ID.
+        compatibility: Validated adapter declarations.
+
+    Returns:
+        Diagnostics for missing references or unresolved paths and
+        headings. An empty result means all references resolve.
+    """
+    errors = []
+    for check_id, check in checks.items():
+        fields = ["guide"]
+        if check["blocking"] or "remediation" in check:
+            fields.append("remediation")
+        for field in fields:
+            if error := _reference_error(root, check.get(field)):
+                errors.append(f"{check_id}: {field}: {error}")
+
+    for path in compatibility:
+        if error := _reference_error(root, path):
+            errors.append(f"{path!r}: compatibility: {error}")
+    return errors

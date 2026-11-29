@@ -1,4 +1,4 @@
-"""Regression tests for the repository's executable contributor policy."""
+"""Test the repository's executable contributor policy."""
 
 import io
 import json
@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from scripts.repository_policy import (
+from harness.repository_policy import (
     ISSUE_HEADINGS,
     PR_HEADINGS,
     check_adrs,
@@ -22,7 +22,7 @@ from scripts.repository_policy import (
 
 class RepositoryPolicyTests(TestCase):
     def test_current_repository_conforms(self) -> None:
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         self.assertEqual(check_repository(root), [])
 
     def test_templates_reject_missing_repository_and_section_drift(self) -> None:
@@ -49,7 +49,7 @@ class RepositoryPolicyTests(TestCase):
             self.assertTrue(
                 any("required skill sections" in error for error in check_templates(root))
             )
-            # Skill-compatible issue formats may reorder sections and add context.
+            # Issue templates may reorder the required sections.
             issue.write_text(
                 "**Repository:** k8s-infrastructure\n"
                 + "\n".join(f"## {heading}" for heading in reversed(ISSUE_HEADINGS)),
@@ -111,7 +111,7 @@ class RepositoryPolicyTests(TestCase):
                 encoding="utf-8",
             )
             with (
-                patch("scripts.repository_policy.check_repository", return_value=[]),
+                patch("harness.repository_policy.check_repository", return_value=[]),
                 patch.dict("os.environ", {"GITHUB_EVENT_PATH": str(path)}),
             ):
                 output = io.StringIO()
