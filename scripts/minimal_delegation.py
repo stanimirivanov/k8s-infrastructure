@@ -14,13 +14,11 @@ from pathlib import Path
 
 from . import bootstrap_failure as failure
 from . import (
-    consumer_lifecycle,
     host_admission,
     host_observation,
     minimal_bootstrap,
     minimal_network,
 )
-from . import consumer_runtime as runtime
 from . import (
     minimal_delegation_probe as probe,
 )
@@ -28,8 +26,6 @@ from .capabilities.database import assets as database_assets
 from .capabilities.database import runtime as database_runtime
 from .capabilities.delegated_argo.policy import resource
 from .capabilities.network.resources import pod_bounds, quantity
-from .consumer_profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
-from .consumer_state import read_bounded
 from .kubernetes import kube, reference
 from .minimal_delegation_policy import (
     ATTEMPT_LABEL,
@@ -43,6 +39,10 @@ from .minimal_delegation_policy import (
     render,
 )
 from .node_capacity import envelope
+from .providers.local_kind import lifecycle as consumer_lifecycle
+from .providers.local_kind import runtime
+from .providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
+from .providers.local_kind.state import read_bounded
 
 SECURITY = {
     "pod-security.kubernetes.io/enforce": "baseline",

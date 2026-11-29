@@ -11,7 +11,7 @@ from urllib.error import URLError
 import yaml
 
 from ... import bootstrap_failure
-from ...consumer_profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target
+from ...providers.local_kind.profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target
 from ..delegated_argo.config import load_delegation
 from .assets import CONTROLLERS, download, render, selection, storage_class
 
@@ -89,8 +89,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(
                         "Minimal-demo requires the original admission request and current host ID"
                     )
-                from ...consumer_state import read_bounded
                 from ...minimal_database import qualify
+                from ...providers.local_kind.state import read_bounded
 
                 result = qualify(target, json.loads(read_bounded(args.request)), args.host_id)
             else:

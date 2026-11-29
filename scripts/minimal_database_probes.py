@@ -13,9 +13,9 @@ from .capabilities.database import runtime as database_runtime
 from .capabilities.database.assets import MANAGER
 from .capabilities.database.qualification import cluster
 from .capabilities.network.qualification import wait_condition
-from .consumer_profile import Target
-from .consumer_runtime import remaining_timeout
 from .kubernetes import contains, kube, reference
+from .providers.local_kind.profile import Target
+from .providers.local_kind.runtime import remaining_timeout
 
 RECOVERY_NAME = "minimal-demo-certificate-restart-probe"
 CERT_VALIDATION_LABEL = "cert-manager.io/disable-validation"

@@ -10,7 +10,6 @@ from copy import deepcopy
 from pathlib import Path
 
 from . import bootstrap_failure as failure
-from . import consumer_runtime as runtime
 from . import (
     host_admission,
     host_observation,
@@ -24,10 +23,11 @@ from .capabilities.network import assets as network_assets
 from .capabilities.network import fixtures as network_fixtures
 from .capabilities.network import resources as pod_resources
 from .capabilities.network.runtime import comparable_spec, verify_pod_template
-from .consumer_profile import MINIMAL_PROFILE, Target, identity
-from .consumer_state import read_bounded
 from .kubernetes import contains, kube, reference
 from .minimal_network import owner_uid
+from .providers.local_kind import runtime
+from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity
+from .providers.local_kind.state import read_bounded
 
 
 def pod_spec(manifest: dict) -> dict:

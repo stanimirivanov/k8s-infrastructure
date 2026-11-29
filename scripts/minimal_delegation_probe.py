@@ -5,10 +5,8 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 
-from . import consumer_runtime as runtime
 from .capabilities.database.qualification import cluster, pvc, uid_delete
 from .capabilities.delegated_argo.policy import resource
-from .consumer_profile import LABEL, Target
 from .kubernetes import kube
 from .local_kind import CommandFailure
 from .minimal_delegation_policy import (
@@ -23,6 +21,8 @@ from .minimal_delegation_policy import (
     username,
 )
 from .minimal_network import owner_uid
+from .providers.local_kind import runtime
+from .providers.local_kind.profile import LABEL, Target
 
 
 def as_account(namespace: str, account: str) -> list[str]:

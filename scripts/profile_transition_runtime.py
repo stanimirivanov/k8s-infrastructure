@@ -7,12 +7,8 @@ import time
 from collections.abc import Callable
 
 from . import consumer_capacity as capacity
-from . import consumer_lifecycle as lifecycle
-from . import consumer_runtime as runtime
-from . import consumer_state as owner
 from . import profile_transition_private as private
 from . import profile_transition_state as store
-from .consumer_profile import TRANSITION_TEST_PROFILE, Target, identity, load_profile
 from .node_capacity import verify_allocatable
 from .profile_transition_model import (
     FORMAT,
@@ -24,6 +20,9 @@ from .profile_transition_model import (
     request_successor,
     validate_request,
 )
+from .providers.local_kind import lifecycle, runtime
+from .providers.local_kind import state as owner
+from .providers.local_kind.profile import TRANSITION_TEST_PROFILE, Target, identity, load_profile
 
 # The ordinary CLI never supplies this callback. The separate disposable drill
 # can stop after a completed effect, before its durable intention is advanced.

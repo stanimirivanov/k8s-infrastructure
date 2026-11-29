@@ -11,14 +11,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import consumer_runtime as runtime
 from . import host_observation as host
 from . import minimal_bootstrap as bootstrap
 from .bootstrap_failure import IdentityMismatch
-from .consumer_profile import Target
 from .host_admission import digest, integer
 from .local_kind import CommandFailure
 from .process_tree import terminate
+from .providers.local_kind import runtime
+from .providers.local_kind.profile import Target
 
 SECOND = 1_000_000_000
 POD_LIMIT = 256

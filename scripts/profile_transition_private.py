@@ -7,10 +7,10 @@ import re
 
 import yaml
 
-from . import consumer_runtime as runtime
 from .consumer_capacity import read_configuration
-from .consumer_profile import Target
 from .profile_transition_model import digest, encoded
+from .providers.local_kind import runtime
+from .providers.local_kind.profile import Target
 
 # Only fixed scripts and validated positional hex arguments enter the shell.
 # No private configuration is interpolated into shell text or printed by callers.

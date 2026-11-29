@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from . import (
     argocd,
-    consumer_profile,
     local_kind,
     workflows,
 )
 from .capabilities.database import assets as database_assets
 from .capabilities.delegated_argo import config as delegated_argo_config
 from .capabilities.network import assets as network_assets
+from .providers.local_kind import profile as consumer_profile
 
 
 def main() -> int:

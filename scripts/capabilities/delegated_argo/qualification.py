@@ -6,7 +6,7 @@ import copy
 import json
 import time
 
-from ...consumer_profile import Target
+from ...providers.local_kind.profile import Target
 from .config import Delegation, selection
 from .policy import resource
 from .runtime import health, kube

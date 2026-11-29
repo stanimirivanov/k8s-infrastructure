@@ -8,8 +8,14 @@ import json
 import re
 import uuid
 
-from .consumer_profile import TRANSITION_TEST_PROFILE, Target, configuration, identity, load_profile
 from .node_capacity import envelope, kubelet_configuration, quantity, reservations
+from .providers.local_kind.profile import (
+    TRANSITION_TEST_PROFILE,
+    Target,
+    configuration,
+    identity,
+    load_profile,
+)
 
 PREDECESSOR = "isolated-network-local"
 SUCCESSOR = "isolated-network-full-local"

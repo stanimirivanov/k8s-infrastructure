@@ -7,9 +7,9 @@ import json
 import time
 import uuid
 
-from ...consumer_profile import LABEL, Target
-from ...consumer_runtime import command
 from ...kubernetes import kube, reference
+from ...providers.local_kind.profile import LABEL, Target
+from ...providers.local_kind.runtime import command
 from ..network.assets import selection as network_selection
 from .assets import STORAGE_CLASS, download, render, selection
 from .policy import configure

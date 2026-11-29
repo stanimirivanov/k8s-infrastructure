@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from . import bootstrap_failure as failure
-from .consumer_profile import MINIMAL_PROFILE, Target, load_profile
-from .consumer_state import read_bounded
+from .providers.local_kind.profile import MINIMAL_PROFILE, Target, load_profile
+from .providers.local_kind.state import read_bounded
 
 INSPECT = (
     '{"id":{{json .Id}},"name":{{json .Name}},'

@@ -571,10 +571,12 @@ class DockerProtocolTests(unittest.TestCase):
 
 
 class DeadlineTests(unittest.TestCase):
-    def test_scoped_provider_deadline_bounds_commands_and_refuses_after_expiry(self):
+    def test_legacy_and_grouped_commands_share_deadline_and_exception(self):
         from unittest.mock import patch
 
-        from scripts import consumer_runtime as runtime
+        from scripts import consumer_runtime as legacy_runtime
+        from scripts.local_kind import CommandFailure
+        from scripts.providers.local_kind import runtime
 
         with tempfile.TemporaryDirectory() as directory:
             target = Target("qual-cold", "default", Path(directory), "minimal-demo")
@@ -582,16 +584,17 @@ class DeadlineTests(unittest.TestCase):
                 patch.object(runtime.time, "monotonic", return_value=100) as clock,
                 patch.object(runtime, "run", return_value="observed") as run,
             ):
-                with runtime.deadline(900):
+                with legacy_runtime.deadline(900):
                     self.assertEqual(runtime.remaining_timeout(600), 600)
                     clock.return_value = 990
                     runtime.command(target, ["docker", "info"])
                     self.assertEqual(run.call_args.kwargs["timeout"], 10)
                     with runtime.deadline(900):
-                        self.assertEqual(runtime.remaining_timeout(600), 10)
+                        self.assertEqual(legacy_runtime.remaining_timeout(600), 10)
                     clock.return_value = 1000
-                    with self.assertRaises(ValueError):
-                        runtime.command(target, ["docker", "info"])
+                    with self.assertRaises(CommandFailure) as expired:
+                        legacy_runtime.command(target, ["docker", "info"])
+                    self.assertTrue(expired.exception.timed_out)
                     self.assertEqual(run.call_count, 1)
                 runtime.command(target, ["docker", "info"])
                 self.assertNotIn("timeout", run.call_args.kwargs)

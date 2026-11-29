@@ -15,8 +15,8 @@ from urllib.request import urlopen
 
 import yaml
 
-from ...consumer_profile import LABEL, MINIMAL_PROFILE, Target
 from ...local_kind import ROOT
+from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
 RELEASE_FILE = ROOT / RELEASE_PATH

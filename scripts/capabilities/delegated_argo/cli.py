@@ -9,7 +9,7 @@ from urllib.error import URLError
 
 import yaml
 
-from ...consumer_profile import PROFILES, Target
+from ...providers.local_kind.profile import PROFILES, Target
 from .config import download_assets, load_delegation, selection
 
 

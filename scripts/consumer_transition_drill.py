@@ -9,7 +9,6 @@ from pathlib import Path
 import yaml
 
 from . import profile_transition_state as store
-from .consumer_profile import Target, identity
 from .profile_transition_model import (
     PREDECESSOR,
     ROLES,
@@ -19,6 +18,7 @@ from .profile_transition_model import (
     validate_request,
 )
 from .profile_transition_model import preview as transition_preview
+from .providers.local_kind.profile import Target, identity
 
 CHECKPOINTS = tuple(
     f"{role}-{effect}" for role in ROLES for effect in ("cap", "write", "restart")
