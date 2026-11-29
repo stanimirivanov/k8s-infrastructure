@@ -16,12 +16,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import bootstrap_failure as failure
-from . import bounded_docker, host_observation
-from . import minimal_bootstrap as bootstrap
+from . import host_observation
 from . import peak_observation as observation
 from .host_admission import GIB, digest
 from .providers.local_kind import lifecycle as consumer_lifecycle
 from .providers.local_kind import runtime, state
+from .providers.local_kind.minimal_demo import bootstrap
+from .providers.local_kind.minimal_demo import docker as bounded_docker
 from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity, load_profile
 
 SCHEMA = "resource-peaks.v1"

@@ -13,7 +13,6 @@ from . import bootstrap_failure as failure
 from . import (
     host_admission,
     host_observation,
-    minimal_bootstrap,
 )
 from . import minimal_database_resources as resources
 from . import minimal_network as network
@@ -26,6 +25,7 @@ from .capabilities.network.runtime import comparable_spec, verify_pod_template
 from .kubernetes import contains, kube, reference
 from .minimal_network import owner_uid
 from .providers.local_kind import runtime
+from .providers.local_kind.minimal_demo import bootstrap as minimal_bootstrap
 from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity
 from .providers.local_kind.state import read_bounded
 

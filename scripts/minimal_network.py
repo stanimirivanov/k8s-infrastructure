@@ -16,8 +16,6 @@ from . import bootstrap_failure as failure
 from . import (
     host_admission,
     host_observation,
-    minimal_bootstrap,
-    minimal_foundation,
 )
 from .capabilities.network import qualification as network_qualification
 from .capabilities.network import resources as resources
@@ -33,6 +31,8 @@ from .capabilities.network.assets import (
 from .capabilities.network.fixtures import workloads
 from .kubernetes import contains, kube, reference
 from .providers.local_kind import runtime
+from .providers.local_kind.minimal_demo import bootstrap as minimal_bootstrap
+from .providers.local_kind.minimal_demo import foundation as minimal_foundation
 from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity, load_profile
 
 STATIC_PODS = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")

@@ -104,7 +104,7 @@ def verify_driver(target: Target, documents: list[dict]) -> dict:
         elif kind == "ConfigMap":
             data = expected["data"]
             if target.profile == MINIMAL_PROFILE:
-                from ...minimal_foundation import bounded_storage_config
+                from ...providers.local_kind.minimal_demo.foundation import bounded_storage_config
 
                 data = bounded_storage_config(data)
                 from ...host_admission import digest

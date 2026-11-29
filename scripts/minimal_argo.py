@@ -23,7 +23,6 @@ from . import (
     peak_observation,
     resource_peaks,
 )
-from . import minimal_bootstrap as bootstrap
 from .capabilities.delegated_argo import config as delegated_argo_config
 from .capabilities.delegated_argo import runtime as delegated_argo_runtime
 from .capabilities.delegated_argo.config import Delegation, labels
@@ -34,6 +33,7 @@ from .kubernetes import contains, kube, reference
 from .minimal_network import check_failure_events, save_receipt, staged_images, verify_pod_authority
 from .providers.local_kind import lifecycle as consumer_lifecycle
 from .providers.local_kind import runtime
+from .providers.local_kind.minimal_demo import bootstrap
 from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity
 from .providers.local_kind.state import read_bounded
 

@@ -496,6 +496,7 @@ class DockerProtocolTests(unittest.TestCase):
         }
         result = subprocess.run(
             [str(directory / "docker"), *self.args],
+            cwd=self.root,
             env=environment,
             capture_output=True,
             text=True,
@@ -516,6 +517,7 @@ class DockerProtocolTests(unittest.TestCase):
                 self.name,
                 "true",
             ],
+            cwd=self.root,
             env=environment,
             capture_output=True,
             text=True,
@@ -523,6 +525,25 @@ class DockerProtocolTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(calls.read_text().splitlines()[-1])[0][4], self.node["id"])
+        recorded = calls.read_bytes()
+        refused = subprocess.run(
+            [str(directory / "docker"), "pull", self.image],
+            cwd=self.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertEqual(refused.stdout, "")
+        self.assertEqual(calls.read_bytes(), recorded)
+        failures = list(directory.glob("failure-*.json"))
+        self.assertEqual(len(failures), 1)
+        evidence = json.loads(failures[0].read_text(encoding="utf-8"))
+        self.assertEqual(evidence["target"], self.target.name)
+        self.assertEqual(evidence["nonce"], "owner-nonce")
+        self.assertEqual(evidence["failure"], json.loads(refused.stderr)["failure"])
+        self.assertEqual(failures[0].stat().st_mode & 0o777, 0o600)
         with (
             patch.object(adapter.shutil, "which", return_value=str(docker)),
             self.assertRaises(FileExistsError),
