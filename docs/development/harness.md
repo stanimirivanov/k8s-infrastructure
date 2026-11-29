@@ -104,16 +104,20 @@ The [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-g
 lists the local Git fixtures used by `make kind-plan-check`.
 
 The metadata workflow checks repository policy at the exact trusted base SHA
-and validates a visible closing issue link in human PR bodies. Dependabot is
-exempt from the issue link requirement. To reproduce the job, check out that
-base SHA, set `GITHUB_EVENT_PATH` to a local event JSON file and run
+and validates a visible closing issue link in human PR bodies. Titles and
+branches follow the selected skill without a repository-specific syntax.
+Dependabot is exempt from the issue link requirement.
+
+A workflow migration PR runs the command defined by the base workflow until
+the migration merges. To reproduce the job, check out that base SHA, set
+`GITHUB_EVENT_PATH` to a local event JSON file and run
 `python -m harness check repository-policy --pr-event`.
 
-If the base revision lacks the harness entry point, restore
-`python -m scripts.repository_policy --pr-event` in the workflow and its matching
-inventory entry in `harness/manifest.toml`. Replay the same event with the restored
-command. `make pr-event-check` also runs the legacy command through the locked
-environment.
+If the base revision lacks the harness entry point or the job runs additional
+checks, restore `python -m scripts.repository_policy --pr-event` in the workflow
+and its matching inventory entry in `harness/manifest.toml`. Replay the same
+event with the restored command. `make pr-event-check` also runs the legacy
+command through the locked environment.
 
 `make configuration-check` validates the exact checked-in Perfeng compatibility
 profile, isolated consumer profile/budgets and pinned Argo CD selection. It reads only repository-owned configuration and
