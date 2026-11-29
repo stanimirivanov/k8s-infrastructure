@@ -122,7 +122,7 @@ apply_or_resume() {
   verify_plan
 }
 
-apply_saved_plan() {
+apply_or_verify_saved_plan() {
   check_plan_archive
   may_write_log "$PLAN_DIR/operation-init.log"
   # Reinstall using the reviewed lock and a fresh CLI data directory before using the plan.

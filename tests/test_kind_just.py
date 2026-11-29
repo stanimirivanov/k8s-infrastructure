@@ -1687,6 +1687,35 @@ exec /usr/bin/mv "$@"
                     json.loads(registration.read_bytes())["environment"], str(environment)
                 )
 
+    def test_register_preserves_just_working_directory_after_bash_startup(self):
+        self.use_qualified_provider_pin()
+        startup_directory = self.root / "bash startup" / "nested"
+        startup_directory.mkdir(parents=True)
+        startup = startup_directory / "bash.env"
+        startup.write_text('cd -- "${BASH_SOURCE[0]%/*}"\n', encoding="utf-8")
+        self.env["BASH_ENV"] = str(startup)
+
+        for owner, interface, checkout in (
+            ("pre-extraction", "reviewed", self.reviewed),
+            ("shared-launcher", "just", self.provider),
+        ):
+            with self.subTest(interface=interface):
+                target, environment, candidate = self.prepare_target(owner, f"{owner}-sandbox")
+                result = self.operation(
+                    interface,
+                    "register",
+                    target,
+                    os.path.relpath(environment, checkout),
+                    str(candidate),
+                )
+
+                registration = self.registrations / f"{target}.json"
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{registration}\n")
+                self.assertEqual(
+                    json.loads(registration.read_bytes())["environment"], str(environment)
+                )
+
     def assert_just_lifecycle(self, *prefix: str):
         caller = self.provider / "nested operator directory"
         caller.mkdir()

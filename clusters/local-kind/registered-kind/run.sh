@@ -66,7 +66,7 @@ case "$OPERATION" in
   bootstrap) bootstrap_target ;;
   apply|verify)
     prepare_saved_operation
-    apply_saved_plan
+    apply_or_verify_saved_plan
     ;;
   destroy)
     prepare_saved_operation

@@ -14,8 +14,9 @@
 The [launcher](../../clusters/local-kind/registered-kind/run.sh) locates the
 provider checkout from its own path and resolves relative inputs from the
 caller’s working directory. Root aliases and `just kind` use the same
-[adapter](../../clusters/local-kind/registered-kind/adapter.just). It restores
-the effective root Just working directory, then replaces itself with Bash.
+[Bash adapter](../../clusters/local-kind/registered-kind/adapter.just).
+The adapter restores the effective root Just working directory after Bash
+startup, then sources the launcher with the operation arguments in that shell.
 
 The launcher sources its helpers into the same process. `register_target`
 holds the registry-wide lock from the collision scan through publication.
@@ -47,7 +48,8 @@ both `saved.tfplan` bytes and `SHA256SUMS`. A mismatch exits with code 1 and
 prints a diagnostic to stderr before an apply journal exists. Both entry
 points exercise this in `test_refuses_wrong_approval_or_backend_before_apply`.
 
-For an interrupted `apply`, follow `apply_saved_plan` to `apply_or_resume`.
+For an interrupted `apply`, follow `apply_or_verify_saved_plan` to
+`apply_or_resume`.
 Before OpenTofu starts, it writes `active-apply.json` and
 `apply-attempted.json` with the exact approval. OpenTofu success and a readable
 private state file let it record `applied.json` with the state digest. If
