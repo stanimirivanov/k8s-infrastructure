@@ -1,8 +1,28 @@
-# Repository-wide review ownership. GitHub enforces this only when branch
-# protection requires review from Code Owners and the owner has write access.
+# Repository-wide review ownership. GitHub review requirements are configured
+# separately through branch protection or rulesets.
 * @stanimirivanov
 
 # Infrastructure state, provider, cluster and security boundaries.
 /clusters/ @stanimirivanov
 /docs/decisions/ @stanimirivanov
+
+# Harness, including its manifest, and agent guides.
+/harness/ @stanimirivanov
+AGENTS.md @stanimirivanov
+/docs/agents/ @stanimirivanov
+
+# Repository-root tooling and editor configuration.
+/.editorconfig @stanimirivanov
+/.gitattributes @stanimirivanov
+/.gitignore @stanimirivanov
+/.python-version @stanimirivanov
+/.vscode/ @stanimirivanov
+/Makefile @stanimirivanov
+/justfile @stanimirivanov
+/pyproject.toml @stanimirivanov
+/uv.lock @stanimirivanov
+
+# Hosted verification and review ownership.
 /.github/workflows/ @stanimirivanov
+/.github/actions/ @stanimirivanov
+/.github/CODEOWNERS @stanimirivanov

@@ -11,6 +11,10 @@ Provider/account/region and target identity; state ownership, compatibility, cre
 
 - **Before:** Reproduction, output or previous behavior.
 - **After:** Verified result and exact commands.
+- **Changed protected paths** (see CODEOWNERS). List the paths or write `None`.
+- **Replaced checks.** For each replacement, show equivalent coverage of the
+  same inputs, targets, and failure cases with before and after commands and
+  results.
 
 `make verify` and `make validate`; live acceptance only when explicitly authorized.
 

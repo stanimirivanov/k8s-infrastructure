@@ -102,6 +102,13 @@ Evidence and Merge Danger. Include issue links, relevant milestone, compatibilit
 security, operational and rollback effects where applicable. Keep unavailable
 verification and residual risk explicit.
 
+Each pull request MUST list every changed protected path in Evidence. Protected
+paths are those covered by a specific rule in [CODEOWNERS](.github/CODEOWNERS).
+Write `None` when no protected paths change. When replacing a check, the pull
+request MUST demonstrate equivalent coverage with before and after commands
+and results for the same inputs, targets, and failure cases. Review GitHub
+enforcement settings as a separate decision.
+
 ## Completion report
 
 Use the selected skill's delivery format. Report changed behavior, verification
