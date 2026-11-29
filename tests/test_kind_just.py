@@ -2146,12 +2146,15 @@ exec /usr/bin/mv "$@"
         self.assertNotEqual(result.returncode, 0)
         for interface in ("just", "native"):
             with self.subTest(interface=interface, approval="wrong digest"):
+                self.env["SHELLOPTS"] = "xtrace"
                 result = self.apply(interface, target, plan, "1" * 64)
+                del self.env["SHELLOPTS"]
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, "")
                 self.assertIn(
                     "The saved plan SHA-256 does not match the exact approved file.", result.stderr
                 )
+                self.assertNotIn("Fixture Approver", result.stderr)
                 self.assertFalse((plan.parent.parent / "active-apply.json").exists())
 
         module = plan.parent / "main.tf"
