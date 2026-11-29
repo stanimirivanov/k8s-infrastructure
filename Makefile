@@ -88,6 +88,9 @@ kind-baseline-argo-check:
 
 kind-plan-check:
 	@test -n "$$KIND_TEST_JUST" || { echo 'Set KIND_TEST_JUST to the absolute path to the pinned just binary.' >&2; exit 1; }
+	@for script in clusters/local-kind/registered-kind/run.sh clusters/local-kind/registered-kind/lib/*.sh; do \
+		bash -n "$$script" || exit; \
+	done
 	python3 -m unittest discover -s tests -p 'test_kind_just.py' -v
 
 pr-event-check:

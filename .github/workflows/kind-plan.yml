@@ -7,8 +7,8 @@ on:
       - Makefile
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
-      - clusters/local-kind/registered-kind.just
-      - clusters/local-kind/registered-kind-lifecycle.just
+      - clusters/local-kind/registered-kind/**
+      - docs/development/registered-kind-lifecycle.md
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
       - justfile
@@ -20,8 +20,8 @@ on:
       - Makefile
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
-      - clusters/local-kind/registered-kind.just
-      - clusters/local-kind/registered-kind-lifecycle.just
+      - clusters/local-kind/registered-kind/**
+      - docs/development/registered-kind-lifecycle.md
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
       - justfile
@@ -45,6 +45,18 @@ jobs:
           ref: 86ddee734de4903136459f7c6369d3610c1f7242
           path: .local/kind-plan-legacy
           persist-credentials: false
+      - name: Check out qualified provider revision
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: 4366ea8bafea40fb61ef585da5da012c54ef407e
+          path: .local/kind-plan-qualified
+          persist-credentials: false
+      - name: Check out reviewed pre-extraction lifecycle
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: 192d18d457fb898fdd47a5ac5463f90aadb89d4b
+          path: .local/kind-plan-pre-extraction
+          persist-credentials: false
       - name: Install pinned just
         shell: bash
         run: |
@@ -63,4 +75,6 @@ jobs:
       - name: Exercise registered lifecycle and reviewed legacy fixtures without cluster access
         env:
           KIND_TEST_LEGACY_JUSTFILE: ${{ github.workspace }}/.local/kind-plan-legacy/justfile
+          KIND_TEST_QUALIFIED_CHECKOUT: ${{ github.workspace }}/.local/kind-plan-qualified
+          KIND_TEST_PRE_EXTRACTION_CHECKOUT: ${{ github.workspace }}/.local/kind-plan-pre-extraction
         run: make kind-plan-check
