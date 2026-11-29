@@ -108,10 +108,14 @@ and validates a visible closing issue link in human PR bodies. Titles and
 branches follow the selected skill without a repository-specific syntax.
 Dependabot is exempt from the issue link requirement.
 
-A workflow migration PR runs the command defined by the base workflow until
-the migration merges. To reproduce the job, check out that base SHA, set
-`GITHUB_EVENT_PATH` to a local event JSON file and run
-`python -m harness check repository-policy --pr-event`.
+To replay the job, check out its exact trusted base SHA and set
+`GITHUB_EVENT_PATH` to a local event JSON file. From the checkout root, run the
+command in the `Validate pull request event` step of
+[`.github/workflows/pr-metadata.yml`](../../.github/workflows/pr-metadata.yml)
+at that SHA. The pre-migration workflow uses
+`python -m scripts.repository_policy --pr-event`, and the migrated workflow uses
+`python -m harness check repository-policy --pr-event`. The two commands can
+format stderr differently.
 
 If the base revision lacks the harness entry point or the job runs additional
 checks, restore `python -m scripts.repository_policy --pr-event` in the workflow
