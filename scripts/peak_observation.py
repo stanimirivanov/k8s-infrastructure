@@ -12,12 +12,12 @@ from datetime import datetime
 from pathlib import Path
 
 from . import host_observation as host
-from . import minimal_bootstrap as bootstrap
 from .bootstrap_failure import IdentityMismatch
 from .host_admission import digest, integer
 from .local_kind import CommandFailure
 from .process_tree import terminate
 from .providers.local_kind import runtime
+from .providers.local_kind.minimal_demo import bootstrap
 from .providers.local_kind.profile import Target
 
 SECOND = 1_000_000_000
