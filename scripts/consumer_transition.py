@@ -1,63 +1,34 @@
-"""Preview, inspect, apply or explicitly recover the reviewed retained enlargement."""
+"""Run retained transitions through the original command."""
 
-from __future__ import annotations
+import sys
 
-import argparse
-import json
-from pathlib import Path
+from .providers.local_kind.transition import cli as _implementation
+from .providers.local_kind.transition.cli import (
+    PREDECESSOR,
+    SUCCESSOR,
+    SUCCESSORS,
+    Target,
+    identity,
+    main,
+    paired,
+    preview,
+    read,
+)
 
-import yaml
-
-from .profile_transition_model import PREDECESSOR, SUCCESSOR, SUCCESSORS, paired, preview
-from .profile_transition_state import read
-from .providers.local_kind.profile import Target, identity
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("preview", "inspect", "apply", "recover"))
-    parser.add_argument("--successor-profile", choices=SUCCESSORS, default=SUCCESSOR)
-    parser.add_argument("--consumer", required=True)
-    parser.add_argument("--docker-context", required=True)
-    parser.add_argument("--state-root", type=Path, required=True)
-    parser.add_argument("--https-port", type=int, required=True)
-    parser.add_argument("--request", type=Path)
-    parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--confirm-quiesced")
-    args = parser.parse_args(argv)
-    try:
-        target = Target(
-            args.consumer, args.docker_context, args.state_root, PREDECESSOR, args.https_port
-        )
-        if not args.execute:
-            result = preview(target, successor_profile=args.successor_profile)
-        else:
-            if args.action == "preview" or args.request is None:
-                raise ValueError(
-                    "Executed transition requires inspect/apply/recover and reviewed request"
-                )
-            if args.action in {"apply", "recover"} and args.confirm_quiesced != target.name:
-                raise ValueError(
-                    "Explicit exact-target scheduling/configuration quiescence confirmation required"
-                )
-            from .profile_transition_runtime import execute
-
-            request = json.loads(read(args.request, 16384))
-            expected = paired(target, successor_profile=args.successor_profile)
-            if (
-                not isinstance(request, dict)
-                or request.get("successorDigest") != identity(expected)["profileDigest"]
-            ):
-                raise ValueError("CLI successor does not match the reviewed request")
-            result = execute(target, request, args.action)
-        print(json.dumps(result, indent=2))
-        return 0
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
-        print(
-            "Retained transition refused or incomplete; preserve private journal/backups and inspect the exact target; private details withheld."
-        )
-        return 1
-
+__all__ = [
+    "PREDECESSOR",
+    "SUCCESSOR",
+    "SUCCESSORS",
+    "Target",
+    "identity",
+    "main",
+    "paired",
+    "preview",
+    "read",
+]
 
 if __name__ == "__main__":
     raise SystemExit(main())
+else:
+    # Keep legacy and grouped imports on the same module state.
+    sys.modules[__name__] = _implementation
