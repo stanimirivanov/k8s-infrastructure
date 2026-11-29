@@ -6,6 +6,12 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Offline secrets scanner qualification
+
+- Recorded [synthetic Gitleaks results](../docs/development/secrets-qualification.md)
+  and kept the candidate advisory after observing misses, a false positive,
+  and a scan error that returned success.
+
 ## Opt-in local hooks
 
 - Added thin local adapters for the manual edit and commit stages.

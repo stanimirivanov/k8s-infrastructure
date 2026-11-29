@@ -65,6 +65,9 @@ policy unit suites. The stages use the active locked environment and inspect
 tracked and unignored working-tree files, including uncommitted additions.
 Use `make verify` for the full offline suite and its native tool checks.
 
+See the [offline secrets scanner qualification](secrets-qualification.md)
+for evidence on the advisory commit-stage candidate.
+
 ## Opt-in local hooks
 
 After `make bootstrap`, make the pinned `uv` executable available on the
