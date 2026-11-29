@@ -7,6 +7,8 @@ _kind PROVIDER OPERATION TARGET INPUT_PATH *ARGS:
     #!/usr/bin/env bash
     set +x
     set -euo pipefail
+    # Resolve relative inputs from the root Just invocation's working directory.
+    cd -- "${REGISTERED_KIND_WORKING_DIRECTORY:?}"
     umask 077
     unset RUNTIME EXPORTED_CONFIG TRACE_PLAN_BACKEND
 

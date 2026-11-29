@@ -1412,7 +1412,7 @@ exec /usr/bin/mv "$@"
             env=self.env,
             input=input_text,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=20,
             check=False,
         )
@@ -1582,6 +1582,33 @@ exec /usr/bin/mv "$@"
     def test_namespaced_recipes_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle("kind")
 
+    def test_register_resolves_relative_environment_from_explicit_working_directory(self):
+        working_directory = self.provider / "nested operator directory"
+        working_directory.mkdir()
+        for owner, prefix in (("stargazer", ()), ("second-owner", ("kind",))):
+            with self.subTest(prefix=prefix):
+                target, environment, candidate = self.prepare_target(owner, f"{owner}-sandbox")
+                result = self.command(
+                    JUST or "just",
+                    "--justfile",
+                    str(self.provider / "justfile"),
+                    "--working-directory",
+                    str(working_directory),
+                    *prefix,
+                    "register",
+                    target,
+                    os.path.relpath(environment, working_directory),
+                    str(candidate),
+                    cwd=self.root,
+                )
+
+                registration = self.registrations / f"{target}.json"
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{registration}\n")
+                self.assertEqual(
+                    json.loads(registration.read_bytes())["environment"], str(environment)
+                )
+
     def assert_just_lifecycle(self, *prefix: str):
         caller = self.provider / "nested operator directory"
         caller.mkdir()
@@ -1627,7 +1654,7 @@ exec /usr/bin/mv "$@"
         bootstrapped = Path(success("bootstrap", target, checkout).strip())
         self.assertEqual(bootstrapped.name, "bootstrapped.json")
         self.assertEqual(bootstrapped.parent.parent, review.parent.parent)
-        self.assertEqual(json.loads(bootstrapped.read_text())["target"], target)
+        self.assertEqual(json.loads(bootstrapped.read_bytes())["target"], target)
 
         destroy_review = Path(success("plan-destroy", target, checkout).strip())
         self.assertEqual(destroy_review.name, "REVIEW.md")
@@ -1646,7 +1673,7 @@ exec /usr/bin/mv "$@"
             (review.with_name("verified.json"), plan, digest),
             (destroy_review.with_name("destroy-verified.json"), destroy_plan, destroy_digest),
         ):
-            proof = json.loads(receipt.read_text())
+            proof = json.loads(receipt.read_bytes())
             self.assertEqual(proof["plan"], str(expected_plan))
             self.assertEqual(proof["planSha256"], expected_digest)
             self.assertEqual(proof["approver"], approver)
