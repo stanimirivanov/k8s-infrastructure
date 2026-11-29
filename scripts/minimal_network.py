@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Literal
 
 from . import bootstrap_failure as failure
-from . import consumer_runtime as runtime
 from . import (
     host_admission,
     host_observation,
@@ -32,8 +31,9 @@ from .capabilities.network.assets import (
     selection,
 )
 from .capabilities.network.fixtures import workloads
-from .consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
 from .kubernetes import contains, kube, reference
+from .providers.local_kind import runtime
+from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity, load_profile
 
 STATIC_PODS = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
 FOUNDATION: dict[tuple[str, str, str | None], int] = {

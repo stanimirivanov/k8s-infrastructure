@@ -8,7 +8,6 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from .consumer_profile import Target
 from .profile_transition_model import (
     FORMAT,
     PHASES,
@@ -18,6 +17,7 @@ from .profile_transition_model import (
     encoded,
     validate_request,
 )
+from .providers.local_kind.profile import Target
 
 
 def read(path: Path, maximum: int = 131072) -> bytes:
@@ -88,8 +88,8 @@ def reject_pending(target: Target) -> None:
         or value.get("phase") != "complete"
     ):
         raise ValueError("Retained profile transition is unfinished; explicit recovery required")
-    from .consumer_profile import identity
     from .profile_transition_model import PREDECESSOR, request_successor
+    from .providers.local_kind.profile import identity
 
     predecessor = Target(
         target.consumer, target.docker_context, target.state_root, PREDECESSOR, target.https_port

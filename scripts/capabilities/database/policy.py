@@ -6,8 +6,8 @@ import hashlib
 import json
 import re
 
-from ...consumer_profile import LABEL, Target
 from ...kubernetes import contains, kube, reference
+from ...providers.local_kind.profile import LABEL, Target
 from ..network.runtime import require_profile
 from .assets import STORAGE_CLASS, labels
 from .runtime import apply_objects, inventory

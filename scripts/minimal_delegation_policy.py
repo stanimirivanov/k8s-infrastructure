@@ -11,7 +11,7 @@ from . import host_admission
 from .capabilities.database import policy as database_policy
 from .capabilities.delegated_argo.policy import binding, resource, rule
 from .capabilities.network.resources import EXTRA_MEMORY, pod_bounds
-from .consumer_profile import LABEL, MINIMAL_PROFILE, Target
+from .providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 
 RECONCILER = "demo-reconciler"
 ROUTINE_RUNTIME = "demo-routine-runtime"

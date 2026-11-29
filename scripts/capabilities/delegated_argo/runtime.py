@@ -6,9 +6,10 @@ import json
 import time
 from typing import Any
 
-from ... import consumer_lifecycle, consumer_runtime
-from ...consumer_profile import NETWORK_PROFILES, Target
 from ...kubernetes import contains, fingerprint, kube
+from ...providers.local_kind import lifecycle as consumer_lifecycle
+from ...providers.local_kind import runtime as consumer_runtime
+from ...providers.local_kind.profile import NETWORK_PROFILES, Target
 from .config import LABEL, Delegation, download_assets, selection
 from .render import reference, render
 

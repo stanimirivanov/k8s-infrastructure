@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...consumer_profile import LABEL, MINIMAL_PROFILE, Target
+from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 from .assets import selection
 
 

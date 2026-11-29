@@ -9,8 +9,8 @@ from uuid import UUID
 
 from . import resource_peaks
 from .capabilities.network.resources import quantity
-from .consumer_profile import Target, load_profile
 from .peak_observation import ATTEMPT_LIMIT
+from .providers.local_kind.profile import Target, load_profile
 
 
 def peak_records(

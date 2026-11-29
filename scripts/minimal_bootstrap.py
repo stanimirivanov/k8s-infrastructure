@@ -19,13 +19,12 @@ from datetime import datetime
 from pathlib import Path
 
 from . import bootstrap_failure as failure
-from . import consumer_runtime as runtime
-from . import consumer_state as state
 from . import host_admission as admission
 from . import host_observation as host
 from .capabilities.network.assets import RELEASE_FILE
-from .consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
 from .local_kind import ROOT
+from .providers.local_kind import runtime, state
+from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity, load_profile
 
 NETWORK_RELEASE_PATH = RELEASE_FILE.relative_to(ROOT)
 
@@ -210,7 +209,7 @@ def _create(
                     raise ValueError("Reviewed loopback HTTPS port is unavailable") from error
     with failure.phase("cached-node-image", "missing-prerequisite"):
         cached_image(target)
-    from .consumer_lifecycle import source_identity
+    from .providers.local_kind.lifecycle import source_identity
 
     with failure.phase("physical-admission", "invalid-configuration"):
         provenance = source_identity(target)
@@ -395,7 +394,8 @@ def network_bootstrap(
     target: Target, request: dict, expected_host_id: str, *, retained_growth_bytes: int = 0
 ) -> tuple[dict, list[dict]]:
     """Re-admit the network stage against this exact disposable cold bootstrap."""
-    from . import bounded_docker, consumer_lifecycle
+    from . import bounded_docker
+    from .providers.local_kind import lifecycle as consumer_lifecycle
 
     if (
         target.profile != MINIMAL_PROFILE

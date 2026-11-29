@@ -10,7 +10,7 @@ from urllib.error import URLError
 import yaml
 
 from ... import bootstrap_failure
-from ...consumer_profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target, configuration
+from ...providers.local_kind.profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target, configuration
 from .assets import download, render, selection
 from .tls import validate_hostname
 
@@ -91,8 +91,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(
                         "Minimal-demo requires the original admission request and current host ID"
                     )
-                from ...consumer_state import read_bounded
                 from ...minimal_network import qualify
+                from ...providers.local_kind.state import read_bounded
 
                 print(
                     json.dumps(
@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
 
                 result = qualify(target, hostname)
             else:
-                from ...consumer_lifecycle import down
+                from ...providers.local_kind.lifecycle import down
 
                 down(target, args.confirm_delete)
                 result = {

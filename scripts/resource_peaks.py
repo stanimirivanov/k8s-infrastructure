@@ -16,13 +16,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import bootstrap_failure as failure
-from . import bounded_docker, consumer_lifecycle, host_observation
-from . import consumer_runtime as runtime
-from . import consumer_state as state
+from . import bounded_docker, host_observation
 from . import minimal_bootstrap as bootstrap
 from . import peak_observation as observation
-from .consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
 from .host_admission import GIB, digest
+from .providers.local_kind import lifecycle as consumer_lifecycle
+from .providers.local_kind import runtime, state
+from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity, load_profile
 
 SCHEMA = "resource-peaks.v1"
 SECOND = observation.SECOND

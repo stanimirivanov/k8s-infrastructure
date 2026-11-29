@@ -8,9 +8,9 @@ from pathlib import Path
 
 import yaml
 
-from .consumer_profile import Target, identity
 from .profile_transition_model import PREDECESSOR, SUCCESSOR, SUCCESSORS, paired, preview
 from .profile_transition_state import read
+from .providers.local_kind.profile import Target, identity
 
 
 def main(argv: list[str] | None = None) -> int:

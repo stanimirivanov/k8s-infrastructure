@@ -12,9 +12,9 @@ from urllib.request import urlopen
 
 import yaml
 
-from ...consumer_profile import Target
-from ...consumer_state import read_bounded
 from ...local_kind import ROOT
+from ...providers.local_kind.profile import Target
+from ...providers.local_kind.state import read_bounded
 
 SELECTION_PATH = Path("clusters/local-kind/isolated-local/addons/argo/releases.json")
 SELECTION = ROOT / SELECTION_PATH

@@ -6,12 +6,11 @@ import json
 import time
 
 from . import consumer_capacity as capacity
-from . import consumer_lifecycle as lifecycle
-from . import consumer_runtime as runtime
 from .capabilities.network.assets import selection
-from .consumer_profile import LABEL, Target, load_profile
 from .kubernetes import kube
 from .node_capacity import envelope
+from .providers.local_kind import lifecycle, runtime
+from .providers.local_kind.profile import LABEL, Target, load_profile
 
 
 def preview(target: Target) -> dict:

@@ -13,9 +13,6 @@ from typing import Any
 
 import yaml
 
-from . import consumer_lifecycle as lifecycle
-from . import consumer_runtime as runtime
-from .consumer_profile import LABEL, PROFILES, Target, load_profile
 from .node_capacity import (
     POLICY,
     AllocatableMismatch,
@@ -24,6 +21,8 @@ from .node_capacity import (
     pod_requests,
     verify_allocatable,
 )
+from .providers.local_kind import lifecycle, runtime
+from .providers.local_kind.profile import LABEL, PROFILES, Target, load_profile
 
 # Fixed provider-owned paths; never interpolate target names or configuration into
 # shell text. The only positional input is a validated SHA-256, checked again

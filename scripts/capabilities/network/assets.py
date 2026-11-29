@@ -17,8 +17,8 @@ from urllib.request import urlopen
 
 import yaml
 
-from ...consumer_profile import LABEL, MINIMAL_PROFILE, Target
 from ...local_kind import ROOT
+from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 from . import resources as network_resources
 
 DIRECTORY = ROOT / "clusters/local-kind/isolated-network-local"

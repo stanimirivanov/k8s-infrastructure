@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ...consumer_profile import LABEL, Target, load_profile
 from ...node_capacity import envelope, quantity
+from ...providers.local_kind.profile import LABEL, Target, load_profile
 
 ROLE = "k8s-infrastructure.io/role"
 MIB = 1024**2

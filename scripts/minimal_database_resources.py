@@ -2,7 +2,7 @@
 
 from .capabilities.network import resources as network
 from .capabilities.network.fixtures import workloads
-from .consumer_profile import Target
+from .providers.local_kind.profile import Target
 
 STARTUP = (
     "cert-manager-webhook",

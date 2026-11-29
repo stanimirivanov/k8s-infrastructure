@@ -10,9 +10,9 @@ from . import bootstrap_failure as failure
 from .capabilities.database.assets import STORAGE_CLASS
 from .capabilities.database.qualification import pvc
 from .capabilities.network.resources import normalized, pod_bounds
-from .consumer_profile import LABEL, MINIMAL_PROFILE, Target
 from .kubernetes import contains, kube, reference
 from .minimal_network import verify_pod_authority
+from .providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 
 PROBE_IMAGE = (
     "docker.io/library/python:3.12.16-slim-bookworm@"

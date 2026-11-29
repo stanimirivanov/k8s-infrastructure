@@ -10,8 +10,8 @@ import hashlib
 import json
 from typing import Any
 
-from . import consumer_runtime
-from .consumer_profile import Target
+from .providers.local_kind import runtime as consumer_runtime
+from .providers.local_kind.profile import Target
 
 
 def kube(

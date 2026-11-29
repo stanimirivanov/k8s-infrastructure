@@ -8,9 +8,9 @@ import json
 import secrets
 import time
 
-from . import consumer_runtime
-from .consumer_profile import LABEL, MINIMAL_PROFILE, Target
 from .kubernetes import kube
+from .providers.local_kind import runtime as consumer_runtime
+from .providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 
 INJECT_APISERVER_CA = "cert-manager.io/inject-apiserver-ca"
 
