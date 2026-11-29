@@ -6,7 +6,7 @@ import tomllib
 from importlib import import_module
 from pathlib import Path
 
-from .manifest import check_metadata_errors, pairing_errors
+from .manifest import check_metadata_errors, compatibility_errors, pairing_errors
 
 MANIFEST = Path(__file__).with_name("manifest.toml")
 
@@ -31,11 +31,12 @@ def main() -> int:
         return 1
 
     checks = manifest.get("checks", {})
+    compatibility = manifest.get("compatibility", {})
     errors = check_metadata_errors(checks)
+    if not errors and args.command in {"check", "lint"}:
+        errors = compatibility_errors(checks, compatibility)
     if not errors and args.command == "lint":
-        errors = pairing_errors(
-            MANIFEST.resolve().parents[1], checks, manifest.get("compatibility")
-        )
+        errors = pairing_errors(MANIFEST.resolve().parents[1], checks, compatibility)
     if errors:
         for error in errors:
             print(f"harness/manifest.toml: {error}", file=sys.stderr)

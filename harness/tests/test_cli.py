@@ -36,11 +36,12 @@ class HarnessCommandTests(TestCase):
         self, *arguments: str, cwd: Path | None = None, env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, "-S", *arguments],
+            [sys.executable, "-E", "-S", "-X", "utf8", *arguments],
             cwd=cwd or self.checkout,
             env=env,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            timeout=10,
             check=False,
         )
 
@@ -143,3 +144,73 @@ class HarnessCommandTests(TestCase):
             invalid.stderr,
         )
         self.assertIn("repository-policy: remediation: missing reference", invalid.stderr)
+
+    def test_builtin_check_ids_cannot_dispatch_the_other_check(self) -> None:
+        path = self.checkout / "harness/manifest.toml"
+        manifest = path.read_text(encoding="utf-8")
+        for check_id, module, other_module in (
+            ("markdown-links", "harness.check_docs", "harness.repository_policy"),
+            ("repository-policy", "harness.repository_policy", "harness.check_docs"),
+        ):
+            path.write_text(
+                manifest.replace(f'dispatch = "{module}"', f'dispatch = "{other_module}"'),
+                encoding="utf-8",
+            )
+            for arguments in (("lint",), ("check", check_id)):
+                with self.subTest(check_id=check_id, arguments=arguments):
+                    invalid = self.python("-m", "harness", *arguments)
+                    self.assertEqual(invalid.returncode, 1, invalid.stderr)
+                    self.assertIn(f"{check_id}: dispatch: expected {module!r}", invalid.stderr)
+                    self.assertEqual(invalid.stdout, "")
+
+    def test_manifest_requires_both_legacy_adapters_to_point_to_their_checks(self) -> None:
+        path = self.checkout / "harness/manifest.toml"
+        manifest = path.read_text(encoding="utf-8")
+        for shim, check_id, other_check in (
+            ("scripts/check_docs.py", "markdown-links", "repository-policy"),
+            ("scripts/repository_policy.py", "repository-policy", "markdown-links"),
+        ):
+            section = manifest[manifest.index(f'[compatibility."{shim}"]') :].split("\n\n", 1)[0]
+            for replacement in (
+                "",
+                section.replace(f'check = "{check_id}"', f'check = "{other_check}"'),
+            ):
+                path.write_text(manifest.replace(section, replacement), encoding="utf-8")
+                for arguments in (("lint",), ("check", "markdown-links")):
+                    with self.subTest(shim=shim, missing=not replacement, arguments=arguments):
+                        invalid = self.python("-m", "harness", *arguments)
+                        self.assertEqual(invalid.returncode, 1, invalid.stderr)
+                        self.assertIn(f"{shim}: compatibility:", invalid.stderr)
+                        self.assertIn(f"expected an adapter for {check_id!r}", invalid.stderr)
+                        self.assertEqual(invalid.stdout, "")
+
+    def test_manifest_lint_reports_a_malformed_reference_without_a_traceback(self) -> None:
+        path = self.checkout / "harness/manifest.toml"
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(
+                "docs/development/harness.md#check-contracts", r"docs/bad\u0000.md", 1
+            ),
+            encoding="utf-8",
+        )
+
+        invalid = self.python("-m", "harness", "lint")
+        self.assertEqual(invalid.returncode, 1, invalid.stderr)
+        self.assertIn(r"markdown-links: guide: invalid path 'docs/bad\x00.md'", invalid.stderr)
+        self.assertNotIn("Traceback", invalid.stderr)
+
+    def test_cli_subprocess_isolated_from_ambient_python_settings(self) -> None:
+        path = self.checkout / "harness/manifest.toml"
+        path.write_text(
+            path.read_text(encoding="utf-8").replace("Validate local", "Vérifier les"),
+            encoding="utf-8",
+        )
+        env = {
+            **os.environ,
+            "LC_ALL": "C",
+            "PYTHONHOME": str(self.checkout / "nonexistent"),
+            "PYTHONIOENCODING": "ascii",
+        }
+
+        explained = self.python("-m", "harness", "explain", "markdown-links", env=env)
+        self.assertEqual(explained.returncode, 0, explained.stderr)
+        self.assertIn("Vérifier les", explained.stdout)
