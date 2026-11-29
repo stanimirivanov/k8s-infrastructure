@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run the offline commit stage from this checkout for a local Git hook.
+# Usage: ./harness/hooks/commit
+# Requires the pinned uv on PATH and a checkout prepared with make bootstrap.
+# Returns the stage's exit status to the caller.
+# Author: k8s-infrastructure contributors. Version: this Git revision.
+
+CDPATH= cd -- "$(dirname -- "$0")/../.." || exit
+exec uv run --locked --offline python -m harness stage commit
