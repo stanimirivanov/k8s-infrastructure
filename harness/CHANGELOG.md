@@ -1,5 +1,10 @@
 # Harness changelog
 
+## Provider independence
+
+- Added a dedicated CI job for provider imports, source digest parity, and
+  native tests in a committed archive with `harness/` removed.
+
 ## Manual stages and executable inventory
 
 - Added offline `edit` and `commit` stages that preserve native diagnostics and

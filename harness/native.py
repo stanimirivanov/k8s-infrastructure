@@ -6,8 +6,17 @@ import signal
 import subprocess
 from pathlib import Path
 from time import monotonic
+from typing import TextIO
 
 DIAGNOSTIC_LIMIT = 64 * 1024
+
+
+def write_diagnostics(output: bytes, stream: TextIO) -> None:
+    """Forward bounded native output to the original stream."""
+    stream.write(output[:DIAGNOSTIC_LIMIT].decode("utf-8", errors="replace"))
+    if len(output) > DIAGNOSTIC_LIMIT:
+        stream.write("\n[Native diagnostic output truncated.]\n")
+    stream.flush()
 
 
 def run_tool(
@@ -16,6 +25,7 @@ def run_tool(
     *,
     timeout: int,
     stdout_limit: int = DIAGNOSTIC_LIMIT,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Capture a native exit status and a bounded prefix of each stream.
 
@@ -33,6 +43,7 @@ def run_tool(
         subprocess.Popen(
             command,
             cwd=root,
+            env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

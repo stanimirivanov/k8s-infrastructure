@@ -31,6 +31,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Kind substrate | `make kind-baseline-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `make kind-plan-check` | Syntax-checks the Bash launcher and private modules. Exercises direct and Just commands, exact approvals, recovery, bootstrap, teardown, and reviewed plan compatibility in the dedicated offline hosted job. Set `KIND_TEST_JUST` to the absolute path of the [pinned just binary](../local-kind-opentofu.md#install-just-on-linux-amd64). |
+| Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
 | PR metadata | `make pr-event-check` | Reproduce the separate CI check against `GITHUB_EVENT_PATH`; no API calls. |
 | Supply chain | `make supply-chain` | Lock consistency and known vulnerability audit; current advisory data may need network access. |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
@@ -63,6 +64,31 @@ validates the manifest and documentation and runs the Markdown and repository
 policy unit suites. The stages use the active locked environment and inspect
 tracked and unignored working-tree files, including uncommitted additions.
 Use `make verify` for the full offline suite and its native tool checks.
+
+## Provider independence
+
+The dedicated CI job stages the locked Python environment and Helm v4.1.4,
+then archives `HEAD`. All committed Python files under `scripts/` and `tests/`
+must be present in the archive. The check scans Python import statements and
+literal calls to `importlib.import_module` and `__import__`, including import
+aliases. The manifest's compatibility adapters can import the harness.
+Provider modules and tests must be independent of those adapters and the harness.
+Computed module names and other loaders rely on native runtime coverage.
+
+The check runs the existing provider digest command before and after removing
+`harness/` from the temporary archive. Both invocations must return the same
+`sha256:` digest. Native unittest discovery runs from the stripped archive.
+The native subprocess environment passes through the executable search path,
+locale, and documented fixture inputs, and uses an isolated home and offline
+Docker and Kubernetes settings.
+
+For a local run that includes the optional dedicated suites, stage Just and the
+[registered-kind Git-history fixtures](registered-kind-lifecycle.md#run-the-offline-gate),
+and the pinned Argo CD overlay inputs listed above. For Just tests that fetch
+local Git objects or read legacy source, set `KIND_TEST_PRE_EXTRACTION_CHECKOUT`,
+`KIND_TEST_QUALIFIED_CHECKOUT`, and `KIND_TEST_LEGACY_JUSTFILE`, because the
+archive has no Git history. The existing dedicated CI jobs still stage their
+pinned inputs.
 
 ## Check contracts
 

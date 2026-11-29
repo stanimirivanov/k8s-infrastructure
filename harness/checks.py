@@ -5,10 +5,10 @@ import sys
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 from .manifest import inventory_errors, pairing_errors
-from .native import DIAGNOSTIC_LIMIT, run_tool
+from .native import run_tool, write_diagnostics
 
 
 def manifest_errors(root: Path, manifest: dict[str, Any]) -> list[str]:
@@ -26,13 +26,6 @@ def _report(check_id: str, check: dict[str, Any], path: str, reason: str) -> Non
     print(f"  Remediation: {check.get('remediation', '-')}", file=sys.stderr)
 
 
-def _write_diagnostics(output: bytes, stream: TextIO) -> None:
-    stream.write(output[:DIAGNOSTIC_LIMIT].decode("utf-8", errors="replace"))
-    if len(output) > DIAGNOSTIC_LIMIT:
-        stream.write("\n[Native diagnostic output truncated.]\n")
-    stream.flush()
-
-
 def _run_native(
     root: Path, check_id: str, check: dict[str, Any], args: list[str], *, timeout: int
 ) -> int:
@@ -40,15 +33,15 @@ def _run_native(
     try:
         result = run_tool([sys.executable, *args], root, timeout=timeout)
     except subprocess.TimeoutExpired as error:
-        _write_diagnostics(error.output or b"", sys.stdout)
-        _write_diagnostics(error.stderr or b"", sys.stderr)
+        write_diagnostics(error.output or b"", sys.stdout)
+        write_diagnostics(error.stderr or b"", sys.stderr)
         _report(check_id, check, path, f"incomplete: {args[1]} timed out after {timeout}s")
         return 2
     except OSError as error:
         _report(check_id, check, path, f"incomplete: cannot run {args[1]}: {error}")
         return 2
-    _write_diagnostics(result.stdout, sys.stdout)
-    _write_diagnostics(result.stderr, sys.stderr)
+    write_diagnostics(result.stdout, sys.stdout)
+    write_diagnostics(result.stderr, sys.stderr)
     status = result.returncode
     if status:
         _report(check_id, check, path, f"{args[1]} exited with status {status}")
@@ -64,6 +57,13 @@ def run_check(
     """
     check = manifest["checks"][check_id]
     dispatch = check["dispatch"]
+    if dispatch == "harness.provider_independence":
+        from .provider_independence import verify
+
+        status = verify(root, manifest["compatibility"].keys())
+        if status:
+            _report(check_id, check, "scripts/ and tests/", check["description"])
+        return status
     if dispatch == "harness.sprawl":
         from .sprawl import InventoryUnavailable, inventory_findings
 

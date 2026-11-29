@@ -76,4 +76,15 @@ unavailable or timed out and contributes status `2`. Use `make bootstrap` to
 stage the locked Python environment and rerun the stage with Git available.
 Once bootstrapped, the stages run without downloading tools or reaching a cluster.
 
+## Repair provider independence failures
+
+Run the provider-independence check from a Git checkout with the locked Python
+dependencies and Helm v4.1.4 staged. It checks the committed source archive, so
+commit the changes you intend to verify first. Keep all committed provider and
+test Python files in the archive, and move imports of the harness and its
+compatibility adapters out of provider operations and provider tests. Use the
+reported digest and unittest diagnostics to reproduce archive failures. See the
+[provider independence guide](../docs/development/harness.md#provider-independence)
+for the optional dedicated test fixtures.
+
 See the [harness changelog](CHANGELOG.md) for changes to guides and checks.
