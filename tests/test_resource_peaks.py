@@ -542,6 +542,62 @@ class CollectionTests(unittest.TestCase):
         )
 
 
+class ProvenanceTests(unittest.TestCase):
+    def test_bootstrap_identity_binds_the_exact_request_and_source_receipt(self):
+        import json
+        from unittest.mock import patch
+
+        from scripts import bootstrap_failure, consumer_state, host_observation, minimal_bootstrap
+        from scripts.consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
+        from scripts.host_admission import digest
+        from tests.test_host_admission import request
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Target("qual-peaks", "local", Path(directory), MINIMAL_PROFILE)
+            owner = consumer_state.reserve(target, "fixture-endpoint")
+            owner["phase"] = "provisioned"
+            consumer_state.save(target, owner)
+            source = minimal_bootstrap.source_digest()
+            host_id = "sha256:" + "a" * 64
+            value: dict = {**request(), "target": target.name, "artifactDigest": source}
+            cold = {
+                **identity(target),
+                "coldBootstrapQualified": True,
+                "stage": "pre-cilium",
+                "phase": "pre-cilium-allocatable",
+                "nonce": owner["nonce"],
+                "artifactDigest": source,
+                "nodeImage": load_profile(name=target.profile)["nodeImage"],
+                "admission": {"requestDigest": digest(value), "hostId": host_id, "admitted": True},
+            }
+            receipt = minimal_bootstrap.artifact_path(target, "bootstrap.json")
+            receipt.write_text(json.dumps(cold), encoding="utf-8")
+            receipt.chmod(0o600)
+            before = receipt.read_bytes()
+            with patch.object(host_observation, "host_id", return_value=host_id) as host:
+                self.assertEqual(
+                    resource_peaks.bootstrap_identity(target, value, host_id),
+                    (owner, cold, source),
+                )
+                host.reset_mock()
+                stale = {**value, "artifactDigest": "sha256:" + "0" * 64}
+                with self.assertRaisesRegex(
+                    bootstrap_failure.IdentityMismatch, "artifact mismatch"
+                ):
+                    resource_peaks.bootstrap_identity(target, stale, host_id)
+                host.assert_not_called()
+                changed = {
+                    **value,
+                    "memory": [
+                        *value["memory"][:-1],
+                        {**value["memory"][-1], "cpuMillicores": 999},
+                    ],
+                }
+                with self.assertRaisesRegex(bootstrap_failure.IdentityMismatch, "admitted request"):
+                    resource_peaks.bootstrap_identity(target, changed, host_id)
+            self.assertEqual(receipt.read_bytes(), before)
+
+
 class PrivateReceiptTests(unittest.TestCase):
     @staticmethod
     def invocation(root):
