@@ -20,6 +20,7 @@ python -m harness check repository-policy
 GITHUB_EVENT_PATH=/absolute/path/to/event.json python -m harness check repository-policy --pr-event
 python -m harness check supply-chain
 uv run --locked --offline python -m harness check pr-quality
+python -m harness check workflows-asset
 uv run --locked --offline python -m harness check script-sprawl
 uv run --locked --offline python -m harness stage edit
 uv run --locked --offline python -m harness stage commit
@@ -69,7 +70,8 @@ The two legacy Python adapters are already registered in `compatibility`.
 Register each workflow step by file, job, and step ID or name. For an unnamed
 step the inventory uses the action name or first command line. Register a new
 verification step as `harness` and use a single `python -m harness` invocation.
-Direct `python3 -m harness` invocations also qualify.
+Direct `python3 -m harness` invocations also qualify. A step can use `exec`
+with direct Python so cancellation signals reach the harness.
 Exact legacy verification steps retain their approved fingerprints until their
 hosted migration. The [PR metadata rollback](../docs/development/harness.md#check-contracts)
 allows restoring `python -m scripts.repository_policy --pr-event` in the
@@ -89,6 +91,10 @@ The [supply-chain rollback](../docs/development/harness.md#supply-chain-verifica
 restores the `supply-chain / make supply-chain` entry with kind `harness`,
 command `make supply-chain`, and fingerprint
 `643dba5c31712f1ce4a70fa1a1785625420f9989b8cc963d0c39b6ffc65051f6`.
+The [release asset rollback](../docs/development/harness.md#release-asset-verification)
+restores the `workflows-asset / make workflows-asset-check` entry with kind
+`harness`, command `make workflows-asset-check`, and fingerprint
+`7934d6221d0925f0868942c1a8a0d685c59c3cfb05e8162499c6d4f4b1ea0d82`.
 For an approved workflow change, review the step and update its `command` and
 `sha256` using the first command line in the workflow and the fingerprint
 reported by the check.
@@ -127,6 +133,17 @@ missing Make executable or a ten-minute timeout also reports incomplete
 evidence. If Make fails and uv is absent from `PATH`, the harness reports
 incomplete uv evidence alongside the native diagnostics. Native output above
 64 KiB per stream is marked as truncated. On SIGTERM, the harness stops the
+Make process group, forwards partial native output, and exits with status 143.
+
+## Repair release asset failures
+
+Stage Make, uv 0.12.5, the locked Python dependencies, and Helm v4.1.4.
+Run `make workflows-asset-check` to reproduce the native download, integrity,
+inventory, or render failure. Restore access to the reviewed release assets
+when a download fails. A missing Make executable or a ten-minute timeout
+reports incomplete evidence. If Make fails with uv or Helm absent from
+`PATH`, the harness reports the missing tool alongside Make's native
+diagnostics and preserves its exit status. On SIGTERM, the harness stops the
 Make process group, forwards partial native output, and exits with status 143.
 
 ## Repair provider independence failures
