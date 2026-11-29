@@ -285,6 +285,9 @@ archive has no Git history. The existing dedicated CI jobs still stage their
 pinned inputs. The [provider coverage qualification](provider-coverage-qualification.md)
 records the advisory baseline and the effect of staging those fixtures.
 
+The [Perfeng pinned-source replay](provider-consumer-pin-qualification.md)
+records the consumer reader and archive command contract.
+
 ## Check contracts
 
 The repository policy checker reports the affected path and rule. It validates
