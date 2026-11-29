@@ -6,11 +6,11 @@ import hashlib
 import json
 import re
 
+from .capabilities.network.runtime import require_profile
 from .consumer_profile import LABEL, Target
 from .database_assets import STORAGE_CLASS, labels
 from .database_runtime import apply_objects, inventory
 from .kubernetes import contains, kube, reference
-from .network_runtime import require_profile
 
 
 def objects(target: Target, namespaces: tuple[str, ...]) -> list[dict]:

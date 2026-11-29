@@ -7,12 +7,12 @@ import secrets
 from pathlib import Path, PurePosixPath
 
 from . import bootstrap_failure as failure
+from .capabilities.network.resources import normalized, pod_bounds
 from .consumer_profile import LABEL, MINIMAL_PROFILE, Target
 from .database_assets import STORAGE_CLASS
 from .database_qualification import pvc
 from .kubernetes import contains, kube, reference
 from .minimal_network import verify_pod_authority
-from .network_resources import normalized, pod_bounds
 
 PROBE_IMAGE = (
     "docker.io/library/python:3.12.16-slim-bookworm@"

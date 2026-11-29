@@ -23,9 +23,9 @@ from . import consumer_runtime as runtime
 from . import consumer_state as state
 from . import host_admission as admission
 from . import host_observation as host
+from .capabilities.network.assets import RELEASE_FILE
 from .consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
 from .local_kind import ROOT
-from .network_assets import RELEASE_FILE
 
 NETWORK_RELEASE_PATH = RELEASE_FILE.relative_to(ROOT)
 

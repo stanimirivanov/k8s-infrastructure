@@ -27,6 +27,7 @@ from . import (
     minimal_delegation_probe as probe,
 )
 from .capabilities.delegated_argo.policy import resource
+from .capabilities.network.resources import pod_bounds, quantity
 from .consumer_profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
 from .consumer_state import read_bounded
 from .kubernetes import kube, reference
@@ -41,7 +42,6 @@ from .minimal_delegation_policy import (
     operations_namespace,
     render,
 )
-from .network_resources import pod_bounds, quantity
 from .node_capacity import envelope
 
 SECURITY = {

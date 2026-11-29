@@ -7,10 +7,10 @@ from . import (
     consumer_profile,
     database_assets,
     local_kind,
-    network_assets,
     workflows,
 )
 from .capabilities.delegated_argo import config as delegated_argo_config
+from .capabilities.network import assets as network_assets
 
 
 def main() -> int:

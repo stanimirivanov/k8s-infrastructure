@@ -6,6 +6,14 @@ import json
 from typing import Any
 
 from . import consumer_lifecycle, consumer_runtime
+from .capabilities.network.runtime import (
+    comparable_spec,
+    require_profile,
+    verify_pod_template,
+)
+from .capabilities.network.runtime import (
+    health as network_health,
+)
 from .consumer_profile import MINIMAL_PROFILE, Target
 from .database_assets import (
     MANAGER,
@@ -16,14 +24,6 @@ from .database_assets import (
     storage_class,
 )
 from .kubernetes import contains, fingerprint, kube, reference
-from .network_runtime import (
-    comparable_spec,
-    require_profile,
-    verify_pod_template,
-)
-from .network_runtime import (
-    health as network_health,
-)
 
 BUILTINS = {
     "Namespace",

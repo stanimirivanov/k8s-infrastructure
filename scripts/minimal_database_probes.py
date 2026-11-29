@@ -10,12 +10,12 @@ import time
 from datetime import datetime
 
 from . import database_runtime
+from .capabilities.network.qualification import wait_condition
 from .consumer_profile import Target
 from .consumer_runtime import remaining_timeout
 from .database_assets import MANAGER
 from .database_qualification import cluster
 from .kubernetes import contains, kube, reference
-from .network_qualification import wait_condition
 
 RECOVERY_NAME = "minimal-demo-certificate-restart-probe"
 CERT_VALIDATION_LABEL = "cert-manager.io/disable-validation"

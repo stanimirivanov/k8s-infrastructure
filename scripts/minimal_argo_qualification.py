@@ -8,8 +8,8 @@ from pathlib import Path
 from uuid import UUID
 
 from . import resource_peaks
+from .capabilities.network.resources import quantity
 from .consumer_profile import Target, load_profile
-from .network_resources import quantity
 from .peak_observation import ATTEMPT_LIMIT
 
 

@@ -19,13 +19,11 @@ from . import (
     host_observation,
     minimal_bootstrap,
     minimal_foundation,
-    network_qualification,
 )
-from . import network_resources as resources
-from . import network_runtime as network
-from .consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
-from .kubernetes import contains, kube, reference
-from .network_assets import (
+from .capabilities.network import qualification as network_qualification
+from .capabilities.network import resources as resources
+from .capabilities.network import runtime as network
+from .capabilities.network.assets import (
     RELEASE_FILE,
     SELECTION_LABEL,
     download_bounded,
@@ -33,7 +31,9 @@ from .network_assets import (
     render,
     selection,
 )
-from .network_fixtures import workloads
+from .capabilities.network.fixtures import workloads
+from .consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
+from .kubernetes import contains, kube, reference
 
 STATIC_PODS = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
 FOUNDATION: dict[tuple[str, str, str | None], int] = {

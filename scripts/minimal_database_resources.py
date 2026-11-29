@@ -1,8 +1,8 @@
 """Finite staged resources for minimal-demo database controller qualification."""
 
-from . import network_resources as network
+from .capabilities.network import resources as network
+from .capabilities.network.fixtures import workloads
 from .consumer_profile import Target
-from .network_fixtures import workloads
 
 STARTUP = (
     "cert-manager-webhook",

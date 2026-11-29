@@ -17,17 +17,17 @@ from . import (
     host_admission,
     host_observation,
     minimal_bootstrap,
-    network_assets,
-    network_fixtures,
 )
 from . import minimal_database_resources as resources
 from . import minimal_network as network
-from . import network_resources as pod_resources
+from .capabilities.network import assets as network_assets
+from .capabilities.network import fixtures as network_fixtures
+from .capabilities.network import resources as pod_resources
+from .capabilities.network.runtime import comparable_spec, verify_pod_template
 from .consumer_profile import MINIMAL_PROFILE, Target, identity
 from .consumer_state import read_bounded
 from .kubernetes import contains, kube, reference
 from .minimal_network import owner_uid
-from .network_runtime import comparable_spec, verify_pod_template
 
 
 def pod_spec(manifest: dict) -> dict:

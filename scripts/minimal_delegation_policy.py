@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 from . import database_policy, host_admission
 from .capabilities.delegated_argo.policy import binding, resource, rule
+from .capabilities.network.resources import EXTRA_MEMORY, pod_bounds
 from .consumer_profile import LABEL, MINIMAL_PROFILE, Target
-from .network_resources import EXTRA_MEMORY, pod_bounds
 
 RECONCILER = "demo-reconciler"
 ROUTINE_RUNTIME = "demo-routine-runtime"

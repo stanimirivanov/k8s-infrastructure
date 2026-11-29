@@ -122,6 +122,22 @@ class DatabaseTests(unittest.TestCase):
             runtime.install(target)
         health.assert_not_called()
 
+    def test_install_refuses_mismatched_network_ownership_before_database_materialization(self):
+        owner = self.target.path("owner.json")
+        owner.parent.mkdir(mode=0o700)
+        owner.write_bytes(b"{}")
+
+        with (
+            patch.object(runtime, "materialize") as materialize,
+            patch("scripts.consumer_runtime.command") as command,
+            self.assertRaisesRegex(ValueError, "Consumer ownership/profile/context mismatch"),
+        ):
+            runtime.install(self.target)
+
+        materialize.assert_not_called()
+        command.assert_not_called()
+        self.assertEqual(owner.read_bytes(), b"{}")
+
     def test_release_sources_and_bytes_are_verified(self):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             assets.parse(b"changed", assets.selection()["assets"]["cnpg"])

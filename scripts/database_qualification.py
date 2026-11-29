@@ -7,13 +7,13 @@ import json
 import time
 import uuid
 
+from .capabilities.network.assets import selection as network_selection
 from .consumer_profile import LABEL, Target
 from .consumer_runtime import command
 from .database_assets import STORAGE_CLASS, download, render, selection
 from .database_policy import configure
 from .database_runtime import apply_objects, health, inventory
 from .kubernetes import kube, reference
-from .network_assets import selection as network_selection
 
 
 def pvc(namespace: str, name: str, **spec) -> dict:
