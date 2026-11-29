@@ -2,18 +2,19 @@
 
 import shutil
 import subprocess
-from os import defpath, devnull, environ, pathsep
+from os import defpath, devnull, environ, fsencode, pathsep
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 ROOT = Path(__file__).resolve().parents[2]
-UV_COMMAND = "run --locked --offline python -m harness stage"
+UV_COMMAND = b"run --locked --offline python -m harness stage"
 
 
 class LocalHookTests(TestCase):
     def setUp(self) -> None:
-        self.scratch = Path(self.enterContext(TemporaryDirectory()))
+        # Git invokes hooks from the physical working directory.
+        self.scratch = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.checkout = self.scratch / "checkout with spaces"
         self.checkout.mkdir()
         bin_dir = self.scratch / "bin"
@@ -49,17 +50,19 @@ class LocalHookTests(TestCase):
             cwd=self.scratch,
             env={**self.env, "FIXTURE_UV_EXIT": "23"},
             capture_output=True,
-            text=True,
             timeout=5,
             check=False,
         )
 
         self.assertEqual(result.returncode, 23, result.stderr)
-        self.assertEqual(result.stdout, f"uv: {UV_COMMAND} edit\ncheckout: {self.checkout}\n")
+        self.assertEqual(
+            result.stdout,
+            b"uv: %s edit\ncheckout: %s\n" % (UV_COMMAND, fsencode(self.checkout)),
+        )
 
     def git(
         self, *arguments: str, check: bool = True, uv_exit: int = 0
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 "git",
@@ -74,7 +77,6 @@ class LocalHookTests(TestCase):
             cwd=self.checkout,
             env={**self.env, "FIXTURE_UV_EXIT": str(uv_exit)},
             capture_output=True,
-            text=True,
             timeout=5,
             check=check,
         )
@@ -97,28 +99,30 @@ class LocalHookTests(TestCase):
         config_before = config.read_bytes()
         developer_hook_before = developer_hook.read_bytes()
         commit = ("commit", "--quiet", "--allow-empty", "-m")
-        stage_output = f"uv: {UV_COMMAND} commit\ncheckout: {self.checkout}\n"
+        developer_output = b"developer hook\n"
+        stage_output = b"uv: %s commit\ncheckout: %s\n" % (UV_COMMAND, fsencode(self.checkout))
+        enabled_output = developer_output + stage_output
 
         disabled = self.git(*commit, "before enabling")
-        self.assertEqual(disabled.stdout + disabled.stderr, "developer hook\n")
+        self.assertEqual(disabled.stdout + disabled.stderr, developer_output)
 
         self.adapter("commit")
         registration = self.checkout / ".git/pre-commit.d/harness"
         self.executable(registration, "./harness/hooks/commit\n")
         enabled = self.git(*commit, "enabled")
-        self.assertEqual(enabled.stdout + enabled.stderr, f"developer hook\n{stage_output}")
+        self.assertEqual(enabled.stdout + enabled.stderr, enabled_output)
         self.assertEqual(config.read_bytes(), config_before)
         self.assertEqual(developer_hook.read_bytes(), developer_hook_before)
 
         previous_head = self.git("rev-parse", "HEAD").stdout
         rejected = self.git(*commit, "rejected", check=False, uv_exit=23)
         self.assertEqual(rejected.returncode, 1)
-        self.assertEqual(rejected.stdout + rejected.stderr, f"developer hook\n{stage_output}")
+        self.assertEqual(rejected.stdout + rejected.stderr, enabled_output)
         self.assertEqual(self.git("rev-parse", "HEAD").stdout, previous_head)
 
         registration.unlink()
         disabled = self.git(*commit, "after removal", uv_exit=23)
-        self.assertEqual(disabled.stdout + disabled.stderr, "developer hook\n")
+        self.assertEqual(disabled.stdout + disabled.stderr, developer_output)
         self.assertEqual(config.read_bytes(), config_before)
         self.assertEqual(developer_hook.read_bytes(), developer_hook_before)
 
@@ -138,4 +142,4 @@ class LocalHookTests(TestCase):
         )
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout + result.stderr, "")
+        self.assertEqual(result.stdout + result.stderr, b"")
