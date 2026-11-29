@@ -13,6 +13,7 @@
 |:--|:--|
 | Contributing or reporting completion | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Running or extending checks | [Harness](development/harness.md) |
+| Assessing focused mutation testing | [Mutation testing evaluation](development/mutation-testing-qualification.md) |
 | Adding or upgrading dependencies | [Dependency policy](development/dependency-policy.md) |
 | Changing infrastructure code or target safety | [Engineering standards](development/engineering-standards.md) |
 | Changing the substrate/consumer handoff | [Capability contract](architecture/substrate-capability.md) and [ADR index](decisions/README.md) |
