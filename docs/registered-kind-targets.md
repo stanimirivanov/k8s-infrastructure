@@ -92,6 +92,9 @@ canonical paths. Repeating the same registration returns the existing file.
 A conflict calls for reviewing the existing reservation and the candidate with
 Operations before proceeding.
 
+Run `bash "$REGISTERED_KIND" --help` to list the lifecycle commands and their
+arguments, even before configuring the registry.
+
 ## Save a plan for review
 
 Install the pinned OpenTofu and use the [qualified provider archive and

@@ -1,6 +1,60 @@
 #!/usr/bin/env bash
+#
+# Purpose: Run the registered local kind lifecycle against the reviewed
+# Infrastructure checkout and the Operations registry.
+# Dependencies: Bash, Git, Docker, jq, flock, awk, grep, sed, GNU coreutils,
+# and cmp. Planning and reconciliation use OpenTofu, kubectl, kind, and unzip
+# as required by the selected command.
+# Author: k8s-infrastructure contributors
+# Version: Git revision of this checkout
+
 set +x
 set -euo pipefail
+
+# Show the public command forms and the inputs needed for exact-plan approval.
+# Globals: None.
+# Arguments: None.
+# Outputs: Help on STDOUT. Write errors on STDERR.
+# Returns: 0 when help is written, nonzero on an output error.
+usage() {
+  cat <<'EOF'
+Usage: bash clusters/local-kind/registered-kind/run.sh COMMAND [ARGUMENTS]
+       bash clusters/local-kind/registered-kind/run.sh -h|--help
+
+Commands
+  register TARGET ENVIRONMENT CANDIDATE
+  plan TARGET ENVIRONMENT
+  apply TARGET PLAN SHA256 APPROVER APPROVAL_UTC
+  verify TARGET PLAN
+  bootstrap TARGET ENVIRONMENT
+  plan-destroy TARGET ENVIRONMENT
+  destroy TARGET PLAN SHA256 APPROVER APPROVAL_UTC
+
+TARGET is an owner/target key. ENVIRONMENT is the reviewed environment
+checkout. CANDIDATE is the private registration JSON file.
+
+Set KIND_REGISTRATIONS to the private Operations registry. For plan and
+plan-destroy, set KIND_PROVIDER_MIRROR to the qualified local provider mirror.
+
+Apply and destroy need separate approval for the absolute PLAN path and its
+exact SHA256. Use YYYY-MM-DDTHH:MM:SSZ for APPROVAL_UTC. Use verify with the
+original saved plan to resume after a confirmed apply.
+
+Example
+  bash clusters/local-kind/registered-kind/run.sh plan stargazer/sandbox "$ENVIRONMENT"
+
+See docs/registered-kind-targets.md for setup, evidence, and recovery.
+EOF
+}
+
+# Print help before resolving the checkout, loading libraries, or checking a target.
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+esac
+
 umask 077
 unset RUNTIME EXPORTED_CONFIG TRACE_PLAN_BACKEND
 

@@ -1642,6 +1642,36 @@ exec /usr/bin/mv "$@"
     def test_namespaced_recipes_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle("kind")
 
+    def test_direct_help_needs_no_target_or_lifecycle_tools(self):
+        tools = self.root / "help tools"
+        tools.mkdir()
+        (tools / "cat").symlink_to(self.bin / "cat")
+        self.env = {"PATH": str(tools)}
+
+        help_text = []
+        for flag in ("-h", "--help"):
+            with self.subTest(flag=flag):
+                result = self.command(
+                    "/bin/bash", str(self.provider / REGISTERED_LAUNCHER), flag, cwd=self.root
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertIn("Usage:", result.stdout)
+                for verb in (
+                    "register",
+                    "plan",
+                    "apply",
+                    "verify",
+                    "bootstrap",
+                    "plan-destroy",
+                    "destroy",
+                ):
+                    self.assertRegex(result.stdout, rf"(?m)^\s+{verb} TARGET\b")
+                help_text.append(result.stdout)
+
+        self.assertEqual(len(set(help_text)), 1)
+        self.assertEqual(list(self.registrations.iterdir()), [])
+
     def test_direct_launcher_uses_caller_paths_without_just(self):
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
         self.assertIsNone(shutil.which("just", path=self.env["PATH"]))

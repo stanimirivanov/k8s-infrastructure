@@ -1,10 +1,28 @@
-# Encrypt, approve, and apply disposable teardown, then verify absence and retire the reservation.
+#!/usr/bin/env bash
+#
+# Purpose: Source from run.sh for encrypted disposable teardown. The target
+# stays reserved until OpenTofu confirms empty state and Docker reports node absence.
+# Dependencies: Bash, OpenTofu, jq, Docker, kubectl, Git, flock, grep, GNU coreutils.
+# Author: k8s-infrastructure contributors
+# Version: Git revision of this checkout
 
+# Require a private destroy key file in the expected single-line hex format.
+# Globals: Reads DESTROY_KEY.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR. Key contents stay in the private file.
+# Returns: 0 for a private file containing the expected format. Exits 1 on refusal.
 check_destroy_key() {
   private_file "$DESTROY_KEY"
   [[ "$(wc -c < "$DESTROY_KEY")" == 65 ]] && LC_ALL=C grep -aqxE '[a-f0-9]{64}' -- "$DESTROY_KEY" ||
     refuse 'The per-target destroy plan key has an invalid format.'
 }
+
+# Prepare OpenTofu encryption for the target. Only planning may create the key.
+# Globals: Reads REGISTRY, OWNER, TARGET, and OPERATION. Sets DESTROY_KEY and
+#   DESTROY_ENCRYPTION.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Diagnostics on STDERR. Key bytes are stored in the private key file.
+# Returns: 0 on success. Exits nonzero if the key is unavailable, invalid, or unwritable.
 load_destroy_key() {
   local directory key
   for directory in "$REGISTRY/.destroy-keys" "$REGISTRY/.destroy-keys/$OWNER"; do
@@ -23,6 +41,11 @@ load_destroy_key() {
     "$(printf '%s' "$DESTROY_KEY" | base64 -w0)"
 }
 
+# Require encrypted plan bytes and validate a single bound baseline deletion.
+# Globals: Reads CLUSTER, BINDING_SHA256, and PROVIDER_ADDRESS.
+# Arguments: $1 is the path to the encrypted plan or its private snapshot.
+# Outputs: Refusals on STDERR. Decrypted plan details are checked internally.
+# Returns: 0 for a matching encrypted destroy plan. Exits 1 on refusal.
 check_destroy_plan() {
   local sealed_plan=$1
   private_file "$sealed_plan"
@@ -53,10 +76,24 @@ check_destroy_plan() {
     ' >/dev/null 2>&1 || refuse 'OpenTofu did not save the expected bound baseline destroy plan.'
 }
 
+# Confirm the exact state bytes are still the ones selected during destroy planning.
+# Globals: Reads STATE and STATE_SHA256.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits 1 on mismatch or invalid state path.
 check_destroy_state() {
   private_file "$STATE"
   [[ "$(digest < "$STATE")" == "$STATE_SHA256" ]] || refuse 'The registered state changed after destroy planning.'
 }
+
+# Journal and execute the approved deletion once, or finish a confirmed retirement.
+# Globals: Reads PLAN_DIR, APPROVER, APPROVAL_UTC, EXPECTED_UID, STATE_SHA256, DESTROY_PENDING,
+#   ENVIRONMENT, ENV_REVISION, STATE, REGISTRATION, TARGET, INPUT, REGISTRY, OWNER, and
+#   PLAN_ROOT.
+# Arguments: $1 is the reviewed ciphertext snapshot. The caller holds the target lock.
+# Outputs: Archived registration path on STDOUT. Diagnostics on STDERR and receipts in the
+#   attempt.
+# Returns: 0 after durable retirement. Exits nonzero on refusal or ambiguous execution.
 destroy_or_resume() {
   local sealed_plan=$1 attempts recorded applied state_sha retirement status
   local attempted_file="$PLAN_DIR/destroy-attempted.json" applied_file="$PLAN_DIR/destroy-applied.json"
@@ -128,6 +165,11 @@ destroy_or_resume() {
   printf '%s\n' "$retired_file"
 }
 
+# Create and check an encrypted destroy plan within the private attempt.
+# Globals: Reads STATE, PLAN, PLAN_DIR, TARGET, and CLUSTER.
+# Arguments: None. The caller holds the target lock and has loaded the destroy key.
+# Outputs: Refusals on STDERR. A sanitized plan summary goes to plan.txt.
+# Returns: 0 after validating the bound deletion and state. Exits nonzero on failure.
 save_destroy_plan() {
   run_tofu 120s init -no-color -input=false -get=false -lockfile=readonly -backend-config="path=$STATE" \
     >/dev/null 2>&1 || refuse 'OpenTofu could not initialize the encrypted destroy attempt.'
@@ -141,6 +183,12 @@ save_destroy_plan() {
     "$TARGET" "$CLUSTER" > "$PLAN_DIR/plan.txt"
 }
 
+# Verify a private ciphertext copy before executing the exact approved destroy.
+# Globals: Reads BINDING, RUNTIME, PLAN, PLAN_SHA256, and STATE. Sets STATE_SHA256 and loads the
+#   destroy key.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Archived registration path on STDOUT. Diagnostics on STDERR.
+# Returns: 0 after verified retirement. Exits nonzero on copy, approval, or teardown failure.
 apply_destroy_plan() {
   local sealed_plan
   load_destroy_key

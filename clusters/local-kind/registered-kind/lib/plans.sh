@@ -1,7 +1,23 @@
-# Stage bound plan snapshots, validate exact approvals, and manage private attempt evidence.
+#!/usr/bin/env bash
+#
+# Purpose: Source from run.sh to save plans bound to reviewed inputs and
+# validate exact approvals and evidence before execution.
+# Dependencies: Bash, OpenTofu, jq, Git, unzip, cmp, sed, GNU coreutils.
+# Author: k8s-infrastructure contributors
+# Version: Git revision of this checkout
 
+# Fingerprint exact bytes from STDIN.
+# Globals: None.
+# Arguments: None. Reads STDIN.
+# Outputs: Lowercase SHA-256 on STDOUT. Tool errors on STDERR.
+# Returns: 0 on success, nonzero on a read or write failure.
 digest() { sha256sum | cut -d ' ' -f 1; }
 
+# Create the plan directories and validate their privacy before staging.
+# Globals: Reads REGISTRY, OWNER, and PLAN_ROOT.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero on creation or permission failure.
 prepare_plan_root() {
   local directory
   for directory in "$REGISTRY/.plans" "$REGISTRY/.plans/$OWNER" "$PLAN_ROOT"; do
@@ -10,6 +26,13 @@ prepare_plan_root() {
   done
 }
 
+# Run pinned OpenTofu against the staged attempt with a fresh child environment.
+# Globals: Reads PATH, TRACE_PLAN_BACKEND, INTENT, RUNTIME, PLAN_DIR, DOCKER_HOST, TOFU_CONFIG,
+#   and DESTROY_ENCRYPTION for teardown.
+# Arguments: $1 is the deadline. Remaining arguments go to OpenTofu.
+# Outputs: Forwards tool STDOUT and STDERR. Callers route sensitive output to private files or
+#   capture.
+# Returns: OpenTofu status or the timeout status. Exits 1 if the destroy key fails validation.
 run_tofu() {
   local deadline=$1
   shift
@@ -26,6 +49,11 @@ run_tofu() {
     "${logging[@]}" "${encryption[@]}" tofu -chdir="$PLAN_DIR" "$@"
 }
 
+# Accept only the bound single-cluster create plan with the expected node roles.
+# Globals: Reads PLAN, CLUSTER, BINDING_SHA256, and PROVIDER_ADDRESS.
+# Arguments: None.
+# Outputs: Expected node topology JSON on STDOUT. Tool diagnostics on STDERR.
+# Returns: 0 for the expected plan, nonzero on mismatch or tool error.
 check_plan_shape() {
   run_tofu 60s show -json "$PLAN" |
     jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" '
@@ -49,6 +77,11 @@ check_plan_shape() {
   '
 }
 
+# Verify the plan's embedded local backend and freshness using read-only graph output.
+# Globals: Reads PLAN as a default and STATE as the expected backend.
+# Arguments: $1 optionally selects the exact plan copy to examine.
+# Outputs: Diagnostics on STDERR. The backend trace is inspected internally.
+# Returns: 0 on match. Exits 1 on a stale plan or backend mismatch.
 check_backend() {
   # OpenTofu 1.13.10 graph checks the embedded plan backend and state freshness read-only.
   local checked_plan=${1:-$PLAN} trace backend
@@ -62,6 +95,14 @@ check_backend() {
       and ($messages | index($backend)) != null
   ' <<< "$trace" >/dev/null || refuse 'The saved plan backend differs from the registered local state.'
 }
+
+# Compare staged declarations and provider files with the bound reviewed Git objects.
+# Globals: Reads PLAN_DIR, BINDING, ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, PIN_PATH,
+#   PROFILE_FILES, PROVIDER, PROVIDER_REVISION, MODULE, CLUSTER, BINDING_SHA256,
+#   PROVIDER_ADDRESS, and TOFU_CONFIG.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits nonzero on refusal or an unreadable input.
 check_snapshot() {
   local path file
   for file in declaration.json provider-pin.json registration.json binding.json main.tf \
@@ -99,6 +140,11 @@ check_snapshot() {
     refuse 'The saved provider mirror is redirected or unavailable.'
 }
 
+# Bind the approval to the exact plan bytes and the attempt's checksum record.
+# Globals: None.
+# Arguments: $1 is the absolute saved plan path and $2 is the approved SHA-256.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits 1 if the plan or checksum record differs.
 check_digest() {
   local plan=$1 approved_digest=$2 checksums="${1%/*}/SHA256SUMS"
   # The approval covers the exact saved plan bytes and the attempt's recorded checksum.
@@ -109,9 +155,20 @@ check_digest() {
     refuse 'The saved plan SHA-256 does not match the exact approved file.'
 }
 
+# Read OpenTofu archive metadata or bytes with a bounded, isolated unzip.
+# Globals: Reads PATH.
+# Arguments: All arguments go to unzip.
+# Outputs: Forwards unzip STDOUT and STDERR. Callers capture or compare member bytes.
+# Returns: unzip status or the timeout status.
 read_plan_archive() {
   timeout --kill-after=5s 15s env -i PATH="$PATH" unzip "$@"
 }
+
+# Require the reviewed root and provider lock inside a single-module plan archive.
+# Globals: Reads PLAN and PLAN_DIR.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR. Archive contents are compared internally.
+# Returns: 0 on match. Exits nonzero on unexpected or unreadable members.
 check_plan_archive() {
   # OpenTofu 1.13.10 embeds the configuration and serializes its dependency lock.
   local members expected
@@ -127,6 +184,12 @@ check_plan_archive() {
     cmp -s - <(sed '1s/by "terraform init"/by "tofu init"/' "$PLAN_DIR/.terraform.lock.hcl") ||
     refuse 'The embedded dependency lock differs from the reviewed provider lock.'
 }
+
+# Publish operation evidence by renaming a private sibling file and syncing it.
+# Globals: Uses the launcher's private umask.
+# Arguments: $1 is the destination and $2 is the nonempty content.
+# Outputs: Diagnostics on STDERR. The file receives the content and a trailing newline.
+# Returns: 0 on success. Exits nonzero on missing content or I/O failure.
 write_record() {
   local file=$1 contents=$2 temporary
   [[ -n "$contents" ]] || refuse 'Could not prepare the private operation record.'
@@ -135,20 +198,43 @@ write_record() {
   mv -T -- "$temporary" "$file"
   sync -f -- "$file"
 }
+
+# Build the plan and target identity fields shared by operation journals.
+# Globals: Reads TARGET, PLAN, PLAN_SHA256, BINDING_SHA256, DAEMON, and STATE.
+# Arguments: None.
+# Outputs: Private operation JSON on STDOUT. Parser diagnostics on STDERR.
+# Returns: jq status.
 operation_record() {
   jq -nS --arg target "$TARGET" --arg plan "$PLAN" --arg digest "$PLAN_SHA256" \
     --arg binding "$BINDING_SHA256" --arg daemon "$DAEMON" --arg state "$STATE" '
     {schemaVersion: 1, target: $target, plan: $plan, planSha256: $digest,
       bindingSha256: $binding, daemonId: $daemon, state: $state}'
 }
+
+# Read a private operation receipt as a single object.
+# Globals: None.
+# Arguments: $1 is the evidence file path.
+# Outputs: Compact receipt JSON on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success, nonzero if unreadable or malformed. Exits 1 on path refusal.
 evidence() {
   private_file "$1"
   read_record "$1"
 }
+
+# Require an existing log to be private before any append or replacement.
+# Globals: None.
+# Arguments: $1 is the log path.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 if absent or private. Exits 1 on refusal.
 may_write_log() {
   if path_exists "$1"; then private_file "$1"; fi
 }
 
+# Validate the single-line approver and round-trip the approval time as UTC.
+# Globals: None.
+# Arguments: $1 is the approver name and $2 is the UTC timestamp.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 for valid metadata. Exits 1 on refusal.
 check_approval() {
   local approver=$1 approval_utc=$2
   [[ "$approver" =~ [^[:space:]] && "$approver" != *[[:cntrl:]]* ]] ||
@@ -158,11 +244,21 @@ check_approval() {
     refuse 'Use the UTC approval time in YYYY-MM-DDTHH:MM:SSZ form.'
 }
 
+# Attach approval metadata to the exact operation's journal fields.
+# Globals: Reads APPROVER and APPROVAL_UTC plus the identity used by operation_record.
+# Arguments: None.
+# Outputs: Compact private approval JSON on STDOUT. Tool diagnostics on STDERR.
+# Returns: 0 on success, nonzero if construction fails.
 approved_operation() {
   operation_record | jq -cS --arg approver "$APPROVER" --arg time "$APPROVAL_UTC" \
     '. + {approver: $approver, approvalUtc: $time}'
 }
 
+# Remove transient runtime files while leaving evidence in the attempt directory.
+# Globals: Reads RUNTIME, EXPORTED_CONFIG, and PLAN_DIR. Uses the status entering the trap.
+# Arguments: None.
+# Outputs: Private evidence location and cleanup diagnostics on STDERR.
+# Returns: 0 on successful cleanup. I/O errors may exit nonzero.
 clean_runtime() {
   local status=$?
   if [[ -n "${RUNTIME:-}" ]]; then rm -rf -- "$RUNTIME"; fi
@@ -170,20 +266,43 @@ clean_runtime() {
   if (( status != 0 )); then printf 'Operation stopped. Private evidence is in %s\n' "$PLAN_DIR" >&2; fi
 }
 
+# Register cleanup and signal exits in the process that holds the target lock.
+# Globals: Installs EXIT, INT, and TERM traps in the current shell.
+# Arguments: None.
+# Outputs: None on installation.
+# Returns: 0 on installation. INT and TERM exit 130 and 143 respectively.
 arm_runtime_cleanup() {
   trap clean_runtime EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
 }
 
+# Refuse a new operation while an apply journal requires reconciliation.
+# Globals: Reads PENDING.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 if no apply is pending. Exits 1 otherwise.
 check_no_pending_apply() {
   ! path_exists "$PENDING" || refuse 'An apply is pending. Resume verification or use explicit Operations recovery.'
 }
 
+# Protect a pending teardown journal until verified retirement or recovery.
+# Globals: Reads DESTROY_PENDING.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 if no destroy is pending. Exits 1 otherwise.
 check_no_pending_destroy() {
   ! path_exists "$DESTROY_PENDING" || refuse 'A destroy is pending. Resume its verified retirement or use explicit Operations recovery.'
 }
 
+# Bind an existing attempt to the target and verify its approved digest before use.
+# Globals: Reads INTENT, PLAN_ROOT, REGISTRY, OWNER, TARGET, ENVIRONMENT, and OPERATION. Sets
+#   PLAN, PLAN_DIR, BINDING, BINDING_SHA256, ENV_REVISION, PLAN_SHA256, TOFU_CONFIG, and
+#   approval metadata when supplied.
+# Arguments: $1 is the absolute plan. Apply and destroy also pass SHA-256, approver, and UTC
+#   time in $2 to $4. Verify reads the digest from applied.json.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero on binding, receipt, digest, or I/O failure.
 load_saved_plan() {
   local attempt_prefix=plan directory
   PLAN=$1
@@ -221,6 +340,12 @@ load_saved_plan() {
   TOFU_CONFIG="$PLAN_DIR/opentofu.tfrc"
 }
 
+# Recheck saved inputs and registration before allocating an isolated runtime.
+# Globals: Reads BINDING, PROVIDER_REVISION, PLAN_DIR, TARGET, INTENT, and INPUT. Sets RUNTIME
+#   and installs cleanup traps.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero if a comparison or runtime setup fails.
 prepare_saved_operation() {
   local staged_registration current_registration
   [[ "$(jq -r .providerRevision <<< "$BINDING")" == "$PROVIDER_REVISION" ]] ||
@@ -234,6 +359,14 @@ prepare_saved_operation() {
   arm_runtime_cleanup
 }
 
+# Stage reviewed inputs, save a plan, and publish the review record after hashing.
+# Globals: Reads INTENT, KIND_PROVIDER_MIRROR, PLAN_ROOT, PROVIDER_ADDRESS, PROFILE_FILES,
+#   PROVIDER, PROVIDER_REVISION, MODULE, ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, PIN_PATH,
+#   REGISTRATION, TARGET, CLUSTER, and STATE. Sets PLAN_DIR, RUNTIME for destroy, STATE_SHA256,
+#   TOFU_CONFIG, BINDING_SHA256, PLAN, and PLAN_SHA256.
+# Arguments: None.
+# Outputs: Private REVIEW.md path on STDOUT. Errors on STDERR and tool output in attempt logs.
+# Returns: 0 after review publication. Exits nonzero if staging or planning fails.
 save_plan() {
   local file mirror attempt_prefix=plan
   check_no_pending_apply

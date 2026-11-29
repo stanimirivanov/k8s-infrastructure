@@ -1,5 +1,17 @@
-# Apply the approved create plan once, record identity, and verify or resume readiness.
+#!/usr/bin/env bash
+#
+# Purpose: Source from run.sh to execute an exact approved create plan, bind
+# the observed UID, and finish verification from a confirmed apply receipt.
+# Dependencies: Bash, OpenTofu, kind, kubectl, jq, Git, flock, GNU coreutils.
+# Author: k8s-infrastructure contributors
+# Version: Git revision of this checkout
 
+# Bind the apply receipt to the independently observed live UID.
+# Globals: Reads KUBECONFIG_PATH, EXPECTED_UID, PLAN_DIR, PATH, RUNTIME, DOCKER_HOST, CLUSTER,
+#   APPLIED, REGISTRATION, TARGET, and INPUT. Updates EXPORTED_CONFIG and EXPECTED_UID.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Diagnostics on STDERR. Writes private identity evidence and updates the registration.
+# Returns: 0 after recording or confirming the UID. Exits nonzero on refusal or I/O failure.
 record_identity() {
   local attributes uid observation recorded
   check_daemon
@@ -39,6 +51,14 @@ record_identity() {
   fi
   EXPECTED_UID=$uid
 }
+
+# Require the exact Ready node inventory and a zero-change repeat plan.
+# Globals: Reads PLAN_DIR, TOPOLOGY, KUBECONFIG_PATH, STATE, APPLIED, EXPECTED_UID, PENDING, and
+#   PLAN_ROOT.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Zero-change result on STDOUT. Refusals on STDERR. Writes the verification receipt and
+#   logs.
+# Returns: 0 on success. Exits with the repeat plan status or a nonzero verification error.
 verify_plan() {
   local file nodes observed attributes rc
   local -a expected=()
@@ -77,6 +97,13 @@ verify_plan() {
   fi
 }
 
+# Journal and apply once, or continue verification using a confirmed unchanged-state receipt.
+# Globals: Reads PLAN_DIR, OPERATION, APPROVER, APPROVAL_UTC, PENDING, PLAN, PLAN_SHA256, and
+#   STATE. Sets APPLIED from the verified receipt.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Verification result on STDOUT and refusals on STDERR. Writes attempt and apply
+#   receipts as needed.
+# Returns: 0 when verified. Exits nonzero if execution is ambiguous or verification fails.
 apply_or_resume() {
   local attempts applied state_sha
   local attempted_file="$PLAN_DIR/apply-attempted.json" applied_file="$PLAN_DIR/applied.json"
@@ -122,6 +149,12 @@ apply_or_resume() {
   verify_plan
 }
 
+# Recheck the embedded create plan and initialize a fresh runtime before apply or verify.
+# Globals: Reads PLAN_DIR and STATE. Sets TOPOLOGY for verification.
+# Arguments: None. The caller holds the target lock and has checked the approval digest.
+# Outputs: Forwards the verification result and diagnostics. OpenTofu setup goes to a private
+#   log.
+# Returns: 0 when verified. Exits nonzero on setup, plan, or verification failure.
 apply_or_verify_saved_plan() {
   check_plan_archive
   may_write_log "$PLAN_DIR/operation-init.log"

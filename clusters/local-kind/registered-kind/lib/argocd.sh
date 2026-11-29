@@ -1,5 +1,16 @@
-# Render and reconcile the reviewed Argo CD overlay on the verified target.
+#!/usr/bin/env bash
+#
+# Purpose: Source from run.sh to reconcile the pinned Argo CD overlay and
+# retain rollout and ownership evidence for the registered cluster.
+# Dependencies: Bash, kubectl, jq, Git, awk, GNU coreutils.
+# Author: k8s-infrastructure contributors
+# Version: Git revision of this checkout
 
+# Read the reviewed, rendered manifest while preserving its exact trailing bytes.
+# Globals: Reads MANIFEST, PLAN_DIR, and MANIFEST_SHA.
+# Arguments: None.
+# Outputs: Manifest bytes on STDOUT for internal capture. Diagnostics on STDERR.
+# Returns: 0 on match. Exits 1 if the manifest cannot be read or the checksum differs.
 checked_manifest() {
   local bytes
   private_file "$MANIFEST"
@@ -12,6 +23,14 @@ checked_manifest() {
   # Preserve the hashed bytes, even if the file changes while kubectl reads its input.
   printf '%s' "$bytes"
 }
+
+# Reconcile only owned Argo CD resources and record converged rollout evidence.
+# Globals: Reads PLAN_DIR, PROVIDER, PROVIDER_REVISION, MODULE, PATH, RUNTIME, KUBECONFIG_PATH,
+#   TARGET, ENV_REVISION, DAEMON, and EXPECTED_UID. Sets MANIFEST and MANIFEST_SHA.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Private bootstrapped.json path on STDOUT. Diagnostics on STDERR and tool output in
+#   logs.
+# Returns: 0 after rollout, empty diff, and final identity checks. Exits nonzero on failure.
 bootstrap_argocd() {
   local file ownership owner_path manifest_bytes
   check_managed_identity
@@ -64,6 +83,11 @@ bootstrap_argocd() {
   printf '%s\n' "$PLAN_DIR/bootstrapped.json"
 }
 
+# Allocate a private attempt and runtime before reconciling Argo CD.
+# Globals: Reads PLAN_ROOT. Sets PLAN_DIR and RUNTIME. Installs runtime cleanup traps.
+# Arguments: None. The caller holds the target lock.
+# Outputs: Bootstrap receipt path on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero for a pending apply, setup failure, or refusal.
 bootstrap_target() {
   check_no_pending_apply
   prepare_plan_root

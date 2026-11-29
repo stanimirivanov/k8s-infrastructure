@@ -1,31 +1,76 @@
-# Resolve reviewed inputs, reserve target identities, and check live cluster identity.
+#!/usr/bin/env bash
+#
+# Purpose: Source from run.sh to reserve local kind targets and verify that the
+# provider, daemon, state, and Kubernetes identities agree.
+# Dependencies: Bash, Git, Docker, jq, flock, kubectl, awk, grep, GNU coreutils.
+# Author: k8s-infrastructure contributors
+# Version: Git revision of this checkout
 
+# Stop the current shell after emitting a refusal.
+# Globals: None.
+# Arguments: $1 is the diagnostic.
+# Outputs: Diagnostic on STDERR.
+# Returns: Exits 1.
 refuse() { printf '%s\n' "$1" >&2; exit 1; }
 
+# Require a canonical mode-0700 directory owned by the current user.
+# Globals: None.
+# Arguments: $1 is the absolute directory path.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 on refusal.
 private_dir() {
   [[ -d "$1" && -O "$1" && "$(realpath -e -- "$1")" == "$1" &&
      "$(stat -c '%a' -- "$1")" == 700 ]] || refuse "Use a canonical, private directory: $1"
 }
+
+# Keep private Operations files outside both reviewed source trees.
+# Globals: Reads ENVIRONMENT and PROVIDER.
+# Arguments: $1 is the canonical path to check.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 outside both trees. Exits 1 on refusal.
 outside_checkouts() {
   case "$1" in
     "$ENVIRONMENT"|"$ENVIRONMENT"/*|"$PROVIDER"|"$PROVIDER"/*)
       refuse 'Keep private Operations paths outside both checkouts.' ;;
   esac
 }
+
+# Require an owned mode-0600 regular file without symlinks or extra hard links.
+# Globals: None.
+# Arguments: $1 is the file path.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 on refusal.
 private_file() {
   [[ -f "$1" && ! -L "$1" && -O "$1" && "$(stat -c '%a %h' -- "$1")" == '600 1' ]] ||
     refuse "Use a dedicated mode-0600 file: $1"
 }
+
+# Parse exactly one JSON object from a file.
+# Globals: None.
+# Arguments: $1 is the JSON file path.
+# Outputs: Compact JSON on STDOUT. Parser diagnostics on STDERR.
+# Returns: 0 for one object, nonzero on missing or invalid input.
 read_record() {
   jq -ces 'select(length == 1) | .[0] | objects' "$1"
 }
 
+# Run bounded Git with literal paths and replacement objects disabled.
+# Globals: None.
+# Arguments: $1 is the checkout. Remaining arguments are passed to Git.
+# Outputs: Forwards Git STDOUT and STDERR.
+# Returns: Git status or the timeout status.
 git_at() {
   local checkout=$1
   shift
   timeout --kill-after=5s 30s git --no-replace-objects --literal-pathspecs \
     -C "$checkout" -c core.fsmonitor=false "$@"
 }
+
+# Read a regular file from a reviewed commit while excluding links and submodules.
+# Globals: None.
+# Arguments: $1 is the checkout, $2 the commit, and $3 the relative file path.
+# Outputs: Exact blob bytes on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero if the blob cannot be read.
 stage_blob() {
   local checkout=$1 revision=$2 path=$3 entry
   entry=$(git_at "$checkout" ls-tree "$revision" -- "$path")
@@ -33,6 +78,12 @@ stage_blob() {
     git_at "$checkout" cat-file blob "$revision:$path" ||
     refuse "A reviewed, regular Git input is required: $path"
 }
+
+# Capture a stable environment HEAD with a clean worktree and visible index entries.
+# Globals: Reads ENVIRONMENT.
+# Arguments: None.
+# Outputs: Commit ID on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 on refusal.
 clean_revision() {
   local revision flags status
   [[ "$(git_at "$ENVIRONMENT" rev-parse --show-toplevel)" == "$ENVIRONMENT" ]] ||
@@ -45,6 +96,12 @@ clean_revision() {
     refuse 'Use a clean, reviewed environment checkout at a stable HEAD.'
   printf '%s\n' "$revision"
 }
+
+# Enumerate private target paths, including OpenTofu backend sidecars.
+# Globals: None.
+# Arguments: $1 is the registration JSON.
+# Outputs: One path per line on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 for invalid or overlapping paths.
 record_paths() {
   # OpenTofu's local backend strips one leading dot from the state filename.
   jq -er '[.state, .lock, .kubeconfig, (.state + ".backup"),
@@ -52,6 +109,12 @@ record_paths() {
     | select(length == (unique | length)) | .[]' <<< "$1" ||
     refuse 'The state, lock, kubeconfig, and backend sidecar paths must be distinct.'
 }
+
+# Validate a state, lock, or kubeconfig path before it is reserved.
+# Globals: Reads REGISTRY. The checkout exclusion uses ENVIRONMENT and PROVIDER.
+# Arguments: $1 is the absolute path. Its parent must already be private.
+# Outputs: Canonical path on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 on refusal.
 canonical_private_path() {
   local path=$1 parent leaf
   leaf=${path##*/}
@@ -69,6 +132,12 @@ canonical_private_path() {
   if [[ -e "$path" || -L "$path" ]]; then private_file "$path"; fi
   printf '%s\n' "$path"
 }
+
+# Read the Docker daemon ID from the supplied socket to bind later operations.
+# Globals: None.
+# Arguments: $1 is the Docker endpoint.
+# Outputs: Daemon ID on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 if observation fails.
 observe_daemon() {
   local daemon
   daemon=$(timeout --kill-after=5s 15s docker --host "$1" info --format '{{.ID}}') ||
@@ -76,6 +145,12 @@ observe_daemon() {
   [[ "$daemon" =~ ^[a-zA-Z0-9][a-zA-Z0-9:._-]*$ ]] || refuse 'Docker did not report a daemon ID.'
   printf '%s\n' "$daemon"
 }
+
+# Read a private registration and verify its schema, key, and canonical paths.
+# Globals: Uses ENVIRONMENT, PROVIDER, and REGISTRY to validate private paths.
+# Arguments: $1 is the file and $2 is the expected owner/target key.
+# Outputs: Compact registration JSON on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero on refusal or read error.
 load_registration() {
   local file=$1 key=$2 row paths path
   private_file "$file"
@@ -100,8 +175,18 @@ load_registration() {
   printf '%s\n' "$row"
 }
 
+# Treat dangling symlinks as occupied during identity and state checks.
+# Globals: None.
+# Arguments: $1 is the path to check.
+# Outputs: None.
+# Returns: 0 if occupied, 1 if absent.
 path_exists() { [[ -e "$1" || -L "$1" ]]; }
 
+# Serialize reservation and identity writes across the registry.
+# Globals: Reads REGISTRY and opens file descriptor 8 until the calling shell exits.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 with the lock held. Exits nonzero on failure.
 lock_registry() {
   local directory_lock="$REGISTRY/.registry.lock"
   if path_exists "$directory_lock"; then private_file "$directory_lock"; fi
@@ -110,10 +195,22 @@ lock_registry() {
   exec 8>>"$directory_lock"
   flock -w 15 8 || refuse 'The registration directory lock is busy.'
 }
+
+# Require the selected Docker socket to still identify the recorded daemon.
+# Globals: Reads DOCKER_HOST and DAEMON.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits 1 on mismatch or observation failure.
 check_daemon() {
   [[ "$(observe_daemon "$DOCKER_HOST")" == "$DAEMON" ]] ||
     refuse 'Docker daemon ID differs from the registration.'
 }
+
+# Require a fresh create target, allowing the lock held by this invocation.
+# Globals: Reads INPUT and LOCK. Node checks use CLUSTER and DOCKER_HOST.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 when private paths and nodes are vacant. Exits 1 on refusal.
 check_vacancy() {
   local path
   while IFS= read -r path; do
@@ -122,6 +219,12 @@ check_vacancy() {
   done <<< "$(record_paths "$INPUT")"
   check_nodes_absent 'The reserved kind name is already in use.'
 }
+
+# Check Docker labels and exact names so a missing label cannot hide a conflict.
+# Globals: Reads CLUSTER and DOCKER_HOST.
+# Arguments: $1 is the diagnostic for an occupied name.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 when both searches are empty. Exits 1 on refusal.
 check_nodes_absent() {
   local filter containers
   for filter in "label=io.x-k8s.kind.cluster=$CLUSTER" "name=^/$CLUSTER-(control-plane|worker)$"; do
@@ -131,12 +234,23 @@ check_nodes_absent() {
   done
 }
 
+# Bind kubectl to the selected kubeconfig and context in an isolated environment.
+# Globals: Reads PATH, RUNTIME, and CONTEXT.
+# Arguments: $1 is the deadline, $2 the kubeconfig path, and the rest are kubectl arguments.
+# Outputs: Forwards kubectl STDOUT and STDERR.
+# Returns: kubectl status or the timeout status.
 run_kubectl() {
   local deadline=$1 config=$2
   shift 2
   timeout --kill-after=5s "$deadline" env -i PATH="$PATH" HOME="$RUNTIME" \
     kubectl --kubeconfig "$config" --context "$CONTEXT" "$@"
 }
+
+# Project a dedicated kubeconfig to its validated loopback endpoint and CA.
+# Globals: Reads CONTEXT. The kubectl wrapper uses PATH and RUNTIME.
+# Arguments: $1 is a kubeconfig path or /dev/stdin.
+# Outputs: Identity JSON on STDOUT. Parser diagnostics on STDERR.
+# Returns: 0 if the context and TLS identity are valid, nonzero otherwise.
 config_identity() {
   run_kubectl 15s "$1" config view --minify --raw -o json 2>/dev/null |
     jq -ce --arg context "$CONTEXT" '
@@ -153,6 +267,12 @@ config_identity() {
       | {server, ca: ."certificate-authority-data"}
     '
 }
+
+# Read attributes only for the expected single baseline instance.
+# Globals: Reads STATE, CLUSTER, and PROVIDER_ADDRESS.
+# Arguments: None.
+# Outputs: Private attributes JSON, including kubeconfig, on STDOUT for internal capture.
+# Returns: 0 on success. Exits 1 if the state identity differs.
 state_attributes() {
   private_file "$STATE"
   jq -ce --arg cluster "$CLUSTER" --arg provider "provider[\"$PROVIDER_ADDRESS\"]" '
@@ -163,6 +283,12 @@ state_attributes() {
     | .attributes | select(.kubeconfig | strings | length > 0)
   ' "$STATE" || refuse 'The registered state must contain only the expected baseline kind cluster.'
 }
+
+# Match the dedicated kubeconfig's endpoint and CA to the state-bound identity.
+# Globals: Uses CONTEXT, PATH, and RUNTIME through config_identity.
+# Arguments: $1 is private state attributes JSON and $2 is the dedicated kubeconfig path.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits nonzero on refusal or invalid input.
 check_config() {
   local attributes=$1 config=$2 state_config dedicated endpoint
   endpoint=$(jq -er '.endpoint | strings' <<< "$attributes")
@@ -171,6 +297,12 @@ check_config() {
     [[ "$state_config" == "$dedicated" && "$(jq -r .server <<< "$dedicated")" == "$endpoint" ]] ||
     refuse 'The dedicated kubeconfig context, endpoint or CA differs from the registered state.'
 }
+
+# Read the live kube-system namespace UID through the dedicated kubeconfig.
+# Globals: Reads KUBECONFIG_PATH. The kubectl wrapper uses CONTEXT, PATH, and RUNTIME.
+# Arguments: None.
+# Outputs: UID on STDOUT. Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 if the UID is unavailable or invalid.
 live_uid() {
   local uid
   uid=$(run_kubectl 15s "$KUBECONFIG_PATH" --request-timeout=10s \
@@ -178,9 +310,21 @@ live_uid() {
   [[ "$uid" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*$ ]] || refuse 'The live kube-system UID is invalid.'
   printf '%s\n' "$uid"
 }
+
+# Compare live Kubernetes identity to the registered UID.
+# Globals: Reads EXPECTED_UID and uses the live_uid connection inputs.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits 1 on mismatch.
 check_uid() {
   [[ "$(live_uid)" == "$EXPECTED_UID" ]] || refuse 'The live kube-system UID differs from the registration.'
 }
+
+# Require the registered UID, daemon, state, and kubeconfig to agree.
+# Globals: Reads EXPECTED_UID and KUBECONFIG_PATH. Delegates daemon and state checks.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits nonzero if any check fails.
 check_managed_identity() {
   local attributes
   [[ -n "$EXPECTED_UID" ]] || refuse 'This operation requires a registered live kube-system UID.'
@@ -191,6 +335,12 @@ check_managed_identity() {
   check_uid
 }
 
+# Read a private registration candidate and resolve its reserved paths.
+# Globals: Reads REGISTRY and TARGET. Sets ENVIRONMENT, CANDIDATE, INPUT, STATE, LOCK, and
+#   KUBECONFIG_PATH.
+# Arguments: $1 is the environment checkout and $2 is the private candidate file.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero if candidate validation fails.
 load_candidate() {
   ENVIRONMENT=$(realpath -e -- "$1")
   outside_checkouts "$REGISTRY"
@@ -207,6 +357,13 @@ load_candidate() {
   KUBECONFIG_PATH=$(canonical_private_path "$(jq -r .kubeconfig <<< "$INPUT")")
 }
 
+# Acquire the registered target lock and recheck the binding under that lock.
+# Globals: Reads REGISTRATION, REGISTRY, OWNER, TARGET, and OPERATION. Sets ENVIRONMENT, INPUT,
+#   LOCK, STATE, KUBECONFIG_PATH, CONTEXT, and EXPECTED_UID. Holds file descriptor 9 through
+#   exit.
+# Arguments: $1 is checked as the environment checkout for plan, plan-destroy, and bootstrap.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 with the verified lock held. Exits nonzero on refusal.
 lock_target() {
   [[ -e "$REGISTRATION" || -L "$REGISTRATION" ]] || refuse 'No registration exists for this target.'
   private_dir "$REGISTRY/$OWNER"
@@ -235,6 +392,12 @@ lock_target() {
   fi
 }
 
+# Take the Docker endpoint and declaration from the validated target record.
+# Globals: Reads INPUT. Sets DOCKER_HOST, DECLARATION_PATH, and RELATIVE_JSON_PATH. Clears
+#   ambient Docker context and TLS overrides.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits 1 for an unsupported locator or endpoint.
 select_target_inputs() {
   DOCKER_HOST=$(jq -r .dockerHost <<< "$INPUT")
   DECLARATION_PATH=$(jq -r .declaration <<< "$INPUT")
@@ -245,6 +408,13 @@ select_target_inputs() {
   unset DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 }
 
+# Read the declaration and provider pin from their reviewed Git objects.
+# Globals: Reads ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, INTENT, EXPECTED_UID,
+#   RELATIVE_JSON_PATH, PROVIDER, MODULE, PROFILE_FILES, and OPERATION. Sets DECLARATION,
+#   CLUSTER, PIN_PATH, PIN, and PROVIDER_REVISION.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on success. Exits nonzero if the inputs are unavailable or incompatible.
 read_reviewed_inputs() {
   local file
   DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH")
@@ -287,6 +457,13 @@ read_reviewed_inputs() {
   fi
 }
 
+# Publish a reservation under the registry lock after checking cross-target collisions.
+# Globals: Reads ENVIRONMENT, CLUSTER, DAEMON, STATE, LOCK, KUBECONFIG_PATH, INPUT, REGISTRY,
+#   OWNER, REGISTRATION, and DESTROY_PENDING. Sets temporary for EXIT cleanup and enables
+#   nullglob.
+# Arguments: None.
+# Outputs: Registration path on STDOUT. Diagnostics on STDERR.
+# Returns: Exits 0 after publishing or confirming the reservation, nonzero on failure.
 register_target() {
   local proposed proposed_paths path owner_dir file key row paths
   proposed=$(jq -cS --arg environment "$ENVIRONMENT" --arg cluster "$CLUSTER" --arg daemon "$DAEMON" --arg state "$STATE" \
@@ -324,6 +501,7 @@ register_target() {
   if [[ -e "$REGISTRATION" ]]; then printf '%s\n' "$REGISTRATION"; exit 0; fi
   mkdir -p -- "$REGISTRY/$OWNER"
   private_dir "$REGISTRY/$OWNER"
+  # The EXIT trap can run after this function unwinds, so the path stays in script scope.
   temporary=$(mktemp "$REGISTRY/$OWNER/.reservation.XXXXXX")
   trap 'rm -f -- "$temporary"' EXIT
   printf '%s\n' "$proposed" > "$temporary"
@@ -332,6 +510,11 @@ register_target() {
   exit 0
 }
 
+# Compare the reviewed cluster name and observed daemon to the reserved identity.
+# Globals: Reads CLUSTER, DAEMON, and INPUT.
+# Arguments: None.
+# Outputs: Diagnostics on STDERR.
+# Returns: 0 on match. Exits 1 if either identity differs.
 check_reserved_identity() {
   [[ "$CLUSTER" == "$(jq -r .clusterName <<< "$INPUT")" ]] ||
     refuse 'The declaration changes the reserved cluster name.'
