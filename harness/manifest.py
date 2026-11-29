@@ -7,6 +7,7 @@ from typing import Any
 CHECK_DISPATCHES = {
     "fast-lint": "ruff-check",
     "focused-tests": "focused-unittest",
+    "kind-plan": "make-kind-plan-check",
     "manifest-lint": "manifest-lint",
     "markdown-links": "harness.check_docs",
     "pr-quality": "make-verify",

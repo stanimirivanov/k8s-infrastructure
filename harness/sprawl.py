@@ -17,7 +17,7 @@ _JUST_RULE = re.compile(r"^(?:alias +([\w-]+) *:=|([\w-]+)(?: +[^:\n]*)? *:(?!=)
 _GIT_TIMEOUT = 10
 _GIT_INVENTORY_LIMIT = 4 * 1024 * 1024
 _SHARED_HARNESS_COMMAND = re.compile(
-    r"(?:uv run --locked(?: --offline)? )?python -m harness "
+    r"(?:(?:uv run --locked(?: --offline)? )?python|python3) -m harness "
     r"(?:lint|stage (?:edit|commit)|check [\w-]+(?: --pr-event)?)",
     re.ASCII,
 )

@@ -31,7 +31,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | PR quality | `uv run --locked --offline python -m harness check pr-quality` | Runs the full `make verify` target in the PR validation job. Requires Make, the locked environment, and Helm v4.1.4. |
 | Kind substrate | `make kind-baseline-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
-| Registered kind lifecycle | `make kind-plan-check` | Syntax-checks the Bash launcher and private modules. Exercises direct and Just commands, exact approvals, recovery, bootstrap, teardown, and reviewed plan compatibility in the dedicated offline hosted job. Set `KIND_TEST_JUST` to the absolute path of the [pinned just binary](../local-kind-opentofu.md#install-just-on-linux-amd64). |
+| Registered kind lifecycle | `python3 -m harness check kind-plan` | Runs `make kind-plan-check` in the dedicated offline hosted job. See the [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate) for the pinned Just binary and reviewed fixtures. |
 | Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
 | PR metadata | `python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` from the trusted base checkout. Uses only the Python standard library. |
 | Supply chain | `make supply-chain` | Lock consistency and known vulnerability audit; current advisory data may need network access. |
@@ -121,9 +121,6 @@ GitHub Action reference style, resolve remote links, or infer infrastructure
 health. Regression tests cover accepted and rejected states.
 The setup-uv action intentionally retains its reviewed commit hash as the owner's
 explicit exception to the general major-version action preference.
-
-The [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate)
-lists the local Git fixtures used by `make kind-plan-check`.
 
 The metadata workflow checks repository policy at the exact trusted base SHA
 and validates a visible closing issue link in human PR bodies. Titles and

@@ -78,6 +78,52 @@ class HarnessCommandTests(TestCase):
         make.chmod(0o755)
         return {**os.environ, "PATH": str(self.checkout)}
 
+    def test_kind_plan_preserves_native_success_with_staged_inputs(self) -> None:
+        staged_inputs = {
+            "KIND_TEST_JUST": str(self.checkout / "tools/just"),
+            "KIND_TEST_LEGACY_JUSTFILE": str(self.checkout / "legacy/justfile"),
+            "KIND_TEST_QUALIFIED_CHECKOUT": str(self.checkout / "qualified"),
+            "KIND_TEST_PRE_EXTRACTION_CHECKOUT": str(self.checkout / "pre-extraction"),
+        }
+        env = self.install_make_fixture(
+            "import os\n"
+            "import sys\n"
+            "from pathlib import Path\n"
+            "assert sys.argv[1:] == ['kind-plan-check']\n"
+            "assert Path.cwd() == Path(__file__).resolve().parent\n"
+            f"assert all(os.environ[key] == value for key, value in {staged_inputs!r}.items())\n"
+            "print('native Bash and Just evidence')\n"
+            "print('native fixture results', file=sys.stderr)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "kind-plan", env=env | staged_inputs)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "native Bash and Just evidence\n")
+        self.assertEqual(result.stderr, "native fixture results\n")
+
+    def test_kind_plan_preserves_native_failure_and_reports_missing_just(self) -> None:
+        native_diagnostic = "Set KIND_TEST_JUST to the absolute path to the pinned just binary."
+        env = self.install_make_fixture(
+            "import os\n"
+            "import sys\n"
+            "assert sys.argv[1:] == ['kind-plan-check']\n"
+            "assert 'KIND_TEST_JUST' not in os.environ\n"
+            f"print({native_diagnostic!r}, file=sys.stderr)\n"
+            "sys.exit(2)\n"
+        )
+        env.pop("KIND_TEST_JUST", None)
+
+        result = self.python("-m", "harness", "check", "kind-plan", env=env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.startswith(f"{native_diagnostic}\n"))
+        self.assertIn("kind-plan: Makefile: incomplete: KIND_TEST_JUST is unset", result.stderr)
+        self.assertIn("make kind-plan-check exited with status 2", result.stderr)
+        self.assertIn(
+            "Remediation: harness/README.md#repair-registered-kind-plan-failures", result.stderr
+        )
+
     def test_pr_quality_preserves_complete_native_verify_output(self) -> None:
         env = self.install_make_fixture(
             "import sys\n"
@@ -137,7 +183,13 @@ class HarnessCommandTests(TestCase):
         self.assertIn("pr-quality: Makefile: incomplete: Helm v4.1.4 is unavailable", result.stderr)
         self.assertIn("make verify exited with status 2", result.stderr)
 
+    def test_kind_plan_sigterm_stops_make(self) -> None:
+        self.assert_sigterm_stops_make("kind-plan")
+
     def test_pr_quality_sigterm_stops_make(self) -> None:
+        self.assert_sigterm_stops_make("pr-quality")
+
+    def assert_sigterm_stops_make(self, check_id: str) -> None:
         pid_file = self.checkout / "make.pid"
         env = self.install_make_fixture(
             "import os\n"
@@ -149,7 +201,7 @@ class HarnessCommandTests(TestCase):
             "sleep(30)\n"
         )
         with subprocess.Popen(
-            [sys.executable, "-E", "-S", "-X", "utf8", "-m", "harness", "check", "pr-quality"],
+            [sys.executable, "-E", "-S", "-X", "utf8", "-m", "harness", "check", check_id],
             cwd=self.checkout,
             env=env,
             stdout=subprocess.PIPE,
