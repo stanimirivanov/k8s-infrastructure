@@ -18,7 +18,8 @@ _GIT_TIMEOUT = 10
 _GIT_INVENTORY_LIMIT = 4 * 1024 * 1024
 _SHARED_HARNESS_COMMAND = re.compile(
     r"(?:(?:exec )?python3?|uv run --locked(?: --offline)? python) -m harness "
-    r"(?:lint|stage (?:edit|commit)|check [\w-]+(?: --pr-event)?)",
+    r"(?:lint|stage (?:edit|commit)|check [\w-]+(?: --pr-event)?|"
+    r'hosted-check (?:kind-tofu|baseline-argocd) "\$RUNNER_TEMP")',
     re.ASCII,
 )
 
@@ -140,7 +141,12 @@ def _runnable_python(path: Path) -> bool:
     return False
 
 
-def _workflow_steps(workflow: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+def _workflow_steps(
+    workflow: dict[str, Any], *, composite: bool = False
+) -> list[tuple[str, str, str, str]]:
+    fields = ("env", "with", "secrets", "shell", "working-directory")
+    if composite:
+        fields += ("if", "continue-on-error")
     steps = []
     for job_id, job in workflow["jobs"].items():
         defaults = workflow.get("defaults", {}).get("run", {}) | job.get("defaults", {}).get(
@@ -161,11 +167,7 @@ def _workflow_steps(workflow: dict[str, Any]) -> list[tuple[str, str, str, str]]
             fallback = command_line if kind == "run" else command.partition("@")[0]
             name = step.get("id") or step.get("name") or fallback
             identity = f"{job_id} / {name}"
-            contract = {
-                key: step[key]
-                for key in (kind, "env", "with", "secrets", "shell", "working-directory")
-                if key in step
-            }
+            contract = {key: step[key] for key in (kind, *fields) if key in step}
             if kind == "run":
                 contract = defaults | contract
             data = json.dumps(contract, sort_keys=True, default=str).encode()
@@ -173,7 +175,7 @@ def _workflow_steps(workflow: dict[str, Any]) -> list[tuple[str, str, str, str]]
     return steps
 
 
-def _workflow_findings(path: Path, approved: dict[str, Any]) -> list[str]:
+def _actions_findings(path: Path, approved: dict[str, Any], *, composite: bool) -> list[str]:
     try:
         from yaml import YAMLError, safe_load
     except ModuleNotFoundError as error:
@@ -182,7 +184,15 @@ def _workflow_findings(path: Path, approved: dict[str, Any]) -> list[str]:
         ) from error
 
     try:
-        steps = _workflow_steps(safe_load(path.read_text(encoding="utf-8")))
+        document = safe_load(path.read_text(encoding="utf-8"))
+        if composite:
+            action = document["runs"]
+            if action["using"] != "composite":
+                if approved:
+                    raise ValueError("expected a composite action for the registered steps")
+                return []
+            document = {"jobs": {"composite": {"steps": action["steps"]}}}
+        steps = _workflow_steps(document, composite=composite)
     except (OSError, ValueError, AttributeError, KeyError, TypeError, YAMLError) as error:
         return [f"cannot inspect workflow steps: {error}"]
 
@@ -223,6 +233,10 @@ def _workflow_findings(path: Path, approved: dict[str, Any]) -> list[str]:
             findings.append(
                 f"{name}: unregistered or changed Actions wiring. Current sha256 {fingerprint}"
             )
+    if composite:
+        findings.extend(
+            f"{name}: missing registered action step" for name in sorted(approved.keys() - seen)
+        )
     return findings
 
 
@@ -279,9 +293,16 @@ def inventory_findings(
         if (indexed_executable or mode & 0o111) and name not in executables:
             findings.append((name, "unregistered executable file"))
         findings.extend((name, reason) for reason in _task_findings(path, name, inventory))
-        if path.parent == root / ".github/workflows" and path.suffix in {".yaml", ".yml"}:
+        workflow = path.parent == root / ".github/workflows" and path.suffix in {".yaml", ".yml"}
+        action = path.is_relative_to(root / ".github/actions") and path.name in {
+            "action.yaml",
+            "action.yml",
+        }
+        if workflow or action:
             approved = inventory.get("ci", {}).get(name, {})
-            findings.extend((name, reason) for reason in _workflow_findings(path, approved))
+            findings.extend(
+                (name, reason) for reason in _actions_findings(path, approved, composite=action)
+            )
         if path.suffix != ".py":
             continue
         try:

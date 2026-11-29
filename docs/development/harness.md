@@ -76,16 +76,63 @@ If Make fails and Helm is absent from `PATH`, the harness reports incomplete
 Helm evidence alongside the native diagnostics. SIGTERM stops the Make process
 group and exits with status 143.
 
-The workflow then stages its pinned OpenTofu provider mirror and Argo CD render
-inputs for `make iac-pilot-check`, `make kind-baseline-check`, and
-`make kind-baseline-argo-check`. Use the fixture prerequisites in the
-verification tiers above to replay those checks.
+The workflow then uses [hosted fixture staging](#hosted-fixture-staging) to
+prepare the OpenTofu provider mirror and Argo CD render inputs in private
+scratch directories. It runs `make iac-pilot-check`, `make kind-baseline-check`,
+and `make kind-baseline-argo-check` with those inputs. Use the fixture
+prerequisites in the verification tiers above for an offline replay.
 
 To restore the prior invocation, change the PR quality step in
 [`.github/workflows/validate.yml`](../../.github/workflows/validate.yml) to
 `run: make verify` and restore the corresponding
 [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
 Replay `make verify` and the dedicated Make targets with the same staged inputs.
+
+## Hosted fixture staging
+
+From the checkout root, run `python3 -m harness hosted-stage FIXTURE DESTINATION`
+to fetch a reviewed Linux AMD64 artifact over HTTPS. Supply an existing private
+directory owned by the current user. The command limits download size and time
+for each artifact and verifies the pinned input before publishing it. Use curl
+8.4.0 or later to limit response sizes even when a server omits the length.
+A failed download preserves curl's exit status. An unavailable tool reports
+incomplete with exit status 127. Create a fresh scratch directory before
+retrying setup.
+
+| Fixture | Files and prerequisites |
+|:--|:--|
+| `just` | Just 1.59.0 from the reviewed archive. Uses curl, the checked-in checksum, GNU sha256sum, and tar. Runs `just --version` after extraction. |
+| `kind` | kind v0.31.0 as a private executable. |
+| `kubectl` | kubectl v1.35.0 as a private executable. The rehearsal sets `--download-timeout 60` within its setup budget. |
+| `kind-provider` | Read-only packed kind provider 0.0.4 in `mirror/` and a filesystem-only `opentofu.tfrc`. |
+| `baseline-argocd` | Verified upstream `install.yaml` from the commit pinned by the baseline overlay. A digest mismatch fails staging before the native render check. |
+
+The validate and rehearsal jobs both use the
+[OpenTofu setup action](../../.github/actions/setup-pinned-opentofu/action.yml)
+with its reviewed action SHA, OpenTofu 1.13.10, and installer checksum.
+The validation workflow runs `python3 -m harness hosted-check kind-tofu "$RUNNER_TEMP"`
+and `python3 -m harness hosted-check baseline-argocd "$RUNNER_TEMP"` to stage the
+inputs and invoke the native checks. The substrate check uses distinct module
+data directories, a disabled backend, an isolated kubeconfig and an unused
+Docker socket. The baseline overlay gate independently verifies the staged
+manifest digest and renders locally. The live rehearsal directly uses the
+staging command and retains its own backend, module data, kubeconfig, target
+checks and cleanup.
+
+For local offline verification, provide the staged inputs explicitly and run
+the native commands in the verification tiers. The standard PR validation
+suite exercises the shared staging command offline with a local substitute
+for curl. Use the original path filters or manual dispatch to run the
+dedicated workflows with the pinned upstream inputs.
+
+For rollback, restore the original setup steps from revision `1cafb95` in
+[validate.yml](../../.github/workflows/validate.yml),
+[kind-plan.yml](../../.github/workflows/kind-plan.yml) and
+[kind-rehearsal.yml](../../.github/workflows/kind-rehearsal.yml) with the
+matching entries in [the harness inventory](../../harness/manifest.toml).
+Replay the restored preparation with the same verified fixtures and the native
+offline gates. Rehearsal setup can be replayed through scratch backend
+initialization on a disposable runner before any cluster operation.
 
 ## Supply chain verification
 

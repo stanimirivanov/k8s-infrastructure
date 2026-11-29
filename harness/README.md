@@ -68,8 +68,10 @@ tree. Register named Make rules and Just recipes and aliases by file and name.
 The two legacy Python adapters are already registered in `compatibility`.
 
 Register each workflow step by file, job, and step ID or name. For an unnamed
-step the inventory uses the action name or first command line. Register a new
-verification step as `harness` and use a single `python -m harness` invocation.
+step the inventory uses the action name or first command line. Register local
+composite action steps by their action file and the `composite` job name.
+Register a new verification step as `harness` and use a single
+`python -m harness` invocation.
 Direct `python3 -m harness` invocations also qualify. A step can use `exec`
 with direct Python so cancellation signals reach the harness.
 Exact legacy verification steps retain their approved fingerprints until their

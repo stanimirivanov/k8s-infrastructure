@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from time import monotonic
-from typing import TextIO
+from typing import BinaryIO, TextIO
 
 DIAGNOSTIC_LIMIT = 64 * 1024
 
@@ -55,14 +55,15 @@ def run_tool(
     stdout_limit: int = DIAGNOSTIC_LIMIT,
     stderr_limit: int = DIAGNOSTIC_LIMIT,
     env: dict[str, str] | None = None,
+    stdin: BinaryIO | None = None,
     cancel_on_sigterm: bool = False,
     on_cancel: Callable[[bytes, bytes], None] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Capture a native exit status and a bounded prefix of each stream.
 
     Each prefix retains one extra byte to signal truncation. Run the
-    tool without input and terminate its session if it exceeds the
-    deadline or the caller is interrupted. A main-thread caller can opt
+    tool without input unless given a readable file. Terminate its
+    session on a deadline or interruption. A main-thread caller can opt
     in to treating SIGTERM as an interruption with exit status 143.
     An optional callback receives bounded output on interruption.
 
@@ -79,7 +80,7 @@ def run_tool(
             command,
             cwd=root,
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=stdin if stdin is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
@@ -89,7 +90,7 @@ def run_tool(
         stdout, stderr = bytearray(), bytearray()
         streams = ((process.stdout, stdout, stdout_limit), (process.stderr, stderr, stderr_limit))
         try:
-            # Defer cancellation during launch until the process can be reaped.
+            # Defer cancellation until the process can be reaped.
             if arm_cancellation is not None:
                 arm_cancellation()
             for stream, buffer, limit in streams:
@@ -115,7 +116,7 @@ def run_tool(
                 error.output = bytes(stdout)
                 error.stderr = bytes(stderr)
             elif on_cancel is not None and isinstance(error, (SystemExit, KeyboardInterrupt)):
-                # Read pending pipe data without waiting for any remaining writer.
+                # Read pending output without waiting for writers.
                 for stream, buffer, limit in streams:
                     available = limit + 1 - len(buffer)
                     if available > 0:

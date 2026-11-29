@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 from .checks import manifest_errors, run_check
+from .hosted_fixtures import ARTIFACT_FIXTURES, HOSTED_CHECKS, run_hosted_check, run_hosted_stage
 from .manifest import MANUAL_STAGE_CHECKS, check_metadata_errors, compatibility_errors
 
 MANIFEST = Path(__file__).with_name("manifest.toml")
@@ -41,7 +42,27 @@ def main() -> int:
     commands.add_parser("lint", help="validate manifest entries and documentation references")
     stage = commands.add_parser("stage", help="run an offline edit or commit stage")
     stage.add_argument("stage", choices=MANUAL_STAGE_CHECKS)
+    hosted = commands.add_parser("hosted-check", help="stage inputs and run a hosted gate")
+    hosted.add_argument("check", choices=HOSTED_CHECKS)
+    hosted.add_argument("scratch_parent", type=Path)
+    stage_fixture = commands.add_parser("hosted-stage", help="stage a reviewed hosted fixture")
+    stage_fixture.add_argument("fixture", choices=("just", "kind-provider", *ARTIFACT_FIXTURES))
+    stage_fixture.add_argument(
+        "destination", type=Path, help="existing private destination directory"
+    )
+    stage_fixture.add_argument(
+        "--download-timeout",
+        type=int,
+        choices=(60, 120),
+        help="override the default download limit for kind, kubectl or baseline-argocd",
+    )
     args = parser.parse_args()
+    if args.command == "hosted-stage":
+        if args.download_timeout is not None and args.fixture not in ARTIFACT_FIXTURES:
+            stage_fixture.error("--download-timeout requires kind, kubectl or baseline-argocd")
+        return run_hosted_stage(args.fixture, args.destination, args.download_timeout)
+    if args.command == "hosted-check":
+        return run_hosted_check(args.check, args.scratch_parent)
 
     try:
         with MANIFEST.open("rb") as source:

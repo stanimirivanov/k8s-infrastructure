@@ -37,12 +37,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up pinned OpenTofu
-        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        uses: ./.github/actions/setup-pinned-opentofu
         timeout-minutes: 3
-        with:
-          tofu_version: "1.13.10"
-          checksums: c1f0d6b34d8328f963d3b1ad10896fae30a6c6890596190ffef477dab991090f
-          tofu_wrapper: false
       - name: Prepare scratch backend and pinned tools
         id: setup
         working-directory: clusters/local-kind/iac-pilot
@@ -60,40 +56,13 @@ jobs:
           } >> "$GITHUB_ENV"
 
           mkdir "$scratch/bin"
-          curl -fsSL --proto '=https' --max-time 60 \
-            https://github.com/kubernetes-sigs/kind/releases/download/v0.31.0/kind-linux-amd64 \
-            -o "$scratch/bin/kind"
-          curl -fsSL --proto '=https' --max-time 60 \
-            https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl \
-            -o "$scratch/bin/kubectl"
           (
-            cd "$scratch/bin"
-            sha256sum --check <<'EOF'
-          eb244cbafcc157dff60cf68693c14c9a75c4e6e6fedaf9cd71c58117cb93e3fa  kind
-          a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989  kubectl
-          EOF
+            cd "$GITHUB_WORKSPACE"
+            python3 -m harness hosted-stage kind "$scratch/bin"
+            python3 -m harness hosted-stage kubectl "$scratch/bin" --download-timeout 60
+            printf '%s/bin\n' "$scratch" >> "$GITHUB_PATH"
+            python3 -m harness hosted-stage kind-provider "$scratch"
           )
-          chmod 0500 "$scratch/bin/"{kind,kubectl}
-          printf '%s/bin\n' "$scratch" >> "$GITHUB_PATH"
-
-          provider=registry.terraform.io/elioseverojunior/kind
-          archive=terraform-provider-kind_0.0.4_linux_amd64.zip
-          mirror="$scratch/mirror"
-          mkdir -p "$mirror/$provider"
-          curl -fsSL --proto '=https' --max-time 120 \
-            "https://github.com/elioseverojunior/terraform-provider-kind/releases/download/v0.0.4/$archive" \
-            -o "$mirror/$provider/$archive"
-          provider_hash=7c9d7a8817d0a3293e4a358d9ab88f16c69ef13c6479130e5a790c0b2d1a4e46
-          printf '%s  %s\n' "$provider_hash" "$mirror/$provider/$archive" | sha256sum --check
-          chmod 0444 "$mirror/$provider/$archive"
-          cat > "$TF_CLI_CONFIG_FILE" <<EOF
-          provider_installation {
-            filesystem_mirror {
-              path    = "$mirror"
-              include = ["$provider"]
-            }
-          }
-          EOF
           tofu init -lockfile=readonly -input=false -backend-config="path=$scratch/cluster.tfstate"
 
       - name: Confirm vacant Docker target and save create plan

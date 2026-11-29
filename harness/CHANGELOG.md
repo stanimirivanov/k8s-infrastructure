@@ -6,6 +6,15 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Hosted fixture staging
+
+- Shared staging for the reviewed Just, kind, kubectl, kind provider and
+  baseline Argo CD inputs.
+- Kept the pinned OpenTofu installer configuration in one composite action
+  and added its steps to the executable inventory.
+- Preserved the native offline checks, the live rehearsal's private backend
+  and target guards, and the prior job preparation for rollback.
+
 ## Release asset verification
 
 - Routed the hosted release asset job through `make workflows-asset-check`
