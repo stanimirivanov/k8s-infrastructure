@@ -1,0 +1,173 @@
+# Provider Python coverage qualification
+
+## TL;DR
+
+- The provider-only baseline reached 70.50% of executable statements and
+  56.90% of branch exits on the measured revision.
+- The staged profile passed 70 additional registered-kind and Argo CD overlay
+  tests. The measured Python statements and branch exits stayed the same.
+- Keep coverage advisory. The measurement covers offline provider Python
+  execution, with separate evidence from the native fixture gates.
+
+## Measurement boundary
+
+The qualification uses provider discovery with
+`python -m unittest discover -s tests -v`. The scope is the exact checkout's
+`scripts/` tree, including nested capabilities and unexecuted modules. It omits the harness forwarding modules
+`scripts/check_docs.py` and `scripts/repository_policy.py`. The resulting source
+inventory has 80 files. Harness suites, harness code, and the test code itself
+are outside the measurement.
+[Issue #121](https://github.com/stanimirivanov/k8s-infrastructure/issues/121)
+· [Approved test boundaries](https://github.com/stanimirivanov/k8s-infrastructure/issues/108)
+
+Coverage.py records code run in the test runner and Python children that load
+its startup hook, inherit its configuration, and write their data. Children
+using another interpreter, stripping that configuration, bypassing startup,
+or stopping before writing data fall outside collection. Code in temporary
+provider checkouts or embedded strings also falls outside the source scope.
+In the focused storage test, enabling subprocess collection raised
+`minimal_delegation_storage_worker.py` from 64 to 77 covered statements and
+from 16 to 20 covered branch exits. The test passed in both runs using the
+original subprocess calls.
+[Storage test](../../tests/test_minimal_delegation_storage.py)
+· [Coverage.py process collection](https://coverage.readthedocs.io/en/7.17.5/subprocess.html)
+
+## Results
+
+The profiles used commit `13ecd196c4b552ee3129c4ffc3685567b7627bb9`,
+Python 3.12.14, uv 0.12.5, and Coverage.py 7.17.5 with its C extension on
+Linux x86-64. Execution had loopback access for the local TLS fixture.
+Each trial wrote independent data. The percentages divide covered executable
+statements and branch exits by their respective totals, using the JSON report.
+Coverage.py's combined percentage uses both denominators and was 66.79%. Test
+seconds are unittest's wall times for one run per profile on a shared host.
+
+| Fixture profile | Passed / skipped | Statements reached | Branch exits reached | Test seconds |
+|:--|--:|--:|--:|--:|
+| Neither | 396 / 70 | 6,645 / 9,426 (70.50%) | 2,011 / 3,534 (56.90%) | 41.925 |
+| Just only | 465 / 1 | 6,645 / 9,426 (70.50%) | 2,011 / 3,534 (56.90%) | 197.948 |
+| Argo CD only | 397 / 69 | 6,645 / 9,426 (70.50%) | 2,011 / 3,534 (56.90%) | 68.916 |
+| Both | 466 / 0 | 6,645 / 9,426 (70.50%) | 2,011 / 3,534 (56.90%) | 206.729 |
+
+The Just fixture enabled 69 cases and the Argo CD overlay enabled one, all
+of which were skipped in the plain run. Across all 80 files, the four
+reports have identical sets of executed lines and branch exits. The Just
+fixtures exercise shell commands, including the reviewed Git revisions. The
+Argo CD fixture validates the pinned manifest and local `kubectl kustomize` output.
+Those assertions add regression evidence outside the measured Python files.
+
+A prospective PR gate would assert Python statement or branch reach in a
+specific offline fixture profile on a pinned toolchain. Imports and mocked
+calls contribute to the percentage. Operational assertions, shell recipes,
+rendered Kubernetes manifests, and live provider behavior need their existing
+evidence. The standalone configuration check and release asset gates also
+run outside this discovery command. Before proposing a threshold, repeat
+the selected profile on the intended runners and decide how to handle fixture
+skips and instrumentation failures. To withdraw the qualification, remove this
+record and its references.
+
+## Reproduce
+
+Prepare a scratch checkout at `13ecd196c4b552ee3129c4ffc3685567b7627bb9`
+under an absolute private directory named by `trial`, at `$trial/baseline`.
+Set `fixtures` to a private absolute directory with the reviewed inputs below.
+Use Linux x86-64 with util-linux `unshare`, `ip`, Git, the repository's pinned
+uv and Python, and Helm v4.1.4 available as `$fixtures/tools/helm`. Stage the
+fixture files and bootstrap before disconnecting.
+
+| Fixture path under `$fixtures` | Reviewed input |
+|:--|:--|
+| `tools/just` | Just 1.59.0 staged with `python3 -m harness hosted-stage just "$fixtures/tools"`. |
+| `legacy/justfile` | From Git commit `86ddee734de4903136459f7c6369d3610c1f7242`. |
+| `qualified` | Local Git checkout containing `4366ea8bafea40fb61ef585da5da012c54ef407e`. |
+| `pre-extraction` | Local Git checkout containing `192d18d457fb898fdd47a5ac5463f90aadb89d4b`. |
+| `tools/kubectl` | kubectl v1.35.0 staged with `python3 -m harness hosted-stage kubectl "$fixtures/tools"`. |
+| `argocd-install.yaml` | `install.yaml` from `python3 -m harness hosted-stage baseline-argocd "$fixtures"`, renamed inside scratch. |
+
+Follow the [dedicated kind workflow](../../.github/workflows/kind-plan.yml)
+for the Git fixture revisions and the
+[fixture stager](../../harness/hosted_fixtures.py) for asset checksums.
+The qualified and pre-extraction fixtures need accessible local Git objects
+for the tests' offline fetches. The staged release assets are immutable inputs.
+
+Coverage.py is Apache-2.0 licensed. Stage the exact CPython 3.12 Linux x86-64
+wheel and verify its SHA-256 before installation. The tool and reports live
+beside the scratch checkout.
+[Upstream license](https://github.com/coveragepy/coveragepy/blob/7.17.5/LICENSE.txt)
+· [PyPI release](https://pypi.org/project/coverage/7.17.5/#files)
+
+```bash
+set -euo pipefail
+umask 077
+mkdir "$trial/home" "$trial/tmp"
+export UV_PROJECT_ENVIRONMENT="$trial/env" UV_PYTHON=3.12.14 UV_PYTHON_DOWNLOADS=never
+export UV_CACHE_DIR="$trial/uv-cache" TMPDIR="$trial/tmp"
+cd "$trial/baseline"
+make bootstrap
+wheel=coverage-7.17.5-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
+curl -qfsSL --connect-timeout 5 --max-time 25 --max-filesize 2000000 \
+    -o "$trial/$wheel" \
+    "https://files.pythonhosted.org/packages/3c/a6/cb2e35022af7f3ffc37c0cdaae660e6468bf1e598f9e0c7810e15afe6dc9/$wheel"
+printf '%s  %s\n' f3c892bf8861acd9e8fe18060672ad736d0ec983ad1f64c12eb0abd6cf17b02e \
+    "$trial/$wheel" | sha256sum --check
+uv pip install --offline --no-deps --python "$trial/env/bin/python" "$trial/$wheel"
+"$trial/env/bin/python" -m coverage --version
+```
+
+Run from the scratch checkout with the same environment for each profile.
+Enabling a fixture changes only its listed inputs. The network namespace
+allows the TLS test to listen on loopback and keeps the run offline.
+
+```bash
+cat > "$trial/coveragerc" <<EOF_CONFIG
+[run]
+source = $trial/baseline/scripts
+omit =
+    $trial/baseline/scripts/check_docs.py
+    $trial/baseline/scripts/repository_policy.py
+branch = True
+parallel = True
+patch = subprocess
+
+[report]
+precision = 2
+EOF_CONFIG
+unshare --map-root-user --net env -i \
+    HOME="$trial/home" PATH="$trial/env/bin:$fixtures/tools:/usr/bin:/bin" LC_ALL=C.UTF-8 \
+    TMPDIR="$trial/tmp" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    DOCKER_HOST="unix://$trial/no-docker.sock" KUBECONFIG="$trial/no-kubeconfig" \
+    bash -s -- "$trial" "$fixtures" <<'EOF_RUN'
+set -euo pipefail
+trial=$1
+fixtures=$2
+ip link set lo up
+cd "$trial/baseline"
+export COVERAGE_RCFILE="$trial/coveragerc"
+for case_name in plain staged just argo; do
+    unset KIND_TEST_JUST KIND_TEST_LEGACY_JUSTFILE KIND_TEST_QUALIFIED_CHECKOUT
+    unset KIND_TEST_PRE_EXTRACTION_CHECKOUT KIND_BASELINE_KUBECTL KIND_BASELINE_ARGO_INSTALL
+    if [[ $case_name == just || $case_name == staged ]]; then
+        export KIND_TEST_JUST="$fixtures/tools/just"
+        export KIND_TEST_LEGACY_JUSTFILE="$fixtures/legacy/justfile"
+        export KIND_TEST_QUALIFIED_CHECKOUT="$fixtures/qualified"
+        export KIND_TEST_PRE_EXTRACTION_CHECKOUT="$fixtures/pre-extraction"
+    fi
+    if [[ $case_name == argo || $case_name == staged ]]; then
+        export KIND_BASELINE_KUBECTL="$fixtures/tools/kubectl"
+        export KIND_BASELINE_ARGO_INSTALL="$fixtures/argocd-install.yaml"
+    fi
+    mkdir "$trial/$case_name"
+    export COVERAGE_FILE="$trial/$case_name/.coverage"
+    timeout --kill-after=10s 10m python -m coverage run -m unittest discover -s tests -v \
+        > "$trial/$case_name/tests.log" 2>&1
+    python -m coverage combine --keep > "$trial/$case_name/combine.log"
+    python -m coverage report > "$trial/$case_name/report.txt"
+    python -m coverage json -o "$trial/$case_name/report.json"
+done
+EOF_RUN
+```
+
+For the subprocess control, select `-p test_minimal_delegation_storage.py -k
+competing_writer` in the same unittest discovery command. Compare independent
+reports with and without `patch = subprocess` in the configuration.

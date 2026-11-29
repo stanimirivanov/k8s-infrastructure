@@ -250,7 +250,8 @@ and the pinned Argo CD overlay inputs listed above. For Just tests that fetch
 local Git objects or read legacy source, set `KIND_TEST_PRE_EXTRACTION_CHECKOUT`,
 `KIND_TEST_QUALIFIED_CHECKOUT`, and `KIND_TEST_LEGACY_JUSTFILE`, because the
 archive has no Git history. The existing dedicated CI jobs still stage their
-pinned inputs.
+pinned inputs. The [provider coverage qualification](provider-coverage-qualification.md)
+records the advisory baseline and the effect of staging those fixtures.
 
 ## Check contracts
 
