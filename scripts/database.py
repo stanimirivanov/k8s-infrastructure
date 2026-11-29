@@ -11,9 +11,9 @@ from urllib.error import URLError
 import yaml
 
 from . import bootstrap_failure
+from .capabilities.delegated_argo.config import load_delegation
 from .consumer_profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target
 from .database_assets import CONTROLLERS, download, render, selection, storage_class
-from .delegated_argo_config import load_delegation
 
 
 def main(argv: list[str] | None = None) -> int:
