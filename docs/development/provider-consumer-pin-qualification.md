@@ -6,6 +6,8 @@
   literal source declarations and isolated module command.
 - Qualify future changes with the actual Perfeng lock reader and archive
   launcher before proposing a new provider pin.
+- Preserve the Argo CD literals, module actions, ownership and status
+  dependencies for the reviewed pins.
 - Preview comparison in synthetic state establishes compatibility for the
   inspected provider revisions.
 
@@ -78,3 +80,46 @@ A later extraction can move internal behavior behind the existing
 source entry point after demonstrating static-reader and archive-command
 parity. Keep the reviewed profile and executable boundary available for
 the original pin.
+
+## Argo CD source and command
+
+The same consumer validates [`scripts/argocd.py`](../../scripts/argocd.py)
+after validating the local-kind profile and source. It expects ordinary
+top-level literal assignments for `NAMESPACE = "argocd"`,
+`OWNER = "k8s-infrastructure"`, and
+`ACTIONS = ("validate", "bootstrap", "health")`. It rejects a literal
+`DORMANT_MESSAGE`. The pinned
+[bootstrap directory](../../clusters/local-kind/perfeng-local/addons/argocd/kustomization.yaml)
+must retain the selected release, namespace and owner labels. The reader
+also validates the approved Redis image and pull-policy patch where present.
+
+The runtime loads `scripts.argocd` from the extracted provider root and
+passes the same dedicated `--state-root` as local kind. The Argo CD module
+uses the kind module's kubeconfig helper, context, command execution and
+failure type. Keep `scripts.argocd_status` available to the Argo CD module
+and preserve bounded controller rollouts and diagnostic redaction. A
+future extraction can relocate those internals after demonstrating parity
+through both entry points.
+
+## Argo CD offline evidence
+
+- The actual Perfeng lock reader accepted the original pin and
+  [provider revision 7348bc0](https://github.com/stanimirivanov/k8s-infrastructure/commit/7348bc063a7e0d399feabbd2e0806158141f7c23)
+  after checking the local-kind contract. It rejected each imported
+  substitute for the three literals, a dormant marker, and a changed
+  `argoCDLifecycle` path.
+- The actual isolated archive command matched `validate`, `bootstrap`
+  and `health` previews from both working directories. Stdout, stderr,
+  and return codes matched with only the archive root normalized.
+  The empty scratch state and native tool traps were untouched.
+- The archive runner resolved both `local_kind` and `argocd_status`
+  from its selected extracted provider. Existing Argo CD operation
+  and status fixtures passed on both revisions (25 on the pin and 27
+  on the candidate).
+
+Replay the selected pin's configuration validation from an ordinary
+Perfeng checkout and its locked Python environment.
+
+```sh
+python -m scripts.infrastructure_runtime argocd validate --infrastructure-root "$provider_repo"
+```
