@@ -30,10 +30,15 @@ from .capabilities.delegated_argo.render import render
 from .capabilities.network.resources import EXTRA_MEMORY, ROLE, SYSTEM, normalized, pod_bounds
 from .host_admission import digest
 from .kubernetes import contains, kube, reference
-from .minimal_network import check_failure_events, save_receipt, staged_images, verify_pod_authority
 from .providers.local_kind import lifecycle as consumer_lifecycle
 from .providers.local_kind import runtime
 from .providers.local_kind.minimal_demo import bootstrap
+from .providers.local_kind.minimal_demo.network import (
+    check_failure_events,
+    save_receipt,
+    staged_images,
+    verify_pod_authority,
+)
 from .providers.local_kind.profile import MINIMAL_PROFILE, Target, identity
 from .providers.local_kind.state import read_bounded
 

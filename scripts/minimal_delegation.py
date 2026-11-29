@@ -16,7 +16,6 @@ from . import bootstrap_failure as failure
 from . import (
     host_admission,
     host_observation,
-    minimal_network,
 )
 from . import (
     minimal_delegation_probe as probe,
@@ -41,6 +40,7 @@ from .node_capacity import envelope
 from .providers.local_kind import lifecycle as consumer_lifecycle
 from .providers.local_kind import runtime
 from .providers.local_kind.minimal_demo import bootstrap as minimal_bootstrap
+from .providers.local_kind.minimal_demo import network as minimal_network
 from .providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
 from .providers.local_kind.state import read_bounded
 

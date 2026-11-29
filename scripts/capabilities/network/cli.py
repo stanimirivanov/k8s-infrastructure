@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(
                         "Minimal-demo requires the original admission request and current host ID"
                     )
-                from ...minimal_network import qualify
+                from ...providers.local_kind.minimal_demo.network import qualify
                 from ...providers.local_kind.state import read_bounded
 
                 print(
