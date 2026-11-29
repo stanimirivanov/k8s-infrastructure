@@ -19,7 +19,44 @@ MODULE = Path("clusters/local-kind/iac-pilot")
 RUNBOOK = Path("docs/local-kind-opentofu.md")
 LEGACY_REVISION = "86ddee734de4903136459f7c6369d3610c1f7242"
 BASELINE = Path("clusters/local-kind/kind-baseline")
-REGISTERED_RUNBOOK = Path("docs/registered-kind-targets.md")
+REGISTERED_LIFECYCLE = Path("clusters/local-kind/registered-kind")
+REGISTERED_LAUNCHER = REGISTERED_LIFECYCLE / "run.sh"
+QUALIFIED_PROVIDER_REVISION = "4366ea8bafea40fb61ef585da5da012c54ef407e"
+PRE_EXTRACTION_REVISION = "192d18d457fb898fdd47a5ac5463f90aadb89d4b"
+REGISTERED_TOOLS = (
+    "awk",
+    "base64",
+    "bash",
+    "cat",
+    "cmp",
+    "cp",
+    "cut",
+    "date",
+    "dirname",
+    "env",
+    "flock",
+    "git",
+    "grep",
+    "jq",
+    "mkdir",
+    "mktemp",
+    "od",
+    "python3",
+    "realpath",
+    "rm",
+    "sed",
+    "sha256sum",
+    "sort",
+    "stat",
+    "sync",
+    "tee",
+    "timeout",
+    "touch",
+    "tr",
+    "true",
+    "unzip",
+    "wc",
+)
 PROFILE_FILES = (
     "main.tf",
     ".terraform.lock.hcl",
@@ -1328,6 +1365,12 @@ class RegisteredKindTests(unittest.TestCase):
         self.registrations.mkdir(mode=0o700)
         self.bin = self.root / "bin"
         self.bin.mkdir()
+        # The fixture calls Just by absolute path. Native commands see only the
+        # fixture tools and these system utilities, even if the host has Just.
+        for tool in REGISTERED_TOOLS:
+            executable = shutil.which(tool, path=os.defpath)
+            self.assertIsNotNone(executable, f"Missing required fixture tool {tool}")
+            (self.bin / tool).symlink_to(executable or "")
         self.home = self.root / "home"
         self.home.mkdir(mode=0o700)
         self.config = self.root / "opentofu.tfrc"
@@ -1336,7 +1379,7 @@ class RegisteredKindTests(unittest.TestCase):
         self.mirror.mkdir(mode=0o700)
         self.env = {
             "HOME": str(self.home),
-            "PATH": f"{self.bin}:{os.defpath}",
+            "PATH": str(self.bin),
             "GIT_CONFIG_NOSYSTEM": "1",
             "KIND_REGISTRATIONS": str(self.registrations),
             "KIND_TOFU_CONFIG": str(self.config),
@@ -1387,13 +1430,12 @@ exec /usr/bin/mv "$@"
         self.git(self.provider, "init", "-q")
         for path in (
             Path("justfile"),
-            Path("clusters/local-kind/registered-kind.just"),
-            Path("clusters/local-kind/registered-kind-lifecycle.just"),
             *(BASELINE / name for name in ("main.tf", ".terraform.lock.hcl")),
         ):
             destination = self.provider / path
             destination.parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(REPO / path, destination)
+        shutil.copytree(REPO / REGISTERED_LIFECYCLE, self.provider / REGISTERED_LIFECYCLE)
         shutil.copytree(
             REPO / BASELINE / "addons/argocd",
             self.provider / BASELINE / "addons/argocd",
@@ -1402,15 +1444,16 @@ exec /usr/bin/mv "$@"
 
     def write_tool(self, name: str, body: str):
         executable = self.bin / name
+        if executable.is_symlink():
+            executable.unlink()
         executable.write_text(body, encoding="utf-8")
         executable.chmod(0o700)
 
-    def command(self, *args: str, cwd: Path = REPO, input_text: str | None = None):
+    def command(self, *args: str, cwd: Path = REPO):
         return subprocess.run(
             args,
             cwd=cwd,
             env=self.env,
-            input=input_text,
             capture_output=True,
             encoding="utf-8",
             timeout=20,
@@ -1439,6 +1482,28 @@ exec /usr/bin/mv "$@"
             "Review fixture",
         )
         return self.git(directory, "rev-parse", "HEAD")
+
+    def use_qualified_provider_pin(self):
+        self.reviewed = self.root / "reviewed pre-extraction checkout"
+        self.reviewed.mkdir()
+        self.git(self.reviewed, "init", "-q")
+        self.fetch_reviewed_revision(
+            self.reviewed, "KIND_TEST_PRE_EXTRACTION_CHECKOUT", PRE_EXTRACTION_REVISION
+        )
+        self.git(self.reviewed, "checkout", "--quiet", "--detach", PRE_EXTRACTION_REVISION)
+        for checkout in (self.provider, self.reviewed):
+            self.fetch_reviewed_revision(
+                checkout, "KIND_TEST_QUALIFIED_CHECKOUT", QUALIFIED_PROVIDER_REVISION
+            )
+        self.provider_revision = QUALIFIED_PROVIDER_REVISION
+
+    def fetch_reviewed_revision(self, checkout: Path, environment_variable: str, revision: str):
+        # Fetch real Git objects from the staged local fixture. The pin in the
+        # environment declaration must resolve exactly in either checkout.
+        source = Path(os.environ.get(environment_variable, str(REPO))).resolve(strict=True)
+        self.git(
+            checkout, "fetch", "--depth=1", "--update-shallow", "--no-tags", str(source), revision
+        )
 
     def prepare_target(self, owner: str, cluster: str):
         directory = self.root / f"{owner} environment"
@@ -1527,18 +1592,13 @@ exec /usr/bin/mv "$@"
     def operation(self, interface: str, *args: str, provider_checkout: Path | None = None):
         if interface == "just":
             return self.command(JUST or "just", *args, cwd=self.provider)
-        runbook = (REPO / REGISTERED_RUNBOOK).read_text(encoding="utf-8")
-        native = runbook.split("<!-- registered-kind-commands -->")[1].split("```bash\n")[1]
-        native = native.split("\n```")[0]
+        if interface == "reviewed":
+            return self.command(JUST or "just", *args, cwd=self.reviewed)
         return self.command(
             "bash",
-            "--noprofile",
-            "--norc",
-            "-s",
-            "--",
-            str(provider_checkout or self.provider),
+            str((provider_checkout or self.provider) / REGISTERED_LAUNCHER),
             *args,
-            input_text=native,
+            cwd=self.root,
         )
 
     def test_discovers_grouped_recipes_without_invoking_lifecycle_tools(self):
@@ -1582,6 +1642,54 @@ exec /usr/bin/mv "$@"
     def test_namespaced_recipes_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle("kind")
 
+    def test_direct_help_needs_no_target_or_lifecycle_tools(self):
+        tools = self.root / "help tools"
+        tools.mkdir()
+        (tools / "cat").symlink_to(self.bin / "cat")
+        self.env = {"PATH": str(tools)}
+
+        help_text = []
+        for flag in ("-h", "--help"):
+            with self.subTest(flag=flag):
+                result = self.command(
+                    "/bin/bash", str(self.provider / REGISTERED_LAUNCHER), flag, cwd=self.root
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertIn("Usage:", result.stdout)
+                for verb in (
+                    "register",
+                    "plan",
+                    "apply",
+                    "verify",
+                    "bootstrap",
+                    "plan-destroy",
+                    "destroy",
+                ):
+                    self.assertRegex(result.stdout, rf"(?m)^\s+{verb} TARGET\b")
+                help_text.append(result.stdout)
+
+        self.assertEqual(len(set(help_text)), 1)
+        self.assertEqual(list(self.registrations.iterdir()), [])
+
+    def test_direct_launcher_uses_caller_paths_without_just(self):
+        target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
+        self.assertIsNone(shutil.which("just", path=self.env["PATH"]))
+        result = self.command(
+            "bash",
+            str(self.provider / REGISTERED_LAUNCHER),
+            "register",
+            target,
+            os.path.relpath(environment, self.root),
+            str(candidate),
+            cwd=self.root,
+        )
+
+        registration = self.registrations / f"{target}.json"
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{registration}\n")
+        self.assertEqual(json.loads(registration.read_bytes())["environment"], str(environment))
+
     def test_register_resolves_relative_environment_from_explicit_working_directory(self):
         working_directory = self.provider / "nested operator directory"
         working_directory.mkdir()
@@ -1600,6 +1708,35 @@ exec /usr/bin/mv "$@"
                     os.path.relpath(environment, working_directory),
                     str(candidate),
                     cwd=self.root,
+                )
+
+                registration = self.registrations / f"{target}.json"
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{registration}\n")
+                self.assertEqual(
+                    json.loads(registration.read_bytes())["environment"], str(environment)
+                )
+
+    def test_register_preserves_just_working_directory_after_bash_startup(self):
+        self.use_qualified_provider_pin()
+        startup_directory = self.root / "bash startup" / "nested"
+        startup_directory.mkdir(parents=True)
+        startup = startup_directory / "bash.env"
+        startup.write_text('cd -- "${BASH_SOURCE[0]%/*}"\n', encoding="utf-8")
+        self.env["BASH_ENV"] = str(startup)
+
+        for owner, interface, checkout in (
+            ("pre-extraction", "reviewed", self.reviewed),
+            ("shared-launcher", "just", self.provider),
+        ):
+            with self.subTest(interface=interface):
+                target, environment, candidate = self.prepare_target(owner, f"{owner}-sandbox")
+                result = self.operation(
+                    interface,
+                    "register",
+                    target,
+                    os.path.relpath(environment, checkout),
+                    str(candidate),
                 )
 
                 registration = self.registrations / f"{target}.json"
@@ -2066,9 +2203,18 @@ exec /usr/bin/mv "$@"
         result = self.apply("native", other, plan)
         self.assertIn("belong to the selected registered target", result.stderr)
         self.assertNotEqual(result.returncode, 0)
-        result = self.apply("just", target, plan, "1" * 64)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SHA-256", result.stderr)
+        for interface in ("just", "native"):
+            with self.subTest(interface=interface, approval="wrong digest"):
+                self.env["SHELLOPTS"] = "xtrace"
+                result = self.apply(interface, target, plan, "1" * 64)
+                del self.env["SHELLOPTS"]
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(
+                    "The saved plan SHA-256 does not match the exact approved file.", result.stderr
+                )
+                self.assertNotIn("Fixture Approver", result.stderr)
+                self.assertFalse((plan.parent.parent / "active-apply.json").exists())
 
         module = plan.parent / "main.tf"
         original = module.read_bytes()
@@ -2187,15 +2333,56 @@ exec /usr/bin/mv "$@"
         self.assertEqual((self.bin / "tofu.applies").read_text().splitlines(), [str(plan)])
         self.assertFalse((plan.parent.parent / "active-apply.json").exists())
 
+    def test_resumes_exact_qualified_plan_and_original_receipts_across_versions(self):
+        self.use_qualified_provider_pin()
+        ca_override = self.bin / "kind.ca"
+        apply_log = self.bin / "tofu.applies"
+        expected_applies = []
+        for owner, producer, verifier in (
+            ("pre-extraction", "reviewed", "native"),
+            ("shared-launcher", "native", "reviewed"),
+        ):
+            with self.subTest(producer=producer, verifier=verifier):
+                target, environment, candidate = self.prepare_target(owner, f"{owner}-sandbox")
+                registration, plan = self.approved_plan(producer, target, environment, candidate)
+                self.assertEqual(
+                    json.loads((plan.parent / "binding.json").read_bytes())["providerRevision"],
+                    QUALIFIED_PROVIDER_REVISION,
+                )
+                ca_override.write_text("d3JvbmctY2E=\n", encoding="utf-8")
+                interrupted = self.apply(producer, target, plan)
+                self.assertNotEqual(interrupted.returncode, 0)
+                self.assertIn("context, endpoint or CA differs", interrupted.stderr)
+                self.assertNotIn("kubeSystemUid", json.loads(registration.read_bytes()))
+                receipt = plan.with_name("applied.json")
+                original_receipt = receipt.read_bytes()
+                self.assertEqual(json.loads(original_receipt)["plan"], str(plan))
+                ca_override.unlink()
+
+                resumed = self.operation(verifier, "verify", target, str(plan))
+                self.assertEqual(resumed.returncode, 0, resumed.stderr)
+                self.assertEqual(resumed.stdout, "Repeat plan reports zero changes.\n")
+                self.assertEqual(receipt.read_bytes(), original_receipt)
+                verification = json.loads(plan.with_name("verified.json").read_bytes())
+                self.assertEqual(
+                    verification,
+                    json.loads(original_receipt)
+                    | {"kubeSystemUid": "fixture-kube-system-uid", "repeatPlanExit": 0},
+                )
+                self.assertFalse((plan.parent.parent / "active-apply.json").exists())
+                expected_applies.append(str(plan))
+                self.assertEqual(apply_log.read_text().splitlines(), expected_applies)
+
     def test_refuses_to_replay_an_ambiguous_apply_even_with_another_saved_plan(self):
+        self.use_qualified_provider_pin()
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
-        registration, plan = self.approved_plan("just", target, environment, candidate)
+        registration, plan = self.approved_plan("reviewed", target, environment, candidate)
         _, other_plan = self.approved_plan("native", target, environment, candidate)
         (self.bin / "tofu.apply-error").touch()
-        result = self.apply("just", target, plan)
+        result = self.apply("reviewed", target, plan)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("explicit Operations recovery", result.stderr)
-        self.assertTrue((plan.parent / "apply-attempted.json").is_file())
+        attempted = (plan.parent / "apply-attempted.json").read_bytes()
         self.assertFalse((plan.parent / "applied.json").exists())
         self.assertNotIn("kubeSystemUid", json.loads(registration.read_text()))
         (self.bin / "tofu.apply-error").unlink()
@@ -2206,6 +2393,7 @@ exec /usr/bin/mv "$@"
         result = self.apply("native", target, other_plan)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("already attempted", result.stderr)
+        self.assertEqual((plan.parent.parent / "active-apply.json").read_bytes(), attempted)
         self.assertEqual((self.bin / "tofu.applies").read_text().splitlines(), [str(plan)])
 
     def test_checks_ready_nodes_placement_and_repeat_plan_on_resume(self):
@@ -2386,7 +2574,7 @@ exec /usr/bin/mv "$@"
 
     def test_native_requires_the_provider_checkout_root(self):
         subdirectory = self.provider / "nested"
-        shutil.copytree(self.provider / BASELINE, subdirectory / BASELINE)
+        shutil.copytree(self.provider / REGISTERED_LIFECYCLE, subdirectory / REGISTERED_LIFECYCLE)
         self.provider_revision = self.commit(self.provider)
         registry = self.provider / "registrations"
         registry.mkdir(mode=0o700)

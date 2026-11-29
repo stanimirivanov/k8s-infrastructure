@@ -13,6 +13,9 @@
   private evidence for either interface.
 - Use the pinned upstream release and run both interfaces in offline fixtures.
 
+The [current registered kind runbook](../registered-kind-targets.md) documents
+the shared Bash launcher used by Just and the native commands.
+
 ## Context
 
 [ADR 0001](0001-repository-boundary-and-tooling.md) anticipated Go Task

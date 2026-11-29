@@ -3,7 +3,7 @@ set default-list
 export REGISTERED_KIND_WORKING_DIRECTORY := absolute_path(".")
 
 # List the registered kind lifecycle with `just --list kind`
-mod kind 'clusters/local-kind/registered-kind.just'
+mod kind 'clusters/local-kind/registered-kind/mod.just'
 
 alias register := kind::register
 alias plan := kind::plan
