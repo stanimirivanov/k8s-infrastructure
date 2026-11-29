@@ -22,7 +22,7 @@ _SHARED_HARNESS_COMMAND = re.compile(
     re.ASCII,
 )
 
-# Keep these exact verification steps until their hosted migration.
+# Keep these exact verification steps for staged checks and documented rollback.
 # A new manifest fingerprint cannot approve more legacy inline shell.
 _LEGACY_HARNESS_STEPS = {
     "kind-plan.yml": {

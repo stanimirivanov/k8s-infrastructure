@@ -1,5 +1,6 @@
 """Dispatch checks and report required evidence that could not run."""
 
+import shutil
 import subprocess
 import sys
 from importlib import import_module
@@ -8,7 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from .manifest import inventory_errors, pairing_errors
-from .native import run_tool, write_diagnostics
+from .native import DIAGNOSTIC_LIMIT, run_tool, write_diagnostics
+
+# The full verbose unittest suite exceeds the per-tool diagnostic limit.
+_PR_QUALITY_DIAGNOSTIC_LIMIT = 512 * 1024
 
 
 def manifest_errors(root: Path, manifest: dict[str, Any]) -> list[str]:
@@ -27,24 +31,44 @@ def _report(check_id: str, check: dict[str, Any], path: str, reason: str) -> Non
 
 
 def _run_native(
-    root: Path, check_id: str, check: dict[str, Any], args: list[str], *, timeout: int
+    root: Path,
+    check_id: str,
+    check: dict[str, Any],
+    command: list[str],
+    *,
+    tool: str,
+    timeout: int,
+    diagnostic_limit: int = DIAGNOSTIC_LIMIT,
 ) -> int:
     path = check.get("path", ".")
+    pr_quality = check_id == "pr-quality"
     try:
-        result = run_tool([sys.executable, *args], root, timeout=timeout)
+        result = run_tool(
+            command,
+            root,
+            timeout=timeout,
+            stdout_limit=diagnostic_limit,
+            stderr_limit=diagnostic_limit,
+            cancel_on_sigterm=pr_quality,
+        )
     except subprocess.TimeoutExpired as error:
-        write_diagnostics(error.output or b"", sys.stdout)
-        write_diagnostics(error.stderr or b"", sys.stderr)
-        _report(check_id, check, path, f"incomplete: {args[1]} timed out after {timeout}s")
+        write_diagnostics(error.output or b"", sys.stdout, limit=diagnostic_limit)
+        write_diagnostics(error.stderr or b"", sys.stderr, limit=diagnostic_limit)
+        _report(check_id, check, path, f"incomplete: {tool} timed out after {timeout}s")
         return 2
     except OSError as error:
-        _report(check_id, check, path, f"incomplete: cannot run {args[1]}: {error}")
+        _report(check_id, check, path, f"incomplete: cannot run {tool}: {error}")
         return 2
-    write_diagnostics(result.stdout, sys.stdout)
-    write_diagnostics(result.stderr, sys.stderr)
+    write_diagnostics(result.stdout, sys.stdout, limit=diagnostic_limit)
+    write_diagnostics(result.stderr, sys.stderr, limit=diagnostic_limit)
     status = result.returncode
     if status:
-        _report(check_id, check, path, f"{args[1]} exited with status {status}")
+        if pr_quality and shutil.which("helm") is None:
+            print(
+                f"{check_id}: {path}: incomplete: Helm v4.1.4 is unavailable on PATH",
+                file=sys.stderr,
+            )
+        _report(check_id, check, path, f"{tool} exited with status {status}")
     return status if status >= 0 else 128 - status
 
 
@@ -89,7 +113,12 @@ def run_check(
             _report(check_id, check, "pyproject.toml", "incomplete: Ruff is unavailable")
             return 2
         return _run_native(
-            root, check_id, check, ["-m", "ruff", "check", "--no-cache", "."], timeout=30
+            root,
+            check_id,
+            check,
+            [sys.executable, "-m", "ruff", "check", "--no-cache", "."],
+            tool="ruff",
+            timeout=30,
         )
     elif dispatch == "manifest-lint":
         errors = manifest_errors(root, manifest)
@@ -102,13 +131,25 @@ def run_check(
             check_id,
             check,
             [
+                sys.executable,
                 "-m",
                 "unittest",
                 "-v",
                 "harness.tests.test_check_docs",
                 "harness.tests.test_repository_policy",
             ],
+            tool="unittest",
             timeout=60,
+        )
+    elif dispatch == "make-verify":
+        return _run_native(
+            root,
+            check_id,
+            check,
+            ["make", "verify"],
+            tool="make verify",
+            timeout=600,
+            diagnostic_limit=_PR_QUALITY_DIAGNOSTIC_LIMIT,
         )
     else:
         command = import_module(dispatch).main

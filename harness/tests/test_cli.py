@@ -2,11 +2,15 @@
 
 import json
 import os
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 from unittest import TestCase
 
 from harness import check_docs, repository_policy
@@ -61,6 +65,115 @@ class HarnessCommandTests(TestCase):
         self.assertIn("Guide: docs/development/harness.md#check-contracts", explained.stdout)
         self.assertIn("Remediation: harness/README.md#repair-markdown-links", explained.stdout)
         self.assertNotIn("repository-policy", explained.stdout)
+
+    def install_make_fixture(self, source: str) -> dict[str, str]:
+        script = self.checkout / "make.py"
+        script.write_text(source, encoding="utf-8")
+        make = self.checkout / "make"
+        make.write_text(
+            f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -S -X utf8 "
+            f'{shlex.quote(str(script))} "$@"\n',
+            encoding="utf-8",
+        )
+        make.chmod(0o755)
+        return {**os.environ, "PATH": str(self.checkout)}
+
+    def test_pr_quality_preserves_complete_native_verify_output(self) -> None:
+        env = self.install_make_fixture(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "assert sys.argv[1:] == ['verify']\n"
+            "assert Path.cwd() == Path(__file__).resolve().parent\n"
+            "print('configuration and chart evidence')\n"
+            "print('native test evidence\\n' * 5000 + 'Ran 516 tests', file=sys.stderr)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "pr-quality", env=env)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "configuration and chart evidence\n")
+        self.assertTrue(result.stderr.endswith("Ran 516 tests\n"))
+        self.assertEqual(
+            len(result.stderr), len("native test evidence\n" * 5000 + "Ran 516 tests\n")
+        )
+
+    def test_pr_quality_preserves_native_failure_with_bounded_output(self) -> None:
+        env = self.install_make_fixture(
+            "import sys\n"
+            "print('configuration check failed', file=sys.stderr, flush=True)\n"
+            "print('x' * 600_000)\n"
+            "print('y' * 600_000, file=sys.stderr)\n"
+            "sys.exit(7)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "pr-quality", env=env)
+
+        self.assertEqual(result.returncode, 7)
+        self.assertTrue(result.stderr.startswith("configuration check failed\n"))
+        for stream in (result.stdout, result.stderr):
+            self.assertLess(len(stream), 600_000)
+            self.assertIn("Native diagnostic output truncated", stream)
+        self.assertIn("make verify exited with status 7", result.stderr)
+
+    def test_pr_quality_reports_missing_make_as_incomplete(self) -> None:
+        result = self.python(
+            "-m", "harness", "check", "pr-quality", env={**os.environ, "PATH": str(self.checkout)}
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("pr-quality: Makefile: incomplete: cannot run make verify", result.stderr)
+        self.assertIn("Remediation: harness/README.md#repair-pr-quality-failures", result.stderr)
+
+    def test_pr_quality_reports_missing_helm_with_native_failure(self) -> None:
+        native_diagnostic = "Helm v4.1.4 is required for resource-metrics rendering"
+        env = self.install_make_fixture(
+            f"import sys\nprint({native_diagnostic!r}, file=sys.stderr)\nsys.exit(2)\n"
+        )
+
+        result = self.python("-m", "harness", "check", "pr-quality", env=env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.startswith(f"{native_diagnostic}\n"))
+        self.assertIn("pr-quality: Makefile: incomplete: Helm v4.1.4 is unavailable", result.stderr)
+        self.assertIn("make verify exited with status 2", result.stderr)
+
+    def test_pr_quality_sigterm_stops_make(self) -> None:
+        pid_file = self.checkout / "make.pid"
+        env = self.install_make_fixture(
+            "import os\n"
+            "from pathlib import Path\n"
+            "from time import sleep\n"
+            "pid = Path('make.pid.tmp')\n"
+            "pid.write_text(str(os.getpid()), encoding='utf-8')\n"
+            "pid.replace('make.pid')\n"
+            "sleep(30)\n"
+        )
+        with subprocess.Popen(
+            [sys.executable, "-E", "-S", "-X", "utf8", "-m", "harness", "check", "pr-quality"],
+            cwd=self.checkout,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        ) as process:
+            try:
+                deadline = monotonic() + 5
+                while not pid_file.exists() and process.poll() is None and monotonic() < deadline:
+                    sleep(0.01)
+                self.assertTrue(pid_file.exists(), "Make did not announce its process ID")
+                make_pid = int(pid_file.read_text(encoding="utf-8"))
+
+                process.terminate()
+                _, stderr = process.communicate(timeout=5)
+
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(make_pid, 0)
+                self.assertEqual(process.returncode, 128 + signal.SIGTERM, stderr)
+            finally:
+                process.kill()
+                process.wait(timeout=5)
+                with suppress(FileNotFoundError, ProcessLookupError):
+                    os.killpg(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
 
     def test_markdown_check_keeps_module_and_absolute_path_commands(self) -> None:
         scripts = self.checkout / "scripts"

@@ -44,12 +44,13 @@ FIXTURE_DOCUMENTS = {
     "docs/development/dependency-policy.md": "# Dependencies\n",
     "docs/development/harness.md": (
         "# Harness\n\n## TL;DR\n\n## Manual stages\n\n## Check contracts\n\n"
-        "## Provider independence\n\n## Extending the harness\n"
+        "## PR quality verification\n\n## Provider independence\n\n## Extending the harness\n"
     ),
     "harness/README.md": (
-        "# Checks\n\n## Repair Markdown links\n\n## Repair repository policy violations\n\n"
+        "# Checks\n\n## TL;DR\n\n## Repair Markdown links\n\n"
+        "## Repair repository policy violations\n\n"
         "## Repair script-sprawl violations\n\n## Repair manual stage failures\n\n"
-        "## Repair provider independence failures\n"
+        "## Repair PR quality failures\n\n## Repair provider independence failures\n"
     ),
     "uv.lock": "",
 }

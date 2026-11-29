@@ -4,6 +4,8 @@ import os
 import selectors
 import signal
 import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from time import monotonic
 from typing import TextIO
@@ -11,12 +13,38 @@ from typing import TextIO
 DIAGNOSTIC_LIMIT = 64 * 1024
 
 
-def write_diagnostics(output: bytes, stream: TextIO) -> None:
+def write_diagnostics(output: bytes, stream: TextIO, *, limit: int = DIAGNOSTIC_LIMIT) -> None:
     """Forward bounded native output to the original stream."""
-    stream.write(output[:DIAGNOSTIC_LIMIT].decode("utf-8", errors="replace"))
-    if len(output) > DIAGNOSTIC_LIMIT:
+    stream.write(output[:limit].decode("utf-8", errors="replace"))
+    if len(output) > limit:
         stream.write("\n[Native diagnostic output truncated.]\n")
     stream.flush()
+
+
+@contextmanager
+def _sigterm_cancellation() -> Iterator[Callable[[], None]]:
+    armed = False
+    cancelled = False
+
+    def cancel(signum: int, _frame: object) -> None:
+        nonlocal cancelled
+        if cancelled:
+            return
+        cancelled = True
+        if armed:
+            raise SystemExit(128 + signum)
+
+    def arm() -> None:
+        nonlocal armed
+        armed = True
+        if cancelled:
+            raise SystemExit(128 + signal.SIGTERM)
+
+    previous = signal.signal(signal.SIGTERM, cancel)
+    try:
+        yield arm
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def run_tool(
@@ -25,20 +53,25 @@ def run_tool(
     *,
     timeout: int,
     stdout_limit: int = DIAGNOSTIC_LIMIT,
+    stderr_limit: int = DIAGNOSTIC_LIMIT,
     env: dict[str, str] | None = None,
+    cancel_on_sigterm: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
     """Capture a native exit status and a bounded prefix of each stream.
 
     Each prefix retains one extra byte to signal truncation. Run the
     tool without input and terminate its session if it exceeds the
-    deadline or the caller is interrupted.
+    deadline or the caller is interrupted. A main-thread caller can opt
+    in to treating SIGTERM as an interruption with exit status 143.
 
     Raises:
         OSError: The subprocess or its streams could not be accessed.
         subprocess.TimeoutExpired: The tool exceeded its time limit.
     """
     deadline = monotonic() + timeout
+    cancellation = _sigterm_cancellation() if cancel_on_sigterm else nullcontext()
     with (
+        cancellation as arm_cancellation,
         selectors.DefaultSelector() as selector,
         subprocess.Popen(
             command,
@@ -53,8 +86,11 @@ def run_tool(
         assert process.stdout is not None and process.stderr is not None
         stdout, stderr = bytearray(), bytearray()
         try:
+            # Defer cancellation during launch until the process can be reaped.
+            if arm_cancellation is not None:
+                arm_cancellation()
             selector.register(process.stdout, selectors.EVENT_READ, (stdout, stdout_limit))
-            selector.register(process.stderr, selectors.EVENT_READ, (stderr, DIAGNOSTIC_LIMIT))
+            selector.register(process.stderr, selectors.EVENT_READ, (stderr, stderr_limit))
             while selector.get_map():
                 remaining = deadline - monotonic()
                 if remaining <= 0:

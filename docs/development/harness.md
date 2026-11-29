@@ -28,6 +28,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Setup | `make bootstrap` | Resolve `uv.lock`; network may be needed. |
 | Toolchain | `make doctor` | Print Git, uv, Python, and Make versions. |
 | Inner loop | `make verify` | Formatting, repository policy, lint, types, unit tests, and local configuration checks. Uses installed dependencies offline. |
+| PR quality | `uv run --locked --offline python -m harness check pr-quality` | Runs the full `make verify` target in the PR validation job. Requires Make, the locked environment, and Helm v4.1.4. |
 | Kind substrate | `make kind-baseline-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `make kind-plan-check` | Syntax-checks the Bash launcher and private modules. Exercises direct and Just commands, exact approvals, recovery, bootstrap, teardown, and reviewed plan compatibility in the dedicated offline hosted job. Set `KIND_TEST_JUST` to the absolute path of the [pinned just binary](../local-kind-opentofu.md#install-just-on-linux-amd64). |
@@ -42,9 +43,8 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Database capability assets | `make database-asset-check` | Verify official CNPG/Barman/cert-manager and kind storage bytes, actual resource inventory, immutable images and controller bounds; included in the existing asset job. |
 
 `make docs` remains an alias for `make docs-check` so existing contributor
-commands continue to work. The validation job calls the Make targets rather
-than repeating their individual commands. Linux run `make verify`;
-separate jobs run `make supply-chain` and the PR metadata check.
+commands continue to work. Separate jobs run `make supply-chain` and the PR
+metadata check.
 
 Use `python -m harness list` to discover available checks and their stages.
 The [repository checks guide](../../harness/README.md) covers individual
@@ -64,6 +64,28 @@ validates the manifest and documentation and runs the Markdown and repository
 policy unit suites. The stages use the active locked environment and inspect
 tracked and unignored working-tree files, including uncommitted additions.
 Use `make verify` for the full offline suite and its native tool checks.
+
+## PR quality verification
+
+The `validate` job sets up the locked Python environment and Helm v4.1.4, runs
+`make doctor`, and invokes `uv run --locked --offline python -m harness check
+pr-quality`. The harness runs the same `make verify` target from the checkout
+root, forwards native output and preserves Make's exit status. The check
+reports a missing Make executable or a ten-minute timeout as incomplete.
+If Make fails and Helm is absent from `PATH`, the harness reports incomplete
+Helm evidence alongside the native diagnostics. SIGTERM stops the Make process
+group and exits with status 143.
+
+The workflow then stages its pinned OpenTofu provider mirror and Argo CD render
+inputs for `make iac-pilot-check`, `make kind-baseline-check`, and
+`make kind-baseline-argo-check`. Use the fixture prerequisites in the
+verification tiers above to replay those checks.
+
+To restore the prior invocation, change the PR quality step in
+[`.github/workflows/validate.yml`](../../.github/workflows/validate.yml) to
+`run: make verify` and restore the corresponding
+[inventory entry](../../harness/README.md#repair-script-sprawl-violations).
+Replay `make verify` and the dedicated Make targets with the same staged inputs.
 
 ## Provider independence
 
