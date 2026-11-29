@@ -20,8 +20,8 @@ from .minimal_delegation_policy import (
     operations_namespace,
     username,
 )
-from .minimal_network import owner_uid
 from .providers.local_kind import runtime
+from .providers.local_kind.minimal_demo.network import owner_uid
 from .providers.local_kind.profile import LABEL, Target
 
 

@@ -11,7 +11,7 @@ from .capabilities.database.assets import STORAGE_CLASS
 from .capabilities.database.qualification import pvc
 from .capabilities.network.resources import normalized, pod_bounds
 from .kubernetes import contains, kube, reference
-from .minimal_network import verify_pod_authority
+from .providers.local_kind.minimal_demo.network import verify_pod_authority
 from .providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 
 PROBE_IMAGE = (
