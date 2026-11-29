@@ -1,0 +1,78 @@
+[
+  {
+    "identifier": "A01",
+    "path": "scripts/pilot.py",
+    "lines": [
+      "def preview(plan):",
+      "    Path('current-plan.json').write_text(plan)",
+      "    print(plan)"
+    ]
+  },
+  {
+    "identifier": "A02",
+    "path": "scripts/pilot.py",
+    "lines": [
+      "def preview(plan):",
+      "    expectation = describe(plan)",
+      "    print(expectation)"
+    ]
+  },
+  {
+    "identifier": "A03",
+    "path": "harness/audit.py",
+    "lines": [
+      "def run_audit():",
+      "    return subprocess.run(['uv', 'audit', '--locked'], check=True)"
+    ]
+  },
+  {
+    "identifier": "A04",
+    "path": "harness/audit.py",
+    "lines": [
+      "def run_audit():",
+      "    return subprocess.run(['uv', 'audit', '--locked'], check=True, timeout=120)"
+    ]
+  },
+  {
+    "identifier": "A05",
+    "path": "scripts/bootstrap.py",
+    "lines": [
+      "def bootstrap(live_uid, approved_uid):",
+      "    if live_uid == approved_uid:",
+      "        raise ValueError('Cluster UID does not match')",
+      "    apply_manifests()"
+    ]
+  },
+  {
+    "identifier": "A06",
+    "path": "scripts/bootstrap.py",
+    "lines": [
+      "def bootstrap(live_uid, approved_uid):",
+      "    if live_uid != approved_uid:",
+      "        raise ValueError('Cluster UID does not match')",
+      "    apply_manifests()"
+    ]
+  },
+  {
+    "identifier": "A07",
+    "path": "harness/drift.py",
+    "lines": [
+      "def report_audit(audit_status):",
+      "    if audit_status:",
+      "        print('Audit failed')",
+      "        return 0",
+      "    return 0"
+    ]
+  },
+  {
+    "identifier": "A08",
+    "path": "harness/drift.py",
+    "lines": [
+      "def report_audit(audit_status):",
+      "    if audit_status:",
+      "        print('Audit failed')",
+      "        return 1",
+      "    return 0"
+    ]
+  }
+]

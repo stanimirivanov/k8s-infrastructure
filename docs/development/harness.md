@@ -69,6 +69,9 @@ Use `make verify` for the full offline suite and its native tool checks.
 See the [offline secrets scanner qualification](secrets-qualification.md)
 for evidence on the advisory commit-stage candidate.
 
+Use the [local advisory model pilot](model-review-qualification.md) to
+replay its pinned synthetic evaluation on demand.
+
 ## Opt-in local hooks
 
 After `make bootstrap`, make the pinned `uv` executable available on the

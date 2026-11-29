@@ -125,6 +125,16 @@ path = "Makefile"
 fix = "Address the native download, integrity, inventory, or render diagnostic and rerun make workflows-asset-check."
 blocking = true
 
+[checks.model-review]
+description = "Pilot structured, local model review on fixed synthetic excerpts."
+category = "inferential"
+stages = ["advisory"]
+dispatch = "harness.model_review"
+guide = "docs/development/model-review-qualification.md"
+prerequisites = "Hash-verified local Linux AMD64 llama.cpp runtime and SmolLM2 model"
+fix = "Stage both pinned local files using the replay instructions."
+blocking = false
+
 [compatibility."scripts/check_docs.py"]
 check = "markdown-links"
 commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/check_docs.py"]
