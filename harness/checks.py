@@ -1,5 +1,6 @@
 """Dispatch checks and report required evidence that could not run."""
 
+import shutil
 import subprocess
 import sys
 from importlib import import_module
@@ -40,6 +41,7 @@ def _run_native(
     diagnostic_limit: int = DIAGNOSTIC_LIMIT,
 ) -> int:
     path = check.get("path", ".")
+    pr_quality = check_id == "pr-quality"
     try:
         result = run_tool(
             command,
@@ -47,6 +49,7 @@ def _run_native(
             timeout=timeout,
             stdout_limit=diagnostic_limit,
             stderr_limit=diagnostic_limit,
+            cancel_on_sigterm=pr_quality,
         )
     except subprocess.TimeoutExpired as error:
         write_diagnostics(error.output or b"", sys.stdout, limit=diagnostic_limit)
@@ -60,6 +63,11 @@ def _run_native(
     write_diagnostics(result.stderr, sys.stderr, limit=diagnostic_limit)
     status = result.returncode
     if status:
+        if pr_quality and shutil.which("helm") is None:
+            print(
+                f"{check_id}: {path}: incomplete: Helm v4.1.4 is unavailable on PATH",
+                file=sys.stderr,
+            )
         _report(check_id, check, path, f"{tool} exited with status {status}")
     return status if status >= 0 else 128 - status
 

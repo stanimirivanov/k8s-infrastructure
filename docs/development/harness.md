@@ -72,6 +72,9 @@ The `validate` job sets up the locked Python environment and Helm v4.1.4, runs
 pr-quality`. The harness runs the same `make verify` target from the checkout
 root, forwards native output and preserves Make's exit status. The check
 reports a missing Make executable or a ten-minute timeout as incomplete.
+If Make fails and Helm is absent from `PATH`, the harness reports incomplete
+Helm evidence alongside the native diagnostics. SIGTERM stops the Make process
+group and exits with status 143.
 
 The workflow then stages its pinned OpenTofu provider mirror and Argo CD render
 inputs for `make iac-pilot-check`, `make kind-baseline-check`, and
