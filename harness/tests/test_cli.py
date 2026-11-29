@@ -183,6 +183,106 @@ class HarnessCommandTests(TestCase):
         self.assertIn("pr-quality: Makefile: incomplete: Helm v4.1.4 is unavailable", result.stderr)
         self.assertIn("make verify exited with status 2", result.stderr)
 
+    def run_supply_chain(
+        self, *, lock_status: int = 0, audit_status: int = 0, audit_diagnostic: str = ""
+    ) -> tuple[subprocess.CompletedProcess[str], subprocess.CompletedProcess[str]]:
+        shutil.copyfile(ROOT / "Makefile", self.checkout / "Makefile")
+        source = (
+            "import sys\n"
+            "match sys.argv[1:]:\n"
+            "    case ['lock', '--check']:\n"
+            "        print('native lock result', file=sys.stderr)\n"
+            f"        sys.exit({lock_status})\n"
+            "    case ['audit', '--locked']:\n"
+            "        print('native audit evidence')\n"
+            f"        print({audit_diagnostic!r}, file=sys.stderr)\n"
+            f"        sys.exit({audit_status})\n"
+            "    case _:\n"
+            "        sys.exit('unexpected uv arguments: ' + repr(sys.argv[1:]))\n"
+        )
+        uv = self.checkout / "uv"
+        uv.write_text(
+            f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -S -X utf8 "
+            f'-c {shlex.quote(source)} "$@"\n',
+            encoding="utf-8",
+        )
+        uv.chmod(0o755)
+        env: dict[str, str] = dict(os.environ)
+        env["PATH"] = f"{self.checkout}{os.pathsep}{os.environ['PATH']}"
+        for make_flags in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS"):
+            env.pop(make_flags, None)
+
+        native = subprocess.run(
+            ["make", "supply-chain"],
+            cwd=self.checkout,
+            env=env,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+        harness = self.python("-m", "harness", "check", "supply-chain", env=env)
+        return native, harness
+
+    def test_supply_chain_preserves_native_lock_then_audit(self) -> None:
+        native, harness = self.run_supply_chain(audit_diagnostic="No known vulnerabilities")
+
+        self.assertEqual(native.returncode, 0, native.stderr)
+        self.assertEqual(
+            native.stdout, "uv lock --check\nuv audit --locked\nnative audit evidence\n"
+        )
+        self.assertEqual(native.stderr, "native lock result\nNo known vulnerabilities\n")
+        self.assertEqual(harness.returncode, native.returncode, harness.stderr)
+        self.assertEqual(harness.stdout, native.stdout)
+        self.assertEqual(harness.stderr, native.stderr)
+
+    def test_supply_chain_reports_unavailable_osv_data_as_incomplete(self) -> None:
+        for diagnostic in (
+            "error: Network connectivity is disabled, but the requested data wasn't found "
+            "in the cache for: `https://api.osv.dev/v1/querybatch`",
+            "error: error sending request for url (https://api.osv.dev/v1/querybatch)\n"
+            "  Caused by: client error (Connect)",
+            "error: HTTP status server error (503 Service Unavailable) for url "
+            "(https://api.osv.dev/v1/querybatch)",
+            "error: HTTP status client error (429 Too Many Requests) for url "
+            "(https://api.osv.dev/v1/vulns/PYSEC-2026-1)",
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                native, harness = self.run_supply_chain(audit_status=2, audit_diagnostic=diagnostic)
+
+                self.assertEqual(native.returncode, 2, native.stderr)
+                self.assertEqual(harness.returncode, native.returncode, harness.stderr)
+                self.assertEqual(harness.stdout, native.stdout)
+                self.assertTrue(harness.stderr.startswith(native.stderr))
+                self.assertIn(
+                    "supply-chain: Makefile: incomplete: OSV advisory data unavailable",
+                    harness.stderr,
+                )
+
+    def test_supply_chain_rejects_a_stale_lock_without_running_audit(self) -> None:
+        native, harness = self.run_supply_chain(lock_status=2)
+
+        self.assertEqual(native.returncode, 2, native.stderr)
+        self.assertEqual(harness.returncode, native.returncode, harness.stderr)
+        self.assertEqual(harness.stdout, native.stdout)
+        self.assertEqual(harness.stdout, "uv lock --check\n")
+        self.assertTrue(harness.stderr.startswith(native.stderr))
+        self.assertIn("make supply-chain exited with status 2", harness.stderr)
+        self.assertNotIn("incomplete:", harness.stderr)
+
+    def test_supply_chain_keeps_a_vulnerability_finding_as_a_rejection(self) -> None:
+        native, harness = self.run_supply_chain(
+            audit_status=1,
+            audit_diagnostic="Found 1 known vulnerability\nAdvisory: https://osv.dev/vulnerability/test",
+        )
+
+        self.assertEqual(native.returncode, 2, native.stderr)
+        self.assertEqual(harness.returncode, native.returncode, harness.stderr)
+        self.assertEqual(harness.stdout, native.stdout)
+        self.assertTrue(harness.stderr.startswith(native.stderr))
+        self.assertIn("make supply-chain exited with status 2", harness.stderr)
+        self.assertNotIn("incomplete:", harness.stderr)
+
     def test_kind_plan_sigterm_forwards_partial_output_and_stops_make(self) -> None:
         stdout, stderr = self.assert_sigterm_stops_make("kind-plan")
 
@@ -191,6 +291,12 @@ class HarnessCommandTests(TestCase):
 
     def test_pr_quality_sigterm_stops_make(self) -> None:
         self.assertEqual(self.assert_sigterm_stops_make("pr-quality"), ("", ""))
+
+    def test_supply_chain_sigterm_forwards_partial_output_and_stops_make(self) -> None:
+        stdout, stderr = self.assert_sigterm_stops_make("supply-chain")
+
+        self.assertEqual(stdout, "partial Make stdout\n")
+        self.assertEqual(stderr, "partial Make stderr\n")
 
     def assert_sigterm_stops_make(self, check_id: str) -> tuple[str, str]:
         pid_file = self.checkout / "make.pid"
