@@ -50,26 +50,30 @@ original check, including `--pr-event` when verifying PR metadata.
 
 Use the reported path and entry name to review the executable surface. Register
 each approved entry individually in `harness/manifest.toml`. Python commands
-using `__main__.py`, a `__main__` guard, or a Python shebang go in `inventory.python`.
-Also use `inventory.executable` for files with executable mode. Named Make rules and
-Just recipes and aliases are registered by file and name. The two legacy
-Python adapters are already registered in `compatibility`.
+using `__main__.py`, a `__main__` guard, a Python shebang, or a top-level dispatch
+such as `raise SystemExit(main())` go in `inventory.python`. Also use
+`inventory.executable` for files with executable mode in the index or working
+tree. Register named Make rules and Just recipes and aliases by file and name.
+The two legacy Python adapters are already registered in `compatibility`.
 
 Register each workflow step by file, job, and step ID or name. For an unnamed
-step the inventory uses the action name or first command line. Use the shared
-`python -m harness` command for new verification logic. For an approved
-workflow change, review the step and update its `command` and `sha256` using the
-first command line in the workflow and the fingerprint reported by the check.
+step the inventory uses the action name or first command line. Register a new
+verification step as `harness` and use a single `python -m harness` invocation.
+Exact legacy verification steps retain their approved fingerprints until their
+hosted migration. For an approved workflow change, review the step and update
+its `command` and `sha256` using the first command line in the workflow and the
+fingerprint reported by the check.
 The fingerprint binds the command or action and its step inputs, including
 multiline shell.
 The hosted kind rehearsal steps are registered individually as operational.
 
 ## Repair manual stage failures
 
-Follow the named check's remediation and native output. Exit status `1`
-indicates a failed check. Exit status `2` with an `incomplete` diagnostic means
-a prerequisite was unavailable. Use `make bootstrap` to stage the locked Python
-environment and rerun the stage with Git available. Once bootstrapped, the stages
-run without downloading tools or reaching a cluster.
+Follow the named check's remediation and native output. Ruff and unittest
+preserve their native exit statuses. A stage returns the highest status among
+its blocking checks. An `incomplete` diagnostic means required evidence was
+unavailable or timed out and contributes status `2`. Use `make bootstrap` to
+stage the locked Python environment and rerun the stage with Git available.
+Once bootstrapped, the stages run without downloading tools or reaching a cluster.
 
 See the [harness changelog](CHANGELOG.md) for changes to guides and checks.

@@ -16,6 +16,18 @@ REQUIRED_COMPATIBILITY = {
     "scripts/check_docs.py": "markdown-links",
     "scripts/repository_policy.py": "repository-policy",
 }
+EDIT_CHECKS = ("fast-lint", "script-sprawl")
+MANUAL_STAGE_CHECKS = {
+    "edit": EDIT_CHECKS,
+    "commit": (
+        *EDIT_CHECKS,
+        "manifest-lint",
+        "markdown-links",
+        "repository-policy",
+        "focused-tests",
+    ),
+}
+KNOWN_STAGES = (*MANUAL_STAGE_CHECKS, "pr", "pr-metadata")
 
 
 def _nonempty(value: object) -> bool:
@@ -35,6 +47,7 @@ def check_metadata_errors(checks: object) -> list[str]:
     if not isinstance(checks, dict) or not checks:
         return ["checks: expected a nonempty table of checks"]
     errors = []
+    blocking_checks: dict[str, set[str]] = {stage: set() for stage in KNOWN_STAGES}
     for check_id, check in checks.items():
         if not isinstance(check, dict):
             errors.append(f"{check_id}: expected a table")
@@ -42,8 +55,15 @@ def check_metadata_errors(checks: object) -> list[str]:
         for field in ("description", "category", "prerequisites"):
             if not _nonempty(check.get(field)):
                 errors.append(f"{check_id}: {field}: expected a nonempty string")
-        if not _string_list(check.get("stages")):
+        stages = check.get("stages")
+        if not _string_list(stages):
             errors.append(f"{check_id}: stages: expected a nonempty list of stage names")
+        else:
+            for stage in stages:
+                if stage not in KNOWN_STAGES:
+                    errors.append(f"{check_id}: stages: unknown stage {stage!r}")
+                elif check.get("blocking") is True:
+                    blocking_checks[stage].add(check_id)
         dispatch = check.get("dispatch")
         expected_dispatch = CHECK_DISPATCHES.get(check_id)
         if expected_dispatch is not None and dispatch != expected_dispatch:
@@ -52,6 +72,10 @@ def check_metadata_errors(checks: object) -> list[str]:
             errors.append(f"{check_id}: dispatch: expected a supported harness check")
         if not isinstance(check.get("blocking"), bool):
             errors.append(f"{check_id}: blocking: expected a boolean")
+    for stage, required in MANUAL_STAGE_CHECKS.items():
+        for check_id in required:
+            if check_id not in blocking_checks[stage]:
+                errors.append(f"{stage}: required blocking check {check_id!r} is missing")
     return errors
 
 
@@ -84,7 +108,7 @@ def compatibility_errors(checks: dict[str, dict[str, Any]], compatibility: objec
 
 
 def inventory_errors(inventory: object) -> list[str]:
-    """Return invalid executable inventory entries without scanning the checkout."""
+    """Report invalid inventory metadata before scanning files."""
     if not isinstance(inventory, dict):
         return ["inventory: expected a table"]
     errors = []

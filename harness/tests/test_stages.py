@@ -1,34 +1,83 @@
-"""Exercise manual stages and the executable inventory through the harness CLI."""
+"""Exercise manual stages and the executable inventory via the CLI."""
 
+import re
 import shutil
 import subprocess
 import sys
+from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from harness.native import run_tool
+
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_FILES = (
+    ".github/ISSUE_TEMPLATE/work-item.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/workflows/kind-plan.yml",
+    ".github/workflows/kind-rehearsal.yml",
+    ".github/workflows/pr-metadata.yml",
+    ".github/workflows/validate.yml",
+    ".gitignore",
+    "Makefile",
+    "harness/__init__.py",
+    "harness/__main__.py",
+    "harness/check_docs.py",
+    "harness/checks.py",
+    "harness/manifest.py",
+    "harness/manifest.toml",
+    "harness/native.py",
+    "harness/repository_policy.py",
+    "harness/sprawl.py",
+    "harness/tests/__init__.py",
+    "harness/tests/test_check_docs.py",
+    "harness/tests/test_repository_policy.py",
+    "justfile",
+    "pyproject.toml",
+    "scripts/check_docs.py",
+    "scripts/repository_policy.py",
+)
+FIXTURE_DOCUMENTS = {
+    "docs/README.md": "# Documentation\n",
+    "docs/decisions/README.md": "# Decisions\n",
+    "docs/development/dependency-policy.md": "# Dependencies\n",
+    "docs/development/harness.md": (
+        "# Harness\n\n## TL;DR\n\n## Manual stages\n\n## Check contracts\n\n"
+        "## Extending the harness\n"
+    ),
+    "harness/README.md": (
+        "# Checks\n\n## Repair Markdown links\n\n## Repair repository policy violations\n\n"
+        "## Repair script-sprawl violations\n\n## Repair manual stage failures\n"
+    ),
+    "uv.lock": "",
+}
 
 
 class ManualHarnessTests(TestCase):
     def setUp(self) -> None:
         self.checkout = Path(self.enterContext(TemporaryDirectory())) / "checkout"
-        shutil.copytree(
-            ROOT,
-            self.checkout,
-            symlinks=True,
-            ignore=shutil.ignore_patterns(
-                ".git", ".venv", ".local", ".terraform", ".ruff_cache", "__pycache__"
-            ),
-        )
-        subprocess.run(["git", "init", "--quiet", str(self.checkout)], check=True)
+        # Copy explicit fixtures so the suite also works from a source
+        # archive and never picks up unrelated checkout files.
+        for name in FIXTURE_FILES:
+            path = self.checkout / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, path)
+        for name, source in FIXTURE_DOCUMENTS.items():
+            path = self.checkout / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        subprocess.run(["git", "init", "--quiet", str(self.checkout)], timeout=5, check=True)
 
-    def harness(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+    def harness(
+        self, *arguments: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-m", "harness", *arguments],
             cwd=self.checkout,
+            env=env,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )
@@ -46,10 +95,34 @@ class ManualHarnessTests(TestCase):
         self.assertIn("harness/manifest.toml", result.stderr)
         self.assertIn("harness/README.md#repair-script-sprawl-violations", result.stderr)
 
+    def test_sprawl_identifies_conventional_unguarded_cli_dispatch(self) -> None:
+        scripts = self.checkout / "scripts"
+        for name, dispatch in (
+            ("raises", "raise SystemExit(main())"),
+            ("exits", "sys.exit(main())"),
+            ("calls", "main()"),
+        ):
+            (scripts / f"{name}.py").write_text(
+                f"import sys\n\ndef main():\n    return 0\n\n{dispatch}\n", encoding="utf-8"
+            )
+        (scripts / "library.py").write_text(
+            "def main():\n    raise SystemExit(2)\n\n"
+            "if __name__ == 'scripts.library':\n    initialize = True\n",
+            encoding="utf-8",
+        )
+
+        result = self.harness("check", "script-sprawl")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for name in ("raises", "exits", "calls"):
+            self.assertIn(f"scripts/{name}.py: unregistered runnable Python module", result.stderr)
+        self.assertNotIn("library.py", result.stderr)
+
     def test_sprawl_rejects_inline_shell_added_to_an_approved_ci_step(self) -> None:
         workflow = self.checkout / ".github/workflows/validate.yml"
         source = workflow.read_text(encoding="utf-8").replace(
-            "- run: make verify", "- run: make verify && echo 'unreviewed shell'"
+            "          make kind-baseline-check\n",
+            "          make kind-baseline-check\n          echo 'unreviewed shell'\n",
         )
         workflow.write_text(source, encoding="utf-8")
 
@@ -57,15 +130,54 @@ class ManualHarnessTests(TestCase):
 
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("script-sprawl: .github/workflows/validate.yml", result.stderr)
+        self.assertIn("validate / Validate kind substrate offline", result.stderr)
         self.assertIn("inline shell", result.stderr)
         self.assertIn("python -m harness", result.stderr)
+
+        fingerprint = re.search(r"Current sha256 ([a-f0-9]{64})", result.stderr)
+        assert fingerprint is not None
+        manifest = self.checkout / "harness/manifest.toml"
+        registered = re.sub(
+            r'("validate / Validate kind substrate offline"[^\n]*sha256 = ")[a-f0-9]{64}',
+            lambda match: match[1] + fingerprint[1],
+            manifest.read_text(encoding="utf-8"),
+        )
+        manifest.write_text(registered, encoding="utf-8")
+
+        updated = self.harness("check", "script-sprawl")
+        self.assertEqual(updated.returncode, 1, updated.stderr)
+        self.assertIn("validate / Validate kind substrate offline", updated.stderr)
+        self.assertIn("inline shell", updated.stderr)
+        self.assertIn("single python -m harness command", updated.stderr)
+
+    def test_sprawl_accepts_a_registered_shared_harness_command(self) -> None:
+        command = "uv run --locked --offline python -m harness lint"
+        workflow = self.checkout / ".github/workflows/new-check.yml"
+        workflow.write_text(
+            f"jobs:\n  check:\n    steps:\n      - id: manifest\n        run: {command}\n",
+            encoding="utf-8",
+        )
+        unregistered = self.harness("check", "script-sprawl")
+        self.assertEqual(unregistered.returncode, 1, unregistered.stderr)
+        fingerprint = re.search(r"Current sha256 ([a-f0-9]{64})", unregistered.stderr)
+        assert fingerprint is not None
+        with (self.checkout / "harness/manifest.toml").open("a", encoding="utf-8") as manifest:
+            manifest.write(
+                '\n[inventory.ci.".github/workflows/new-check.yml"]\n'
+                f'"check / manifest" = {{ kind = "harness", command = "{command}", '
+                f'sha256 = "{fingerprint[1]}" }}\n'
+            )
+
+        registered = self.harness("check", "script-sprawl")
+
+        self.assertEqual(registered.returncode, 0, registered.stderr)
 
     def test_sprawl_rejects_new_executable_files_and_named_task_targets(self) -> None:
         file = self.checkout / "scripts/new-tool"
         file.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         file.chmod(0o755)
         with (self.checkout / "Makefile").open("a", encoding="utf-8") as target:
-            target.write("\nnew-check:\n\t@true\n")
+            target.write("\nnew-check\t:\n\t@true\n")
         with (self.checkout / "justfile").open("a", encoding="utf-8") as target:
             target.write("\nalias new-check := kind::plan\n")
 
@@ -75,6 +187,22 @@ class ManualHarnessTests(TestCase):
         self.assertIn("scripts/new-tool: unregistered executable file", result.stderr)
         self.assertIn("Makefile: unregistered Make target 'new-check'", result.stderr)
         self.assertIn("justfile: unregistered Just target 'new-check'", result.stderr)
+
+    def test_sprawl_reads_executable_mode_from_the_git_index(self) -> None:
+        file = self.checkout / "scripts/indexed-tool"
+        file.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        file.chmod(0o644)
+        subprocess.run(
+            ["git", "add", "--chmod=+x", "--", str(file)],
+            cwd=self.checkout,
+            timeout=5,
+            check=True,
+        )
+
+        result = self.harness("check", "script-sprawl")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("scripts/indexed-tool: unregistered executable file", result.stderr)
 
     def test_manifest_lint_rejects_an_invalid_ci_entry(self) -> None:
         manifest = self.checkout / "harness/manifest.toml"
@@ -90,6 +218,38 @@ class ManualHarnessTests(TestCase):
         self.assertIn("inventory.ci", result.stderr)
         self.assertIn("offline-plan / actions/checkout", result.stderr)
         self.assertIn("kind", result.stderr)
+
+    def test_stage_and_lint_reject_unknown_stage_names(self) -> None:
+        manifest = self.checkout / "harness/manifest.toml"
+        source = manifest.read_text(encoding="utf-8")
+        manifest.write_text(source.replace('"edit"', '"edti"'), encoding="utf-8")
+
+        for arguments in (("lint",), ("stage", "edit")):
+            with self.subTest(arguments=arguments):
+                result = self.harness(*arguments)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("unknown stage 'edti'", result.stderr)
+                self.assertIn("Fix:", result.stderr)
+                self.assertIn("docs/development/harness.md#manual-stages", result.stderr)
+                self.assertIn("harness/README.md#repair-manual-stage-failures", result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_stage_and_lint_require_the_blocking_sprawl_check(self) -> None:
+        manifest = self.checkout / "harness/manifest.toml"
+        source = manifest.read_text(encoding="utf-8")
+        section = source[source.index("[checks.script-sprawl]") :].split("\n\n", 1)[0]
+        for replacement in (
+            "",
+            section.replace("blocking = true", "blocking = false"),
+            section.replace('["edit", "commit"]', '["pr"]'),
+        ):
+            manifest.write_text(source.replace(section, replacement), encoding="utf-8")
+            for arguments in (("lint",), ("stage", "edit"), ("stage", "commit")):
+                with self.subTest(replacement=replacement, arguments=arguments):
+                    result = self.harness(*arguments)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn("required blocking check 'script-sprawl'", result.stderr)
+                    self.assertEqual(result.stdout, "")
 
     def test_edit_runs_fast_lint_and_sprawl(self) -> None:
         result = self.harness("stage", "edit")
@@ -126,6 +286,55 @@ class ManualHarnessTests(TestCase):
         self.assertIn("fast-lint: pyproject.toml", result.stderr)
         self.assertIn("Fix:", result.stderr)
         self.assertIn("docs/development/harness.md#manual-stages", result.stderr)
+
+    def test_ruff_configuration_error_keeps_native_status(self) -> None:
+        (self.checkout / "ruff.toml").write_text("line-length = nope\n", encoding="utf-8")
+
+        for arguments in (("check", "fast-lint"), ("stage", "edit")):
+            with self.subTest(arguments=arguments):
+                result = self.harness(*arguments)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Failed to parse", result.stderr)
+                self.assertNotIn("incomplete", result.stderr)
+
+    def test_focused_tests_keep_native_status_and_bound_each_output_stream(self) -> None:
+        path = self.checkout / "harness/tests/test_check_docs.py"
+        path.write_text(
+            "import sys\n"
+            'print("stdout from unittest", "x" * 100000)\n'
+            'print("stderr from unittest", "y" * 100000, file=sys.stderr)\n'
+            "raise SystemExit(7)\n",
+            encoding="utf-8",
+        )
+
+        result = self.harness("check", "focused-tests")
+
+        self.assertEqual(result.returncode, 7)
+        for stream, label in ((result.stdout, "stdout"), (result.stderr, "stderr")):
+            with self.subTest(stream=label):
+                self.assertIn(f"{label} from unittest", stream)
+                self.assertIn("Native diagnostic output truncated", stream)
+                self.assertLess(len(stream), 70000)
+        self.assertIn("unittest exited with status 7", result.stderr)
+
+    def test_sprawl_reports_git_failure_as_incomplete(self) -> None:
+        git = self.checkout / "git"
+        git.write_text("#!/bin/sh\necho 'fixture Git failure' >&2\nexit 17\n", encoding="utf-8")
+        git.chmod(0o755)
+
+        result = self.harness("check", "script-sprawl", env={**environ, "PATH": str(self.checkout)})
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("incomplete: Git ls-files exited with status 17", result.stderr)
+        self.assertIn("fixture Git failure", result.stderr)
+
+    def test_native_tool_has_a_deadline_when_it_keeps_its_streams_open(self) -> None:
+        with self.assertRaises(subprocess.TimeoutExpired):
+            run_tool(
+                [sys.executable, "-c", "import time; time.sleep(25)"],
+                self.checkout,
+                timeout=1,
+            )
 
     def test_edit_reports_unavailable_ruff_as_incomplete(self) -> None:
         result = subprocess.run(

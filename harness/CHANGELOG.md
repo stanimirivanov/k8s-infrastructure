@@ -7,6 +7,10 @@
 - Registered Python module commands, executable files, Make and Just targets,
   and workflow steps individually. The script-sprawl check reports unregistered
   entry points and changes to reviewed workflow commands.
+- Validated required blocking stage checks and preserved native tool statuses
+  with bounded runtime and output.
+- Required a shared harness invocation for new CI verification steps while
+  keeping the exact reviewed legacy verification steps.
 
 ## First release
 
