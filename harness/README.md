@@ -121,11 +121,13 @@ inputs.
 ## Repair supply chain failures
 
 Stage Make and uv 0.12.5 and run `make supply-chain` to reproduce the native
-diagnostics. If uv cannot obtain the required OSV data, restore advisory
-access and rerun the check. A missing Make executable or a ten-minute timeout
-also reports incomplete evidence. Native output above 64 KiB per stream is
-marked as truncated. On SIGTERM, the harness stops the Make process group,
-forwards partial native output, and exits with status 143.
+diagnostics. If uv cannot obtain or read the required OSV data, inspect the
+native diagnostic and rerun the check when advisory data is available. A
+missing Make executable or a ten-minute timeout also reports incomplete
+evidence. If Make fails and uv is absent from `PATH`, the harness reports
+incomplete uv evidence alongside the native diagnostics. Native output above
+64 KiB per stream is marked as truncated. On SIGTERM, the harness stops the
+Make process group, forwards partial native output, and exits with status 143.
 
 ## Repair provider independence failures
 

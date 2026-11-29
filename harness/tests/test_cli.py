@@ -184,33 +184,51 @@ class HarnessCommandTests(TestCase):
         self.assertIn("make verify exited with status 2", result.stderr)
 
     def run_supply_chain(
-        self, *, lock_status: int = 0, audit_status: int = 0, audit_diagnostic: str = ""
+        self,
+        *,
+        lock_status: int = 0,
+        audit_status: int = 0,
+        audit_diagnostic: str = "",
+        uv_available: bool = True,
     ) -> tuple[subprocess.CompletedProcess[str], subprocess.CompletedProcess[str]]:
         shutil.copyfile(ROOT / "Makefile", self.checkout / "Makefile")
-        source = (
-            "import sys\n"
-            "match sys.argv[1:]:\n"
-            "    case ['lock', '--check']:\n"
-            "        print('native lock result', file=sys.stderr)\n"
-            f"        sys.exit({lock_status})\n"
-            "    case ['audit', '--locked']:\n"
-            "        print('native audit evidence')\n"
-            f"        print({audit_diagnostic!r}, file=sys.stderr)\n"
-            f"        sys.exit({audit_status})\n"
-            "    case _:\n"
-            "        sys.exit('unexpected uv arguments: ' + repr(sys.argv[1:]))\n"
-        )
-        uv = self.checkout / "uv"
-        uv.write_text(
-            f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -S -X utf8 "
-            f'-c {shlex.quote(source)} "$@"\n',
-            encoding="utf-8",
-        )
-        uv.chmod(0o755)
-        env: dict[str, str] = dict(os.environ)
-        env["PATH"] = f"{self.checkout}{os.pathsep}{os.environ['PATH']}"
-        for make_flags in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS"):
-            env.pop(make_flags, None)
+        make = shutil.which("make")
+        if make is None:
+            self.fail("Make is required for supply-chain tests")
+        tools = Path(self.enterContext(TemporaryDirectory(dir=self.checkout)))
+        (tools / "make").symlink_to(Path(make).resolve())
+        if uv_available:
+            source = (
+                "import sys\n"
+                "match sys.argv[1:]:\n"
+                "    case ['lock', '--check']:\n"
+                "        print('native lock result', file=sys.stderr)\n"
+                f"        sys.exit({lock_status})\n"
+                "    case ['audit', '--locked']:\n"
+                "        print('native audit evidence')\n"
+                f"        print({audit_diagnostic!r}, file=sys.stderr)\n"
+                f"        sys.exit({audit_status})\n"
+                "    case _:\n"
+                "        sys.exit('unexpected uv arguments: ' + repr(sys.argv[1:]))\n"
+            )
+            uv = tools / "uv"
+            uv.write_text(
+                f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -S -X utf8 "
+                f'-c {shlex.quote(source)} "$@"\n',
+                encoding="utf-8",
+            )
+            uv.chmod(0o755)
+        env: dict[str, str] = {**os.environ, "PATH": str(tools), "LC_ALL": "C"}
+        # Run the copied target as a standalone Make invocation.
+        for name in (
+            "MAKELEVEL",
+            "MAKEFILES",
+            "MAKEFLAGS",
+            "MFLAGS",
+            "MAKEOVERRIDES",
+            "GNUMAKEFLAGS",
+        ):
+            env.pop(name, None)
 
         native = subprocess.run(
             ["make", "supply-chain"],
@@ -236,12 +254,27 @@ class HarnessCommandTests(TestCase):
         self.assertEqual(harness.stdout, native.stdout)
         self.assertEqual(harness.stderr, native.stderr)
 
+    def test_supply_chain_reports_missing_uv_with_native_failure(self) -> None:
+        native, harness = self.run_supply_chain(uv_available=False)
+
+        self.assertEqual(native.returncode, 2, native.stderr)
+        self.assertEqual(native.stdout, "uv lock --check\n")
+        self.assertIn("uv", native.stderr)
+        self.assertEqual(harness.returncode, native.returncode, harness.stderr)
+        self.assertEqual(harness.stdout, native.stdout)
+        self.assertTrue(harness.stderr.startswith(native.stderr))
+        self.assertIn(
+            "supply-chain: Makefile: incomplete: uv is unavailable on PATH", harness.stderr
+        )
+        self.assertIn("make supply-chain exited with status 2", harness.stderr)
+
     def test_supply_chain_reports_unavailable_osv_data_as_incomplete(self) -> None:
         for diagnostic in (
             "error: Network connectivity is disabled, but the requested data wasn't found "
             "in the cache for: `https://api.osv.dev/v1/querybatch`",
             "error: error sending request for url (https://api.osv.dev/v1/querybatch)\n"
             "  Caused by: client error (Connect)",
+            "error: error decoding response body for url (https://api.osv.dev/v1/querybatch)",
             "error: HTTP status server error (503 Service Unavailable) for url "
             "(https://api.osv.dev/v1/querybatch)",
             "error: HTTP status client error (429 Too Many Requests) for url "

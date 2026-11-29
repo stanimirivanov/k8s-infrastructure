@@ -24,7 +24,7 @@ _OSV_UNAVAILABLE_DIAGNOSTICS = (
         rb"found in the cache for: `" + _OSV_ADVISORY_URL + rb"`"
     ),
     re.compile(
-        rb"error: (?:error sending request|"
+        rb"error: (?:error sending request|error decoding response body|"
         rb"HTTP status (?:client error \(4\d{2}|server error \(5\d{2})(?: [^)]+)?\))"
         rb" for url \(" + _OSV_ADVISORY_URL + rb"\)"
     ),
@@ -94,6 +94,8 @@ def _run_native(
                 f"{check_id}: {path}: incomplete: KIND_TEST_JUST is unset or empty",
                 file=sys.stderr,
             )
+        elif check_id == "supply-chain" and shutil.which("uv") is None:
+            print(f"{check_id}: {path}: incomplete: uv is unavailable on PATH", file=sys.stderr)
         elif check_id == "supply-chain" and any(
             diagnostic.fullmatch(line)
             for line in result.stderr.splitlines()

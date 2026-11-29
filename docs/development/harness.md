@@ -93,9 +93,11 @@ The `supply-chain` job uses Python from `.python-version` and uv 0.12.5.
 `python -m harness check supply-chain` runs `make supply-chain` from the
 checkout root. Make runs `uv lock --check` before `uv audit --locked` and
 stops after a failed lock check. The harness forwards native diagnostics and
-preserves Make's exit status. An OSV cache miss in offline mode, a failed OSV
-request, or an OSV HTTP error reports `incomplete` with the audit diagnostic.
-Lock mismatches and vulnerability findings retain their native failures.
+preserves Make's exit status. If Make fails and uv is absent from `PATH`, the
+harness reports incomplete uv evidence alongside the native diagnostics. An
+OSV cache miss in offline mode, a failed OSV request, an OSV HTTP error, or an
+unreadable OSV response reports `incomplete` with the audit diagnostic. Lock
+mismatches and vulnerability findings retain their native failures.
 
 To replay the native gate, run `make supply-chain` from the checkout root with
 the same uv version and advisory access. To restore the prior job invocation,
