@@ -183,6 +183,26 @@ class HarnessCommandTests(TestCase):
         self.assertIn("pr-quality: Makefile: incomplete: Helm v4.1.4 is unavailable", result.stderr)
         self.assertIn("make verify exited with status 2", result.stderr)
 
+    def isolated_make_environment(self) -> tuple[Path, dict[str, str]]:
+        shutil.copyfile(ROOT / "Makefile", self.checkout / "Makefile")
+        make = shutil.which("make")
+        if make is None:
+            self.fail("Make is required for Make target tests")
+        tools = Path(self.enterContext(TemporaryDirectory(dir=self.checkout)))
+        (tools / "make").symlink_to(Path(make).resolve())
+        env: dict[str, str] = {**os.environ, "PATH": str(tools), "LC_ALL": "C"}
+        # Run the copied target as a standalone Make invocation.
+        for name in (
+            "MAKELEVEL",
+            "MAKEFILES",
+            "MAKEFLAGS",
+            "MFLAGS",
+            "MAKEOVERRIDES",
+            "GNUMAKEFLAGS",
+        ):
+            env.pop(name, None)
+        return tools, env
+
     def run_supply_chain(
         self,
         *,
@@ -191,12 +211,7 @@ class HarnessCommandTests(TestCase):
         audit_diagnostic: str = "",
         uv_available: bool = True,
     ) -> tuple[subprocess.CompletedProcess[str], subprocess.CompletedProcess[str]]:
-        shutil.copyfile(ROOT / "Makefile", self.checkout / "Makefile")
-        make = shutil.which("make")
-        if make is None:
-            self.fail("Make is required for supply-chain tests")
-        tools = Path(self.enterContext(TemporaryDirectory(dir=self.checkout)))
-        (tools / "make").symlink_to(Path(make).resolve())
+        tools, env = self.isolated_make_environment()
         if uv_available:
             source = (
                 "import sys\n"
@@ -218,17 +233,6 @@ class HarnessCommandTests(TestCase):
                 encoding="utf-8",
             )
             uv.chmod(0o755)
-        env: dict[str, str] = {**os.environ, "PATH": str(tools), "LC_ALL": "C"}
-        # Run the copied target as a standalone Make invocation.
-        for name in (
-            "MAKELEVEL",
-            "MAKEFILES",
-            "MAKEFLAGS",
-            "MFLAGS",
-            "MAKEOVERRIDES",
-            "GNUMAKEFLAGS",
-        ):
-            env.pop(name, None)
 
         native = subprocess.run(
             ["make", "supply-chain"],
@@ -341,6 +345,9 @@ class HarnessCommandTests(TestCase):
             "sys.exit(2)\n"
         )
 
+        for tool in ("uv", "helm"):
+            (self.checkout / tool).symlink_to(sys.executable)
+
         result = self.python("-m", "harness", "check", "workflows-asset", env=env)
 
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -348,6 +355,64 @@ class HarnessCommandTests(TestCase):
         self.assertTrue(result.stderr.startswith("make: *** [network-asset-check] Error 1\n"))
         self.assertIn("workflows-asset: Makefile: make workflows-asset-check exited", result.stderr)
         self.assertIn("harness/README.md#repair-release-asset-failures", result.stderr)
+        self.assertNotIn("incomplete:", result.stderr)
+
+    def test_workflows_asset_reports_missing_tools_with_native_failure(self) -> None:
+        for missing, diagnostic in (
+            ("uv", "uv is unavailable on PATH"),
+            ("helm", "Helm v4.1.4 is unavailable on PATH"),
+        ):
+            with self.subTest(missing=missing):
+                tools, env = self.isolated_make_environment()
+                commands = (
+                    "uv run --locked --offline python -m scripts.delegated_argo asset-check\n"
+                )
+                if missing == "uv":
+                    (tools / "helm").symlink_to(sys.executable)
+                else:
+                    uv = tools / "uv"
+                    source = (
+                        "import shutil\n"
+                        "import sys\n"
+                        "assert sys.argv[1:5] == ['run', '--locked', '--offline', 'python']\n"
+                        "if sys.argv[5:] == ['-m', 'scripts.delegated_argo', 'asset-check']:\n"
+                        "    print('native delegated Argo evidence')\n"
+                        "elif sys.argv[5:] == ['-m', 'scripts.network', 'asset-check']:\n"
+                        "    assert shutil.which('helm') is None\n"
+                        "    sys.exit('native Helm render failure')\n"
+                        "else:\n"
+                        "    sys.exit('unexpected asset check: ' + repr(sys.argv[5:]))\n"
+                    )
+                    uv.write_text(
+                        f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -S -X utf8 "
+                        f'-c {shlex.quote(source)} "$@"\n',
+                        encoding="utf-8",
+                    )
+                    uv.chmod(0o755)
+                    commands += (
+                        "native delegated Argo evidence\n"
+                        "uv run --locked --offline python -m scripts.network asset-check\n"
+                    )
+
+                native = subprocess.run(
+                    ["make", "workflows-asset-check"],
+                    cwd=self.checkout,
+                    env=env,
+                    capture_output=True,
+                    encoding="utf-8",
+                    timeout=10,
+                    check=False,
+                )
+                result = self.python("-m", "harness", "check", "workflows-asset", env=env)
+
+                self.assertEqual(native.returncode, 2, native.stderr)
+                self.assertEqual(native.stdout, commands)
+                self.assertEqual(result.returncode, native.returncode, result.stderr)
+                self.assertEqual(result.stdout, native.stdout)
+                self.assertTrue(result.stderr.startswith(native.stderr))
+                self.assertIn(f"workflows-asset: Makefile: incomplete: {diagnostic}", result.stderr)
+                self.assertEqual(result.stderr.count("incomplete:"), 1)
+                self.assertIn("make workflows-asset-check exited with status 2", result.stderr)
 
     def test_kind_plan_sigterm_forwards_partial_output_and_stops_make(self) -> None:
         stdout, stderr = self.assert_sigterm_stops_make("kind-plan")

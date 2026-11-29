@@ -115,7 +115,7 @@ jobs:
         uses: azure/setup-helm@v5
         with:
           version: v4.1.4
-      - run: uv run --locked --offline python -m harness check workflows-asset
+      - run: exec python -m harness check workflows-asset
 
   provider-independence:
     runs-on: ubuntu-latest

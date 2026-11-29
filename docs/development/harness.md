@@ -37,7 +37,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Supply chain | `python -m harness check supply-chain` | Runs `make supply-chain` in the dedicated hosted job. Requires Make, pinned uv, and current advisory data, which may need network access. |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
-| Release assets | `uv run --locked --offline python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires Helm v4.1.4 and HTTPS access to the approved upstream assets. |
+| Release assets | `python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires Helm v4.1.4 and HTTPS access to the approved upstream assets. |
 | Isolated consumer Argo assets | `make delegated-argo-asset-check` | Network-only verification of selected CD/Workflows bytes; also included in the existing asset job. |
 | Isolated network assets | `make network-asset-check` | Network-only integrity checks for Cilium/Gateway CRDs, real Helm v4.1.4 rendering, image/authority/resource checks; included in the existing asset job. |
 | Database capability assets | `make database-asset-check` | Verify official CNPG/Barman/cert-manager and kind storage bytes, actual resource inventory, immutable images and controller bounds; included in the existing asset job. |
@@ -108,17 +108,21 @@ restore its [inventory entry](../../harness/README.md#repair-script-sprawl-viola
 ## Release asset verification
 
 The `workflows-asset` job stages the locked Python environment with uv 0.12.5
-and Helm v4.1.4. The harness invokes the existing `make workflows-asset-check`
-target. It checks pinned delegated Argo, networking, and database assets
+and Helm v4.1.4. The hosted step runs `exec python -m harness check
+workflows-asset` to replace its shell so cancellation signals reach the
+harness. The harness invokes the existing `make workflows-asset-check`
+target, which checks pinned delegated Argo, networking, and database assets
 before checking the official namespaced Argo Workflows manifest. The native
 checks verify SHA-256 digests, resource inventories, and the existing render
 and namespace authority assertions.
 
-The `--offline` flag keeps uv's dependency resolution offline. The native
-asset checks fetch the reviewed upstream releases over HTTPS and perform their
-renders locally without cluster access. The harness forwards the native
-diagnostics and preserves Make's exit status. Missing or invalid release bytes
-and failed renders fail the job.
+The Make recipes use `uv run --locked --offline` for the locked Python
+environment. The native asset checks fetch the reviewed upstream releases
+over HTTPS and perform their renders locally without cluster access. The
+harness forwards native diagnostics and preserves Make's exit status. If Make
+fails with uv or Helm absent from `PATH`, the harness reports the missing tool
+as incomplete evidence. Missing or invalid release bytes and failed renders
+fail the job.
 
 Run `make workflows-asset-check` from the checkout root to replay the native
 gate with the same reviewed pins and tool versions. For rollback, restore

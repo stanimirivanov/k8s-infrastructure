@@ -85,7 +85,7 @@ def _run_native(
     status = result.returncode
     if status:
         reason = f"{tool} exited with status {status}"
-        if pr_quality and shutil.which("helm") is None:
+        if check_id in {"pr-quality", "workflows-asset"} and shutil.which("helm") is None:
             print(
                 f"{check_id}: {path}: incomplete: Helm v4.1.4 is unavailable on PATH",
                 file=sys.stderr,
@@ -95,7 +95,7 @@ def _run_native(
                 f"{check_id}: {path}: incomplete: KIND_TEST_JUST is unset or empty",
                 file=sys.stderr,
             )
-        elif check_id == "supply-chain" and shutil.which("uv") is None:
+        if check_id in {"supply-chain", "workflows-asset"} and shutil.which("uv") is None:
             print(f"{check_id}: {path}: incomplete: uv is unavailable on PATH", file=sys.stderr)
         elif check_id == "supply-chain" and any(
             diagnostic.fullmatch(line)

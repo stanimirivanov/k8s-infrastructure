@@ -11,7 +11,9 @@
 - Routed the hosted release asset job through `make workflows-asset-check`
   using the harness. Recorded the native command and inventory for rollback.
 - Preserved the job's pinned input checks, native render evidence, and failure
-  status.
+  status. Report missing uv or Helm as incomplete evidence when Make fails.
+- Use `exec` in the hosted step so cancellation reaches the harness and
+  stops the Make process group.
 
 ## Supply chain verification
 

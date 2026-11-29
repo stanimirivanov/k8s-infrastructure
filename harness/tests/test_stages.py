@@ -158,27 +158,41 @@ class ManualHarnessTests(TestCase):
         self.assertIn("inline shell", updated.stderr)
         self.assertIn("single python -m harness command", updated.stderr)
 
-    def test_sprawl_accepts_a_registered_shared_harness_command(self) -> None:
-        command = "uv run --locked --offline python -m harness lint"
+    def test_sprawl_requires_one_registered_harness_command(self) -> None:
         workflow = self.checkout / ".github/workflows/new-check.yml"
-        workflow.write_text(
-            f"jobs:\n  check:\n    steps:\n      - id: manifest\n        run: {command}\n",
-            encoding="utf-8",
-        )
-        unregistered = self.harness("check", "script-sprawl")
-        self.assertEqual(unregistered.returncode, 1, unregistered.stderr)
-        fingerprint = re.search(r"Current sha256 ([a-f0-9]{64})", unregistered.stderr)
-        assert fingerprint is not None
-        with (self.checkout / "harness/manifest.toml").open("a", encoding="utf-8") as manifest:
-            manifest.write(
-                '\n[inventory.ci.".github/workflows/new-check.yml"]\n'
-                f'"check / manifest" = {{ kind = "harness", command = "{command}", '
-                f'sha256 = "{fingerprint[1]}" }}\n'
-            )
+        manifest = self.checkout / "harness/manifest.toml"
+        initial_manifest = manifest.read_text(encoding="utf-8")
 
-        registered = self.harness("check", "script-sprawl")
+        for command, allowed in (
+            ("uv run --locked --offline python -m harness lint", True),
+            ("exec python -m harness check workflows-asset", True),
+            ("exec python -m harness check workflows-asset; echo unreviewed", False),
+            ("exec uv run --locked --offline python -m harness lint", False),
+        ):
+            with self.subTest(command=command):
+                workflow.write_text(
+                    f"jobs:\n  check:\n    steps:\n      - id: manifest\n        run: {command}\n",
+                    encoding="utf-8",
+                )
+                manifest.write_text(initial_manifest, encoding="utf-8")
+                unregistered = self.harness("check", "script-sprawl")
+                self.assertEqual(unregistered.returncode, 1, unregistered.stderr)
+                fingerprint = re.search(r"Current sha256 ([a-f0-9]{64})", unregistered.stderr)
+                assert fingerprint is not None
+                with manifest.open("a", encoding="utf-8") as stream:
+                    stream.write(
+                        '\n[inventory.ci.".github/workflows/new-check.yml"]\n'
+                        f'"check / manifest" = {{ kind = "harness", command = "{command}", '
+                        f'sha256 = "{fingerprint[1]}" }}\n'
+                    )
 
-        self.assertEqual(registered.returncode, 0, registered.stderr)
+                registered = self.harness("check", "script-sprawl")
+
+                if allowed:
+                    self.assertEqual(registered.returncode, 0, registered.stderr)
+                else:
+                    self.assertEqual(registered.returncode, 1, registered.stderr)
+                    self.assertIn("check / manifest: inline shell", registered.stderr)
 
     def test_sprawl_rejects_new_executable_files_and_named_task_targets(self) -> None:
         file = self.checkout / "scripts/new-tool"

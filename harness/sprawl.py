@@ -17,12 +17,12 @@ _JUST_RULE = re.compile(r"^(?:alias +([\w-]+) *:=|([\w-]+)(?: +[^:\n]*)? *:(?!=)
 _GIT_TIMEOUT = 10
 _GIT_INVENTORY_LIMIT = 4 * 1024 * 1024
 _SHARED_HARNESS_COMMAND = re.compile(
-    r"(?:(?:uv run --locked(?: --offline)? )?python|python3) -m harness "
+    r"(?:(?:exec )?python3?|uv run --locked(?: --offline)? python) -m harness "
     r"(?:lint|stage (?:edit|commit)|check [\w-]+(?: --pr-event)?)",
     re.ASCII,
 )
 
-# Keep these exact verification steps for staged checks and documented rollback.
+# Preserve exact fingerprints for staged checks and documented rollback.
 # A new manifest fingerprint cannot approve more legacy inline shell.
 _LEGACY_HARNESS_STEPS = {
     "kind-plan.yml": {
