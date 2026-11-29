@@ -138,8 +138,10 @@ request digests, target label, hashed boot/filesystem/account identities, timest
 measured resident bytes, incremental requirements, remaining memory/disk and
 refusal reasons. They omit absolute paths, host names, cgroup paths, credentials
 and private Docker state. Keep the original input privately to reproduce its digest.
-The source digest covers the three admission Python modules; record the Git
-revision and dirty state alongside qualification evidence.
+The source digest covers the exact bytes of the policy, observation and CLI
+implementations in `scripts/capabilities/host_admission`. Record the Git
+revision and dirty state alongside qualification evidence. Replay earlier
+evidence using its reviewed checkout, matching request and observation.
 
 Incremental demand is the bound minus measured resident usage. Existing bytes
 are already reflected in available space and are not subtracted twice. An

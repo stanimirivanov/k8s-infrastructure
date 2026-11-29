@@ -1,6 +1,13 @@
 """Consumer-facing incremental admission, independent of host/provider access."""
 
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from scripts import host_admission as admission
 
@@ -399,3 +406,117 @@ class HostAdmissionTests(unittest.TestCase):
             observed[field][account]["residentBytes"] = 100 * GIB
             with self.assertRaisesRegex(ValueError, "exceeds"):
                 admission.evaluate(value, observed, host_id=observed["hostId"], now=1001)
+
+
+class HostAdmissionCommandTests(unittest.TestCase):
+    boot_id = "sha256:7f6be92a3cb061bcecfff390bcd743d06bf4cd7a4bbb534e4436da66e74428e9"
+    checkout = Path(__file__).resolve().parents[1]
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.request = self.root / "request.json"
+        value = request()
+        self.request.write_text(json.dumps(value), encoding="utf-8")
+        self.observation = self.root / "observation.json"
+        observed = {**observation(value), "hostId": self.boot_id}
+        self.observation.write_text(json.dumps(observed), encoding="utf-8")
+        (self.root / "sitecustomize.py").write_text(
+            """\
+import platform
+import time
+from pathlib import Path
+
+read_text = Path.read_text
+
+def fixture_read_text(path, *args, **kwargs):
+    if str(path) == "/proc/sys/kernel/random/boot_id":
+        return "batch-132-offline-boot\\n"
+    return read_text(path, *args, **kwargs)
+
+Path.read_text = fixture_read_text
+platform.system = lambda: "Linux"
+time.time = lambda: 1001
+""",
+            encoding="utf-8",
+        )
+
+    def run_python(
+        self, *args: str, checkout: Path | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        env = {
+            **os.environ,
+            "PATH": str(self.root / "no-provider-tools"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": os.pathsep.join((str(self.root), str(checkout or self.checkout))),
+        }
+        result = subprocess.run(
+            [sys.executable, *args],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertEqual(result.stderr, b"")
+        return result
+
+    def preview(self, *, checkout: Path | None = None) -> dict:
+        result = self.run_python(
+            "-m",
+            "scripts.host_admission_cli",
+            "preview",
+            "--request",
+            str(self.request),
+            "--observation",
+            str(self.observation),
+            "--host-id",
+            self.boot_id,
+            checkout=checkout,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        return json.loads(result.stdout)
+
+    def test_original_command_and_host_identity_replay_synthetic_evidence(self):
+        command = self.run_python("-m", "scripts.host_admission_cli", "host-id", "--execute")
+        importer = self.run_python(
+            "-c", "from scripts.host_observation import host_id; print(host_id())"
+        )
+        self.assertEqual(command.returncode, 0)
+        self.assertEqual(importer.returncode, 0)
+        self.assertEqual(json.loads(command.stdout), {"hostId": self.boot_id})
+        self.assertEqual(importer.stdout.decode().strip(), self.boot_id)
+        receipt = self.preview()
+        self.assertTrue(receipt["admitted"])
+        self.assertFalse(receipt["liveAdmission"])
+        self.assertFalse(receipt["installedAcceptance"])
+        self.assertEqual(receipt["memoryRemainingBytes"], 4 * GIB)
+        self.assertEqual(receipt["filesystems"][0]["remainingBytes"], 10 * GIB)
+        self.assertRegex(receipt["sourceDigest"], r"^sha256:[0-9a-f]{64}$")
+
+    def test_tooling_digest_binds_the_bytes_of_each_measurement_implementation(self):
+        from scripts import host_admission_cli, host_observation
+
+        checkout = self.root / "checkout"
+        shutil.copytree(
+            self.checkout / "scripts",
+            checkout / "scripts",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        receipt = self.preview(checkout=checkout)
+        original_digest = receipt.pop("sourceDigest")
+        for module in (admission, host_observation, host_admission_cli):
+            assert module.__file__ is not None
+            original = Path(module.__file__).relative_to(self.checkout)
+            with self.subTest(implementation=original):
+                source_path = checkout / original
+                content = source_path.read_bytes()
+                # An equivalent newline tests byte coverage without changing behavior.
+                source_path.write_bytes(content.replace(b"\n", b"\r\n", 1))
+                try:
+                    changed = self.preview(checkout=checkout)
+                    self.assertNotEqual(changed.pop("sourceDigest"), original_digest)
+                    self.assertEqual(changed, receipt)
+                finally:
+                    source_path.write_bytes(content)
