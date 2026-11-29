@@ -6,6 +6,11 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Provider Python coverage qualification
+
+- Recorded the [provider-only coverage baseline](../docs/development/provider-coverage-qualification.md)
+  and the effect of the dedicated fixtures for advisory use.
+
 ## Offline secrets scanner qualification
 
 - Recorded [synthetic Gitleaks results](../docs/development/secrets-qualification.md)
