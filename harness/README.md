@@ -68,6 +68,7 @@ The two legacy Python adapters are already registered in `compatibility`.
 Register each workflow step by file, job, and step ID or name. For an unnamed
 step the inventory uses the action name or first command line. Register a new
 verification step as `harness` and use a single `python -m harness` invocation.
+Direct `python3 -m harness` invocations also qualify.
 Exact legacy verification steps retain their approved fingerprints until their
 hosted migration. The [PR metadata rollback](../docs/development/harness.md#check-contracts)
 allows restoring `python -m scripts.repository_policy --pr-event` in the
@@ -78,6 +79,11 @@ The [PR quality rollback](../docs/development/harness.md#pr-quality-verification
 restores the `validate / make verify` inventory entry with kind `harness`,
 command `make verify`, and fingerprint
 `2a7130c7dd7ad99e597cf03f636a2d24fcd13e0dc740136cb8699e4530c49b95`.
+The [registered kind rollback](../docs/development/registered-kind-lifecycle.md#run-the-offline-gate)
+keeps the `offline-plan / Exercise registered lifecycle and reviewed legacy
+fixtures without cluster access` entry with kind `harness`, restores command
+`make kind-plan-check`, and restores fingerprint
+`b1956bbc429ddcf371c76fa709d7b3b734b1349d357ffd9c5ff7750de6e27911`.
 For an approved workflow change, review the step and update its `command` and
 `sha256` using the first command line in the workflow and the fingerprint
 reported by the check.
@@ -117,5 +123,16 @@ compatibility adapters out of provider operations and provider tests. Use the
 reported digest and unittest diagnostics to reproduce archive failures. See the
 [provider independence guide](../docs/development/harness.md#provider-independence)
 for the optional dedicated test fixtures.
+
+## Repair registered kind plan failures
+
+Stage the pinned Just binary and reviewed fixture revisions described in the
+[registered kind walkthrough](../docs/development/registered-kind-lifecycle.md#run-the-offline-gate).
+Use `make kind-plan-check` from the checkout root to reproduce the native
+failure. The harness forwards native output and preserves Make's status.
+A missing Make executable, unset or empty `KIND_TEST_JUST`, or a 300-second
+command timeout reports incomplete evidence. Native output above 64 KiB per
+stream is marked as truncated. On SIGTERM, the harness stops the Make process
+group, forwards partial native output, and exits with status 143.
 
 See the [harness changelog](CHANGELOG.md) for changes to guides and checks.

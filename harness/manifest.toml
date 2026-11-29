@@ -66,6 +66,18 @@ path = "harness/tests"
 fix = "Resolve the failing behavior or fixture named in the unittest output."
 blocking = true
 
+[checks.kind-plan]
+description = "Verify registered kind planning with the offline Make and Just fixtures."
+category = "computational"
+stages = ["pr"]
+dispatch = "make-kind-plan-check"
+guide = "docs/development/registered-kind-lifecycle.md#run-the-offline-gate"
+remediation = "harness/README.md#repair-registered-kind-plan-failures"
+prerequisites = "Python 3.12 or newer, Make, Bash, Git, the pinned Just binary, and reviewed local fixture revisions"
+path = "Makefile"
+fix = "Stage the pinned Just binary and reviewed fixtures or address the native failure and rerun make kind-plan-check."
+blocking = true
+
 [checks.pr-quality]
 description = "Run full offline repository verification with make verify."
 category = "computational"
@@ -134,7 +146,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "offline-plan / Check out qualified provider revision" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "db7e91297dfb78bfb68643bbdb2ed6d8dcae3879686caab4f4106ab2ce551e04" }
 "offline-plan / Check out reviewed pre-extraction lifecycle" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "d665b70b4c7057d56737991e792ef80fda8e5e675862ddca85c742a2524e6a35" }
 "offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "2a21a846cadb0630ad051c6680242977b9178b97b7e735d8243fb6cf8a3b8e27" }
-"offline-plan / Exercise registered lifecycle and reviewed legacy fixtures without cluster access" = { kind = "harness", command = "make kind-plan-check", sha256 = "b1956bbc429ddcf371c76fa709d7b3b734b1349d357ffd9c5ff7750de6e27911" }
+"offline-plan / Exercise registered lifecycle and reviewed legacy fixtures without cluster access" = { kind = "harness", command = "python3 -m harness check kind-plan", sha256 = "c6af3af6f41c707f0bbe6cef2d3360e5e1f1b5b9ebababc41dbbe9e27a419915" }
 
 [inventory.ci.".github/workflows/kind-rehearsal.yml"]
 "rehearse / actions/checkout" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "123f882a760ee7835f4856d4a415a318c847739474381f4fe0f8cf20d038bbd5" }

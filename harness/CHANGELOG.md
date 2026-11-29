@@ -1,5 +1,17 @@
 # Harness changelog
 
+## TL;DR
+
+- Find hosted check migrations and their rollback instructions.
+- Track changes to manual stages, the registry, and executable inventory.
+- Review the entry for your check before changing how it runs.
+
+## Offline registered kind planning
+
+- Routed the dedicated hosted step through `python3 -m harness check kind-plan`
+  with the existing `make kind-plan-check` gate, fixture pins, and triggers.
+- Recorded the prior command and inventory fingerprint for rollback.
+
 ## PR quality verification
 
 - Routed the hosted aggregate verification step through the harness using

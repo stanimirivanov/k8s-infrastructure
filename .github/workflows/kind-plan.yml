@@ -77,4 +77,4 @@ jobs:
           KIND_TEST_LEGACY_JUSTFILE: ${{ github.workspace }}/.local/kind-plan-legacy/justfile
           KIND_TEST_QUALIFIED_CHECKOUT: ${{ github.workspace }}/.local/kind-plan-qualified
           KIND_TEST_PRE_EXTRACTION_CHECKOUT: ${{ github.workspace }}/.local/kind-plan-pre-extraction
-        run: make kind-plan-check
+        run: python3 -m harness check kind-plan

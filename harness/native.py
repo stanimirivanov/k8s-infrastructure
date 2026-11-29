@@ -5,7 +5,7 @@ import selectors
 import signal
 import subprocess
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from time import monotonic
 from typing import TextIO
@@ -56,6 +56,7 @@ def run_tool(
     stderr_limit: int = DIAGNOSTIC_LIMIT,
     env: dict[str, str] | None = None,
     cancel_on_sigterm: bool = False,
+    on_cancel: Callable[[bytes, bytes], None] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Capture a native exit status and a bounded prefix of each stream.
 
@@ -63,6 +64,7 @@ def run_tool(
     tool without input and terminate its session if it exceeds the
     deadline or the caller is interrupted. A main-thread caller can opt
     in to treating SIGTERM as an interruption with exit status 143.
+    An optional callback receives bounded output on interruption.
 
     Raises:
         OSError: The subprocess or its streams could not be accessed.
@@ -85,12 +87,13 @@ def run_tool(
     ):
         assert process.stdout is not None and process.stderr is not None
         stdout, stderr = bytearray(), bytearray()
+        streams = ((process.stdout, stdout, stdout_limit), (process.stderr, stderr, stderr_limit))
         try:
             # Defer cancellation during launch until the process can be reaped.
             if arm_cancellation is not None:
                 arm_cancellation()
-            selector.register(process.stdout, selectors.EVENT_READ, (stdout, stdout_limit))
-            selector.register(process.stderr, selectors.EVENT_READ, (stderr, stderr_limit))
+            for stream, buffer, limit in streams:
+                selector.register(stream, selectors.EVENT_READ, (buffer, limit))
             while selector.get_map():
                 remaining = deadline - monotonic()
                 if remaining <= 0:
@@ -111,5 +114,15 @@ def run_tool(
             if isinstance(error, subprocess.TimeoutExpired):
                 error.output = bytes(stdout)
                 error.stderr = bytes(stderr)
+            elif on_cancel is not None and isinstance(error, (SystemExit, KeyboardInterrupt)):
+                # Read pending pipe data without waiting for any remaining writer.
+                for stream, buffer, limit in streams:
+                    available = limit + 1 - len(buffer)
+                    if available > 0:
+                        fd = stream.fileno()
+                        os.set_blocking(fd, False)
+                        with suppress(BlockingIOError):
+                            buffer.extend(os.read(fd, available))
+                on_cancel(bytes(stdout), bytes(stderr))
             raise
     return subprocess.CompletedProcess(command, status, bytes(stdout), bytes(stderr))

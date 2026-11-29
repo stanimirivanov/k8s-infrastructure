@@ -7,7 +7,8 @@
 - Follow the public launcher into the private modules when changing a check.
   The Bash process keeps the target lock through final evidence and cleanup.
 - Use `make kind-plan-check` to exercise both public entry points and the
-  original plan and receipt formats with local fixtures.
+  original plan and receipt formats with local fixtures. The hosted job
+  invokes the same check through the harness.
 
 ## Command and lock lifetime
 
@@ -68,7 +69,9 @@ active journal remains, including a different saved plan. See
 
 Set `KIND_TEST_JUST` to the absolute path of the
 [pinned Just binary](../local-kind-opentofu.md#install-just-on-linux-amd64)
-and run `make kind-plan-check`. The gate checks every Bash source with
+and run `python3 -m harness check kind-plan` from the checkout root. The harness
+uses the Python standard library and delegates to `make kind-plan-check`, which
+you can also run directly. The gate checks every Bash source with
 `bash -n` and uses disposable fixture executables without Docker, kind, or
 Kubernetes access. The test PATH excludes Just. Just tests invoke the binary
 by absolute path.
@@ -80,3 +83,13 @@ Tests fetch those Git objects locally. For local runs those objects can live
 in this checkout or in directories selected by `KIND_TEST_QUALIFIED_CHECKOUT`
 and `KIND_TEST_PRE_EXTRACTION_CHECKOUT`. The separate legacy fixture uses
 `KIND_TEST_LEGACY_JUSTFILE` or the legacy revision in the local repository.
+
+The harness gives the local Make command a 300-second watchdog. The hosted
+job's five-minute budget also includes fixture checkouts and Just setup, so
+GitHub Actions can cancel the job before the harness watchdog expires.
+
+The workflow uses its original pull request and `main` push path filters.
+For a harness-only change, use the local command or dispatch the workflow
+manually. To roll back the hosted invocation, restore `run: make kind-plan-check`
+in the final step and restore its [matching inventory entry](../../harness/README.md#repair-script-sprawl-violations).
+Replay `make kind-plan-check` with the same staged inputs.

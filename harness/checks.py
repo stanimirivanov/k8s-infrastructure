@@ -1,5 +1,6 @@
 """Dispatch checks and report required evidence that could not run."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -42,6 +43,11 @@ def _run_native(
 ) -> int:
     path = check.get("path", ".")
     pr_quality = check_id == "pr-quality"
+
+    def forward_diagnostics(stdout: bytes, stderr: bytes) -> None:
+        write_diagnostics(stdout, sys.stdout, limit=diagnostic_limit)
+        write_diagnostics(stderr, sys.stderr, limit=diagnostic_limit)
+
     try:
         result = run_tool(
             command,
@@ -49,23 +55,27 @@ def _run_native(
             timeout=timeout,
             stdout_limit=diagnostic_limit,
             stderr_limit=diagnostic_limit,
-            cancel_on_sigterm=pr_quality,
+            cancel_on_sigterm=check_id in {"kind-plan", "pr-quality"},
+            on_cancel=forward_diagnostics if check_id == "kind-plan" else None,
         )
     except subprocess.TimeoutExpired as error:
-        write_diagnostics(error.output or b"", sys.stdout, limit=diagnostic_limit)
-        write_diagnostics(error.stderr or b"", sys.stderr, limit=diagnostic_limit)
+        forward_diagnostics(error.output or b"", error.stderr or b"")
         _report(check_id, check, path, f"incomplete: {tool} timed out after {timeout}s")
         return 2
     except OSError as error:
         _report(check_id, check, path, f"incomplete: cannot run {tool}: {error}")
         return 2
-    write_diagnostics(result.stdout, sys.stdout, limit=diagnostic_limit)
-    write_diagnostics(result.stderr, sys.stderr, limit=diagnostic_limit)
+    forward_diagnostics(result.stdout, result.stderr)
     status = result.returncode
     if status:
         if pr_quality and shutil.which("helm") is None:
             print(
                 f"{check_id}: {path}: incomplete: Helm v4.1.4 is unavailable on PATH",
+                file=sys.stderr,
+            )
+        elif check_id == "kind-plan" and not os.environ.get("KIND_TEST_JUST"):
+            print(
+                f"{check_id}: {path}: incomplete: KIND_TEST_JUST is unset or empty",
                 file=sys.stderr,
             )
         _report(check_id, check, path, f"{tool} exited with status {status}")
@@ -150,6 +160,15 @@ def run_check(
             tool="make verify",
             timeout=600,
             diagnostic_limit=_PR_QUALITY_DIAGNOSTIC_LIMIT,
+        )
+    elif dispatch == "make-kind-plan-check":
+        return _run_native(
+            root,
+            check_id,
+            check,
+            ["make", "kind-plan-check"],
+            tool="make kind-plan-check",
+            timeout=300,
         )
     else:
         command = import_module(dispatch).main
