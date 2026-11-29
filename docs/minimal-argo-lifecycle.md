@@ -94,7 +94,9 @@ their normal admission policies.
 
 Keep `<target>.argo-lifecycle.json` in the target's private `.local` directory.
 Its phase and exact controller UIDs bind the same source, assets and target to
-the interrupted operation. If a deadline or interruption occurs, inspect
+the interrupted operation. Keep prior receipts with the reviewed infrastructure
+revision that produced them and use that revision to resume after a rollback.
+If a deadline or interruption occurs, inspect
 `status` using the original selection and compare the receipt with the
 currently observed Pods. Resume checks the live governing ConfigMaps, RBAC,
 admission policies and bindings, and namespace ownership against the recorded
