@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
 import socket
 import subprocess
 import time
@@ -23,6 +24,7 @@ from ..... import bootstrap_failure as failure
 from .....capabilities.database.qualification import cluster, pvc, uid_delete
 from .....capabilities.delegated_argo.policy import resource
 from .....local_kind import CommandFailure
+from .....runtime.processes import terminate
 from ... import runtime
 from ...kubernetes import kube
 from ...profile import DelegationTarget, RegisteredKindTarget, Target
@@ -866,10 +868,53 @@ def _deny_impersonation(client: RegisteredKindTarget, namespace: str, account: s
         raise ValueError("A rehearsal credential can impersonate the other actor")
 
 
+def _disconnect_readiness(channel: socket.socket | None) -> None:
+    if channel is not None:
+        with suppress(OSError):
+            channel.shutdown(socket.SHUT_RDWR)
+
+
+def _watch_events(descriptor: int, deadline: float, stopped: Event) -> Iterator[dict]:
+    limit = 32768
+    buffer = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(descriptor, selectors.EVENT_READ)
+        while not stopped.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("The scoped Job watch exceeded its deadline")
+            if not selector.select(min(0.1, remaining)):
+                continue
+            chunk = os.read(descriptor, limit + 1 - len(buffer))
+            if not chunk:
+                raise ValueError("The scoped Job watch disconnected")
+            buffer.extend(chunk)
+            while b"\n" in buffer:
+                raw, _, buffer = buffer.partition(b"\n")
+                try:
+                    event = json.loads(raw)
+                except ValueError:
+                    raise ValueError("The scoped Job watch returned a malformed event") from None
+                if not isinstance(event, dict) or event.get("type") not in (
+                    "BOOKMARK",
+                    "ADDED",
+                    "MODIFIED",
+                    "DELETED",
+                ):
+                    raise ValueError("The scoped Job watch returned an unexpected event")
+                yield event
+            if len(buffer) > limit:
+                raise ValueError("The scoped Job watch event exceeded its size limit")
+
+
 @contextmanager
 def _initial_watch(
-    observer: RegisteredKindTarget, operation: Operation, version: str
-) -> Iterator[tuple[subprocess.Popen[bytes], dict]]:
+    observer: RegisteredKindTarget,
+    operation: Operation,
+    version: str,
+    *,
+    readiness: socket.socket | None = None,
+) -> Iterator[tuple[Callable[[], None], dict]]:
     query = urlencode(
         {
             "fieldSelector": f"metadata.name={operation.name}",
@@ -882,39 +927,71 @@ def _initial_watch(
         }
     )
     path = f"/apis/batch/v1/namespaces/{operation.namespace}/jobs?{query}"
+    timeout = runtime.remaining_timeout(92)
+    deadline = time.monotonic() + timeout
     command = [
         "kubectl",
         "--kubeconfig",
         str(observer.path("kubeconfig")),
         "--context",
         observer.context,
-        f"--request-timeout={runtime.remaining_timeout(92)}s",
+        f"--request-timeout={timeout}s",
         "get",
         "--raw",
         path,
     ]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+    initialized: Future[dict] = Future()
+    disconnected: Future[None] = Future()
+    stopped = Event()
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+    def monitor() -> None:
         try:
-            if process.stdout is None:
-                raise ValueError("Could not read the initial Job watch")
-            raw = process.stdout.readline(32769)
-            bookmark = json.loads(raw) if raw and len(raw) <= 32768 else {}
-            metadata = bookmark.get("object", {}).get("metadata", {})
-            if (
-                bookmark.get("type") != "BOOKMARK"
-                or metadata.get("annotations", {}).get("k8s.io/initial-events-end") != "true"
-                or not metadata.get("resourceVersion")
-                or process.poll() is not None
-            ):
-                raise ValueError("The scoped watch did not initialize with an empty snapshot")
-            yield process, bookmark
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+            assert process.stdout is not None
+            for event in _watch_events(process.stdout.fileno(), deadline, stopped):
+                if initialized.done():
+                    continue
+                metadata = event.get("object", {}).get("metadata", {})
+                if (
+                    event["type"] != "BOOKMARK"
+                    or metadata.get("annotations", {}).get("k8s.io/initial-events-end") != "true"
+                    or not metadata.get("resourceVersion")
+                ):
+                    raise ValueError("The scoped watch did not initialize with an empty snapshot")
+                initialized.set_result(event)
+        except Exception as error:
+            disconnected.set_exception(error)
+            _disconnect_readiness(readiness)
+            if not initialized.done():
+                initialized.set_exception(error)
+
+    def require_live() -> None:
+        if disconnected.done():
+            disconnected.result()
+        if process.poll() is not None:
+            _disconnect_readiness(readiness)
+            raise ValueError("The scoped Job watch disconnected")
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(monitor)
+            try:
+                bookmark = initialized.result(timeout=runtime.remaining_timeout(20))
+                require_live()
+                yield require_live, bookmark
+            except (Exception, KeyboardInterrupt):
+                _disconnect_readiness(readiness)
+                raise
+            finally:
+                stopped.set()
+    finally:
+        terminate(process)
 
 
 @contextmanager
@@ -946,15 +1023,24 @@ def _preparing(
         pending = executor.submit(run)
         try:
             observer.settimeout(runtime.remaining_timeout(85))
-            with observer.makefile("rb") as stream:
-                raw = stream.readline(32769)
-            if not raw or len(raw) > 32768:
+            try:
+                with observer.makefile("rb") as stream:
+                    raw = stream.readline(32769)
+            except OSError:
+                if pending.done():
+                    pending.result()
+                raise
+            if not raw:
+                # The endpoint closes just before the worker records its outcome.
+                pending.result(timeout=5)
+            if not raw.endswith(b"\n") or len(raw) > 32768:
+                if pending.done():
+                    pending.result()
                 raise ValueError("The provider did not send a bounded readiness challenge")
             challenge = json.loads(raw)
             yield observer, pending, challenge
         finally:
-            with suppress(OSError):
-                observer.shutdown(socket.SHUT_RDWR)
+            _disconnect_readiness(observer)
 
 
 def _gate_record(target: RegisteredKindTarget, operation: Operation) -> dict:
@@ -1035,10 +1121,14 @@ def _exercise_admitted_launch(
         _deny_impersonation(observer, ops, operation.launcher)
         denied(launcher, operation.job(), [], ("authorization", "forbidden"))
         version = _empty_job_version(observer, operation, [])
-        with _initial_watch(observer, operation, version) as (watch, bookmark):
+        with _initial_watch(observer, operation, version, readiness=channel) as (
+            require_live,
+            bookmark,
+        ):
             channel.sendall(_watch_acknowledgment(challenge, version, bookmark))
             handoff = pending.result(timeout=runtime.remaining_timeout(25))["launchGate"]
-            if not handoff["handoffReady"] or watch.poll() is not None:
+            require_live()
+            if not handoff["handoffReady"]:
                 raise ValueError("Launcher handoff arrived without a verified live watch")
             if (
                 handoff["emptyListResourceVersion"] != version
@@ -1122,9 +1212,9 @@ def _prove_stale_readiness(
     observer: RegisteredKindTarget,
     configure: Callable[..., dict],
 ) -> str:
-    with _preparing(target, operation, configure) as (_, pending, challenge):
+    with _preparing(target, operation, configure) as (channel, pending, challenge):
         version = _empty_job_version(observer, operation, [])
-        with _initial_watch(observer, operation, version) as (_, bookmark):
+        with _initial_watch(observer, operation, version, readiness=channel) as (_, bookmark):
             stale = _watch_acknowledgment(challenge, version, bookmark)
     _require_rejected_preparation(pending)
     first = _gate_record(target, operation)
@@ -1161,7 +1251,7 @@ def _exercise_interrupted_activation(
             target, operations_namespace(target), operation.launcher, directory / operation.name
         )
         version = _empty_job_version(observer, operation, [])
-        with _initial_watch(observer, operation, version) as (_, bookmark):
+        with _initial_watch(observer, operation, version, readiness=channel) as (_, bookmark):
             channel.sendall(_watch_acknowledgment(challenge, version, bookmark))
             _require_rejected_preparation(pending)
     first = _gate_record(target, operation)

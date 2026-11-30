@@ -6,6 +6,7 @@ import io
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -535,6 +536,88 @@ raise SystemExit(delegation.registered_main())
         self.assertEqual(actions, ["list", "watch", "submit", "get"])
         self.assertEqual(evidence["jobUID"], observed_uid)
         self.assertEqual(evidence["observer"]["baselineResourceVersion"], "401")
+
+    def test_provider_preparation_reports_the_failure_that_closed_readiness(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="cluster-uid",
+        )
+        operation = minimal_delegation.qualification_operation(target, "probe@sha256:" + "1" * 64)
+        failed = CommandFailure("Typed provider failure", timed_out=True)
+
+        def prepare(*args, **kwargs):
+            raise failed
+
+        with (
+            self.assertRaises(CommandFailure) as result,
+            minimal_delegation.probe._preparing(target, operation, prepare),
+        ):
+            self.fail("Failed preparation furnished a challenge")
+        self.assertIs(result.exception, failed)
+
+    def test_scoped_watch_disconnect_or_error_closes_the_readiness_peer(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="cluster-uid",
+            kubeconfig=Path("/fixture"),
+        )
+        operation = minimal_delegation.qualification_operation(target, "probe@sha256:" + "1" * 64)
+        bookmark = {
+            "type": "BOOKMARK",
+            "object": {
+                "metadata": {
+                    "resourceVersion": "301",
+                    "annotations": {"k8s.io/initial-events-end": "true"},
+                }
+            },
+        }
+        popen = subprocess.Popen
+
+        def check(trailing):
+
+            def kubectl(_command, **kwargs):
+                kwargs["stdin"] = subprocess.PIPE
+                child = popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        f"import sys, time; print({json.dumps(bookmark)!r}, flush=True); "
+                        f"sys.stdin.read(1); {trailing}",
+                    ],
+                    **kwargs,
+                )
+                processes.append(child)
+                return child
+
+            processes = []
+            provider, observer = socket.socketpair()
+            with (
+                provider,
+                observer,
+                patch.object(minimal_delegation.probe.subprocess, "Popen", side_effect=kubectl),
+                minimal_delegation.probe._initial_watch(
+                    target, operation, "250", readiness=observer
+                ) as (require_live, initial),
+            ):
+                require_live()
+                self.assertEqual(initial, bookmark)
+                (child,) = processes
+                assert child.stdin is not None
+                child.stdin.write(b"1")
+                child.stdin.flush()
+                provider.settimeout(2)
+                self.assertEqual(provider.recv(1), b"")
+                with self.assertRaisesRegex(ValueError, "watch"):
+                    require_live()
+            self.assertIsNotNone(child.poll())
+
+        for trailing in ("", 'print(\'{"type":"ERROR"}\', flush=True); time.sleep(20)'):
+            with self.subTest(trailing=trailing):
+                check(trailing)
 
     def test_neutral_impersonation_denial_uses_the_scoped_native_review(self):
         target = RegisteredKindTarget(
