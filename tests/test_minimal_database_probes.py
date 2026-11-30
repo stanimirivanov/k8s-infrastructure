@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.consumer_profile import Target
+from scripts.providers.local_kind.profile import Target
 
 
 class MinimalDatabaseProbesTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class MinimalDatabaseProbesTests(unittest.TestCase):
         }
 
     def test_native_admission_requires_server_dry_run_for_the_frozen_image(self):
-        from scripts import minimal_database_probes as probes
+        from scripts.providers.local_kind.minimal_demo.database import probes
 
         postgres = "ghcr.io/cloudnative-pg/postgresql:18.2@sha256:" + "a" * 64
         drift = ""
@@ -101,7 +101,7 @@ class MinimalDatabaseProbesTests(unittest.TestCase):
         self.assertEqual(dry_runs, 1)
 
     def test_certificate_evidence_refuses_a_stale_ready_condition(self):
-        from scripts import minimal_database_probes as probes
+        from scripts.providers.local_kind.minimal_demo.database import probes
 
         issued = {
             **self.certificate,
@@ -121,8 +121,9 @@ class MinimalDatabaseProbesTests(unittest.TestCase):
             probes.certificate_evidence(self.target, [self.certificate])
 
     def test_plugin_discovery_requires_the_reviewed_service_and_current_worker_endpoint(self):
-        from scripts import database_assets, database_runtime
-        from scripts import minimal_database_probes as probes
+        from scripts.capabilities.database import assets as database_assets
+        from scripts.capabilities.database import runtime as database_runtime
+        from scripts.providers.local_kind.minimal_demo.database import probes
 
         expected: dict = {
             "kind": "Service",
@@ -188,7 +189,7 @@ class MinimalDatabaseProbesTests(unittest.TestCase):
             probes.barman_service_evidence(self.target, expected, "new-pod", worker)
 
     def test_recovery_certificate_uses_a_fresh_secret_and_create(self):
-        from scripts import minimal_database_probes as probes
+        from scripts.providers.local_kind.minimal_demo.database import probes
 
         recovery = probes.recovery_certificate(self.certificate)
         self.assertNotEqual(recovery["metadata"]["name"], self.certificate["metadata"]["name"])

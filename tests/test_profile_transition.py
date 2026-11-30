@@ -14,16 +14,14 @@ from typing import Any
 from unittest.mock import patch
 
 from scripts import consumer_capacity as capacity
-from scripts import consumer_lifecycle as lifecycle
-from scripts import consumer_runtime as native
-from scripts import consumer_state as owner
-from scripts import consumer_transition as cli
-from scripts import profile_transition_model as model
-from scripts import profile_transition_private as private
-from scripts import profile_transition_runtime as transition
-from scripts import profile_transition_state as store
-from scripts.consumer_profile import LABEL, Target, identity, load_profile
 from scripts.node_capacity import envelope, kubelet_configuration, verify_allocatable
+from scripts.providers.local_kind import lifecycle
+from scripts.providers.local_kind import runtime as native
+from scripts.providers.local_kind import state as owner
+from scripts.providers.local_kind.profile import LABEL, Target, identity, load_profile
+from scripts.providers.local_kind.transition import cli, model, private
+from scripts.providers.local_kind.transition import runtime as transition
+from scripts.providers.local_kind.transition import state as store
 
 REVISION = "c" * 40
 INCARNATION = "e8a7c276-73ff-4cee-bae6-867ac7ace49a"

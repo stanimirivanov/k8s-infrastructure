@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.network_tls import (
+from scripts.capabilities.network.tls import (
     fixture_certificate,
     rejection,
     request,
@@ -24,7 +24,9 @@ class NetworkTLSTests(unittest.TestCase):
         eof = ssl.SSLEOFError(8, "neutral EOF")
         eof.reason = "UNEXPECTED_EOF_WHILE_READING"
         positive = (200, [], b"OK")
-        with patch("scripts.network_tls.request", side_effect=[positive, eof, positive]) as send:
+        with patch(
+            "scripts.capabilities.network.tls.request", side_effect=[positive, eof, positive]
+        ) as send:
             self.assertEqual(
                 wrong_host_rejection(
                     context, "wrong.localhost", 18443, selected_hostname="right.localhost"
@@ -44,13 +46,16 @@ class NetworkTLSTests(unittest.TestCase):
         ):
             with (
                 self.subTest(results=len(results)),
-                patch("scripts.network_tls.request", side_effect=results),
+                patch("scripts.capabilities.network.tls.request", side_effect=results),
                 self.assertRaises((OSError, ValueError)),
             ):
                 wrong_host_rejection(
                     context, "wrong.localhost", 18443, selected_hostname="right.localhost"
                 )
-        with patch("scripts.network_tls.request") as send, self.assertRaises(ValueError):
+        with (
+            patch("scripts.capabilities.network.tls.request") as send,
+            self.assertRaises(ValueError),
+        ):
             wrong_host_rejection(
                 context, "right.localhost", 18443, selected_hostname="right.localhost"
             )

@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.consumer_profile import Target
+from scripts.providers.local_kind.profile import Target
 
 
 class MinimalDatabaseCAProbeTests(unittest.TestCase):
     def test_observes_new_injection_and_refuses_a_different_bundle(self):
-        from scripts import minimal_database_ca as probe
+        from scripts.providers.local_kind.minimal_demo.database import ca as probe
 
         with tempfile.TemporaryDirectory() as directory:
             target = Target("qual-db", "default", Path(directory), "minimal-demo", 18443)

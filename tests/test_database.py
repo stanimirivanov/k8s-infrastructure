@@ -13,14 +13,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import database_assets as assets
-from scripts import database_policy as policy
-from scripts import database_qualification as qualification
-from scripts import database_runtime as runtime
-from scripts.consumer_profile import Target
-from scripts.database import main
-from scripts.delegated_argo_config import Delegation, load_delegation
-from scripts.delegated_argo_policy import delegated_roles
+from scripts.capabilities.database import assets, policy, qualification, runtime
+from scripts.capabilities.database.cli import main
+from scripts.capabilities.delegated_argo.config import Delegation, load_delegation
+from scripts.capabilities.delegated_argo.policy import delegated_roles
+from scripts.providers.local_kind.profile import Target
 
 
 class DatabaseTests(unittest.TestCase):
@@ -89,8 +86,8 @@ class DatabaseTests(unittest.TestCase):
 
     def test_preview_never_reads_private_state_or_invokes_processes(self):
         with (
-            patch("scripts.database.download") as fetch,
-            patch("scripts.consumer_runtime.command") as command,
+            patch("scripts.capabilities.database.cli.download") as fetch,
+            patch("scripts.providers.local_kind.runtime.command") as command,
             redirect_stdout(io.StringIO()) as output,
         ):
             self.assertEqual(
@@ -129,7 +126,7 @@ class DatabaseTests(unittest.TestCase):
 
         with (
             patch.object(runtime, "materialize") as materialize,
-            patch("scripts.consumer_runtime.command") as command,
+            patch("scripts.providers.local_kind.runtime.command") as command,
             self.assertRaisesRegex(ValueError, "Consumer ownership/profile/context mismatch"),
         ):
             runtime.install(self.target)

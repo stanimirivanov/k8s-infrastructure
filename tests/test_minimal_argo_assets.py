@@ -8,11 +8,11 @@ from unittest.mock import patch
 
 from test_delegated_argo import fixture_assets
 
-from scripts import minimal_argo_fence
-from scripts.consumer_profile import MINIMAL_PROFILE, Target
-from scripts.delegated_argo_config import Delegation
-from scripts.delegated_argo_render import render
+from scripts.capabilities.delegated_argo.config import Delegation
+from scripts.capabilities.delegated_argo.render import render
 from scripts.local_kind import CommandFailure
+from scripts.providers.local_kind.minimal_demo.argo import fence as minimal_argo_fence
+from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
 IMAGES = {
     "argocd-dex-server": ("dex", "ghcr.io/dexidp/dex:v2.45.1", "copyutil"),
@@ -46,7 +46,7 @@ def reviewed_fixture() -> dict:
 
 class MinimalArgoAssetTests(unittest.TestCase):
     def test_minimal_render_pins_and_bounds_the_exact_controllers_and_leaves_legacy_alone(self):
-        from scripts.minimal_argo_assets import controller_documents
+        from scripts.providers.local_kind.minimal_demo.argo.assets import controller_documents
 
         delegation = Delegation("qual-argo", ("qual-argo-apps",), ("release",))
         assets = reviewed_fixture()

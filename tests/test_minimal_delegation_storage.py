@@ -68,7 +68,7 @@ class FilesystemProbeTests(unittest.TestCase):
                 writer.communicate(timeout=10)
 
     def test_foreign_worker_affinity_cannot_qualify_retained_binding(self):
-        from scripts.minimal_delegation_storage import validate_binding
+        from scripts.providers.local_kind.minimal_demo.delegation.storage import validate_binding
 
         pod = {"metadata": {"uid": "writer"}, "spec": {"nodeName": "qual-demo-local-worker"}}
         claim = {

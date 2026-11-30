@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import host_admission as admission
+from scripts.capabilities.host_admission import policy as admission
 
 GIB = 1024**3
 
@@ -146,15 +146,15 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_admission_cli as cli
-        from scripts.consumer_lifecycle import create
-        from scripts.consumer_profile import Target
+        from scripts.capabilities.host_admission import cli
+        from scripts.providers.local_kind.lifecycle import create
+        from scripts.providers.local_kind.profile import Target
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "request.json"
             path.write_text(json.dumps(request()))
             with (
-                patch("scripts.host_observation.observe") as observe,
+                patch("scripts.capabilities.host_admission.observation.observe") as observe,
                 redirect_stdout(io.StringIO()) as output,
             ):
                 self.assertEqual(cli.main(["preview", "--request", str(path)]), 0)
@@ -168,7 +168,7 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_observation as live
+        from scripts.capabilities.host_admission import observation as live
 
         value = request()
         with tempfile.TemporaryDirectory() as directory:
@@ -205,7 +205,7 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_observation as live
+        from scripts.capabilities.host_admission import observation as live
 
         for kind in ("overlay", "xfs"):
             with (
@@ -221,7 +221,7 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_observation as live
+        from scripts.capabilities.host_admission import observation as live
 
         value = request()
         with tempfile.TemporaryDirectory() as directory:
@@ -272,14 +272,15 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_admission_cli as cli
+        from scripts.capabilities.host_admission import cli
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "secret-request.json"
             path.write_text(json.dumps(request()))
             with (
                 patch(
-                    "scripts.host_observation.observe", side_effect=TimeoutError("private-path")
+                    "scripts.capabilities.host_admission.observation.observe",
+                    side_effect=TimeoutError("private-path"),
                 ) as observe,
                 redirect_stdout(io.StringIO()) as output,
             ):
@@ -299,7 +300,7 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_admission_cli as cli
+        from scripts.capabilities.host_admission import cli
 
         cases = (
             (TimeoutError("private-path"), "observation-timeout"),
@@ -317,7 +318,9 @@ class HostAdmissionTests(unittest.TestCase):
             for error, reason in cases:
                 with (
                     self.subTest(reason=reason, error=type(error)),
-                    patch("scripts.host_observation.observe", side_effect=error),
+                    patch(
+                        "scripts.capabilities.host_admission.observation.observe", side_effect=error
+                    ),
                     redirect_stdout(io.StringIO()) as output,
                 ):
                     status = cli.main(
@@ -360,7 +363,7 @@ class HostAdmissionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import host_observation as live
+        from scripts.capabilities.host_admission import observation as live
 
         value = request()
         observed = observation(value)
@@ -384,7 +387,7 @@ class HostAdmissionTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from pathlib import Path
 
-        from scripts import host_admission_cli as cli
+        from scripts.capabilities.host_admission import cli
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "request.json"
@@ -496,7 +499,8 @@ time.time = lambda: 1001
         self.assertRegex(receipt["sourceDigest"], r"^sha256:[0-9a-f]{64}$")
 
     def test_tooling_digest_binds_the_bytes_of_each_measurement_implementation(self):
-        from scripts import host_admission_cli, host_observation
+        from scripts.capabilities.host_admission import cli as host_admission_cli
+        from scripts.capabilities.host_admission import observation as host_observation
 
         checkout = self.root / "checkout"
         shutil.copytree(

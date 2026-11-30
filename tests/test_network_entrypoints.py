@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import network_assets
+from scripts.capabilities.network import assets as network_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASES = ROOT / "clusters/local-kind/isolated-network-local/releases.json"
@@ -153,7 +153,7 @@ urllib.request.urlopen = fixture_urlopen
             self.assertEqual({path.name for path in worker.iterdir()}, {"chart.tgz", "crds.json"})
             return result
 
-        with patch("scripts.network_assets.subprocess.run", side_effect=observe):
+        with patch.object(subprocess, "run", side_effect=observe):
             check_worker()
         self.assertEqual(len(worker_dirs), 1)
         self.assertFalse(worker_dirs[0].exists())

@@ -15,8 +15,6 @@ from typing import Any
 from unittest.mock import patch
 
 from scripts import consumer_capacity as capacity
-from scripts import consumer_runtime as runtime
-from scripts.consumer_profile import LABEL, Target
 from scripts.node_capacity import (
     envelope,
     kubelet_configuration,
@@ -24,6 +22,8 @@ from scripts.node_capacity import (
     quantity,
     verify_allocatable,
 )
+from scripts.providers.local_kind import runtime
+from scripts.providers.local_kind.profile import LABEL, Target
 
 BUDGET = {"cpus": 2, "memoryBytes": 4 * 1024**3}
 MACHINE = {"cpu": "4", "memory": "16Gi"}
@@ -540,7 +540,7 @@ class FullInstallationProposalTests(unittest.TestCase):
     def test_approved_profile_matches_ledger_and_leaves_per_node_peak_headroom(self):
         import yaml
 
-        from scripts.consumer_profile import load_profile
+        from scripts.providers.local_kind.profile import load_profile
 
         proposal = yaml.safe_load(
             (

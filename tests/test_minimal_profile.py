@@ -12,14 +12,18 @@ from unittest.mock import patch
 import test_profile_transition as fixtures
 import yaml
 
-from scripts import consumer_runtime as native
-from scripts import consumer_state as owner
-from scripts import consumer_transition as cli
-from scripts import profile_transition_model as model
-from scripts import profile_transition_runtime as transition
-from scripts import profile_transition_state as store
-from scripts.consumer_profile import TRANSITION_TEST_PROFILE, Target, identity, load_profile
 from scripts.node_capacity import envelope
+from scripts.providers.local_kind import runtime as native
+from scripts.providers.local_kind import state as owner
+from scripts.providers.local_kind.profile import (
+    TRANSITION_TEST_PROFILE,
+    Target,
+    identity,
+    load_profile,
+)
+from scripts.providers.local_kind.transition import cli, model
+from scripts.providers.local_kind.transition import runtime as transition
+from scripts.providers.local_kind.transition import state as store
 
 
 class MinimalProfileTests(unittest.TestCase):

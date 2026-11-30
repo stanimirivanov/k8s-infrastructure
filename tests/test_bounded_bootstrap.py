@@ -4,15 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.consumer_profile import Target, configuration, load_profile
 from scripts.node_capacity import envelope
+from scripts.providers.local_kind.profile import Target, configuration, load_profile
 
 
 class ProfileTests(unittest.TestCase):
     def test_node_observation_reads_docker_scope_above_systemd_init(self):
         from unittest.mock import patch
 
-        from scripts import minimal_bootstrap as bootstrap
+        from scripts.providers.local_kind.minimal_demo import bootstrap
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -68,7 +68,7 @@ class ProfileTests(unittest.TestCase):
     def test_minimal_https_listener_is_opt_in_loopback_and_bound_to_owner(self):
         import yaml
 
-        from scripts.consumer_profile import identity
+        from scripts.providers.local_kind.profile import identity
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -124,7 +124,7 @@ class ProfileTests(unittest.TestCase):
     def test_generic_lifecycle_refuses_minimal_demo_before_provider_access(self):
         from unittest.mock import patch
 
-        from scripts import consumer_lifecycle as lifecycle
+        from scripts.providers.local_kind import lifecycle
 
         with tempfile.TemporaryDirectory() as directory:
             target = Target("qual-cold", "default", Path(directory), "minimal-demo")
@@ -151,8 +151,8 @@ class DockerProtocolTests(unittest.TestCase):
 
         import yaml
 
-        from scripts import bounded_docker as adapter
-        from scripts.database_assets import selection
+        from scripts.capabilities.database.assets import selection
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         target = Target("qual-cold", "default", self.root, "minimal-demo", 18443)
         storage = {
@@ -233,7 +233,7 @@ class DockerProtocolTests(unittest.TestCase):
     def test_worker_gateway_publish_is_exact_and_inspected_before_start(self):
         import json
 
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         target = Target("qual-cold", "default", self.root, "minimal-demo", 18443)
         name = f"{target.name}-worker"
@@ -274,7 +274,7 @@ class DockerProtocolTests(unittest.TestCase):
         import json
         from unittest.mock import patch
 
-        from scripts import bounded_docker
+        from scripts.providers.local_kind.minimal_demo import docker as bounded_docker
 
         selection = bounded_docker.policy(self.target, "nonce", self.root)
         policy = self.root / "policy.json"
@@ -294,7 +294,7 @@ class DockerProtocolTests(unittest.TestCase):
         self.assertEqual(error["failure"]["phase"], "adapter-protocol")
 
     def test_adapter_refuses_even_the_pinned_image_pull(self):
-        from scripts import bounded_docker
+        from scripts.providers.local_kind.minimal_demo import docker as bounded_docker
 
         with self.assertRaises(ValueError):
             bounded_docker.forward(["pull", "exact-image"], {"image": "exact-image"})
@@ -361,7 +361,7 @@ class DockerProtocolTests(unittest.TestCase):
     def test_first_process_start_follows_caps_inspection_and_durable_identity(self):
         import json
 
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         events = []
         policy = adapter.policy(self.target, "owner-nonce", self.root)
@@ -394,7 +394,7 @@ class DockerProtocolTests(unittest.TestCase):
     def test_mismatched_caps_or_started_container_are_never_started(self):
         import json
 
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         for changed in (
             {"memory": 0},
@@ -424,7 +424,7 @@ class DockerProtocolTests(unittest.TestCase):
     def test_partial_failure_retains_created_identity_and_refuses_retry(self):
         import json
 
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         policy = adapter.policy(self.target, "owner-nonce", self.root)
         calls = []
@@ -445,7 +445,7 @@ class DockerProtocolTests(unittest.TestCase):
         self.assertEqual(calls, ["create", "inspect", "start"])
 
     def test_protocol_variants_and_unowned_mutations_fail_closed(self):
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         policy = adapter.policy(self.target, "owner-nonce", self.root)
         for args in (
@@ -473,7 +473,7 @@ class DockerProtocolTests(unittest.TestCase):
         import sys
         from unittest.mock import patch
 
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         docker = self.root / "real-docker"
         calls = self.root / "calls.jsonl"
@@ -553,7 +553,7 @@ class DockerProtocolTests(unittest.TestCase):
     def test_worker_creation_uses_eight_gib_without_a_published_listener(self):
         import json
 
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         worker = self.target.name + "-worker"
         args = [
@@ -580,7 +580,7 @@ class DockerProtocolTests(unittest.TestCase):
         self.assertEqual(adapter.read_journals(self.root)[0]["caps"]["memoryBytes"], 8589934592)
 
     def test_pinned_kind_network_lookup_is_read_only_and_exact(self):
-        from scripts import bounded_docker as adapter
+        from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         selection = adapter.policy(self.target, "owner-nonce", self.root)
         self.assertEqual(adapter.forward(["-v"], selection), ["-v"])

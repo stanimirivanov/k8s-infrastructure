@@ -14,13 +14,11 @@ from unittest.mock import patch
 
 import yaml
 
-from scripts import delegated_argo_config as config
-from scripts import delegated_argo_qualification as qualification
-from scripts import delegated_argo_runtime as runtime
-from scripts.consumer_profile import Target
-from scripts.delegated_argo import main
-from scripts.delegated_argo_policy import admission, delegated_roles, resource
-from scripts.delegated_argo_render import reference, render
+from scripts.capabilities.delegated_argo import config, qualification, runtime
+from scripts.capabilities.delegated_argo.cli import main
+from scripts.capabilities.delegated_argo.policy import admission, delegated_roles, resource
+from scripts.capabilities.delegated_argo.render import reference, render
+from scripts.providers.local_kind.profile import Target
 from scripts.workflows import CRDS
 
 

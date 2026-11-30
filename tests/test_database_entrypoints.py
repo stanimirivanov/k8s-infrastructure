@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import database_assets
+from scripts.capabilities.database import assets as database_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -2,7 +2,7 @@
 
 import unittest
 
-from scripts import network_resources
+from scripts.capabilities.network import resources as network_resources
 
 
 class MinimalNetworkTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class MinimalNetworkTests(unittest.TestCase):
                 )
 
     def test_foundation_requests_over_ledger_refuse_before_controller_creation(self):
-        from scripts.minimal_network import check_foundation_bounds
+        from scripts.providers.local_kind.minimal_demo.network import check_foundation_bounds
 
         evidence = {
             "control-plane": {"cpu": 650, "memory": 100 * 1024**2},
@@ -59,16 +59,17 @@ class MinimalNetworkTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from unittest.mock import patch
 
-        from scripts.network import main
+        from scripts.capabilities.network.cli import main
 
         with (
             tempfile.TemporaryDirectory() as state,
             redirect_stdout(io.StringIO()) as output,
             patch(
-                "scripts.consumer_runtime.command", side_effect=AssertionError("provider accessed")
+                "scripts.providers.local_kind.runtime.command",
+                side_effect=AssertionError("provider accessed"),
             ),
             patch(
-                "scripts.consumer_state.read_bounded",
+                "scripts.providers.local_kind.state.read_bounded",
                 side_effect=AssertionError("private state read"),
             ),
         ):
@@ -93,7 +94,7 @@ class MinimalNetworkTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())["execution"], "not-performed")
 
     def test_initialized_pod_with_oom_or_restart_cannot_qualify(self):
-        from scripts.minimal_network import completed_containers
+        from scripts.providers.local_kind.minimal_demo.network import completed_containers
 
         start = "2026-11-22T12:00:00Z"
         end = "2026-11-22T12:00:02Z"
@@ -166,8 +167,9 @@ class MinimalNetworkTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import minimal_network, network_fixtures
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
+        from scripts.capabilities.network import fixtures as network_fixtures
+        from scripts.providers.local_kind.minimal_demo import network as minimal_network
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
         document = next(
@@ -218,9 +220,9 @@ class MinimalNetworkTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import minimal_network
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
         from scripts.kubernetes import reference
+        from scripts.providers.local_kind.minimal_demo import network as minimal_network
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
         node = f"{target.name}-worker"
@@ -330,8 +332,11 @@ class MinimalNetworkTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from scripts import bootstrap_failure, minimal_bootstrap, minimal_network, network_assets
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
+        from scripts import bootstrap_failure
+        from scripts.capabilities.network import assets as network_assets
+        from scripts.providers.local_kind.minimal_demo import bootstrap as minimal_bootstrap
+        from scripts.providers.local_kind.minimal_demo import network as minimal_network
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
         receipt = {"artifactDigest": minimal_bootstrap.source_digest()}
@@ -365,7 +370,7 @@ class MinimalNetworkTests(unittest.TestCase):
     def test_fixture_budget_refuses_overlapping_oversized_init(self):
         from pathlib import Path
 
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
         bounds = network_resources.pod_bounds(

@@ -12,11 +12,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import consumer_runtime, network_assets, network_qualification, network_runtime
-from scripts.consumer_profile import Target, configuration, identity
+from scripts.capabilities.network import assets as network_assets
+from scripts.capabilities.network import qualification as network_qualification
+from scripts.capabilities.network import runtime as network_runtime
+from scripts.capabilities.network.cli import main
+from scripts.capabilities.network.fixtures import namespaces, policies, routes, workloads
 from scripts.kubernetes import contains, reference
-from scripts.network import main
-from scripts.network_fixtures import namespaces, policies, routes, workloads
+from scripts.providers.local_kind import runtime as consumer_runtime
+from scripts.providers.local_kind.profile import Target, configuration, identity
 
 
 class NetworkTests(unittest.TestCase):
@@ -84,9 +87,10 @@ class NetworkTests(unittest.TestCase):
     def test_preview_has_no_process_download_private_reads_or_state_writes(self):
         with (
             patch(
-                "scripts.network.download", side_effect=AssertionError("preview download")
+                "scripts.capabilities.network.cli.download",
+                side_effect=AssertionError("preview download"),
             ) as download,
-            patch("scripts.consumer_runtime.command") as command,
+            patch.object(consumer_runtime, "command") as command,
             redirect_stdout(io.StringIO()) as out,
         ):
             self.assertEqual(
@@ -175,8 +179,8 @@ class NetworkTests(unittest.TestCase):
                 network_assets.values_configuration()
 
     def test_gateway_policy_grants_are_only_added_for_explicit_network_profile(self):
-        from scripts.delegated_argo_config import Delegation
-        from scripts.delegated_argo_policy import delegated_roles
+        from scripts.capabilities.delegated_argo.config import Delegation
+        from scripts.capabilities.delegated_argo.policy import delegated_roles
 
         delegation = Delegation("neutral", ("neutral-apps",), ("reviewed",))
 
