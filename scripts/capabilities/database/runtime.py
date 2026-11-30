@@ -9,7 +9,7 @@ from ...kube.objects import contains, fingerprint, reference
 from ...providers.local_kind import lifecycle as consumer_lifecycle
 from ...providers.local_kind import runtime as consumer_runtime
 from ...providers.local_kind.kubernetes import kube
-from ...providers.local_kind.profile import MINIMAL_PROFILE, Target
+from ...providers.local_kind.profile import MINIMAL_PROFILE, DelegationTarget, Target
 from ..network.runtime import (
     comparable_spec,
     require_profile,
@@ -47,7 +47,7 @@ BUILTINS = {
 }
 
 
-def inventory(target: Target, documents: list[dict]) -> dict[tuple, dict]:
+def inventory(target: DelegationTarget, documents: list[dict]) -> dict[tuple, dict]:
     """Inventory owned resources and detect drift before writes.
 
     Refuse any request to inventory Secret payloads.

@@ -24,6 +24,8 @@ jobs:
         with:
           version: "0.12.5"
       - run: uv sync --locked
+      - name: Check script sprawl
+        run: uv run --locked --offline python -m harness check script-sprawl
       - name: Install Helm for offline resource metrics rendering
         uses: azure/setup-helm@v5
         with:

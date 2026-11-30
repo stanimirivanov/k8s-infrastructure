@@ -6,11 +6,14 @@ import argparse
 import json
 import os
 import re
+import sys
 import tempfile
 import time
 from collections.abc import Callable
+from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
+from threading import Event
 
 from ..... import bootstrap_failure as failure
 from .....capabilities.database import assets as database_assets
@@ -25,7 +28,15 @@ from ... import lifecycle as consumer_lifecycle
 from ... import runtime
 from ...capacity.policy import envelope
 from ...kubernetes import kube
-from ...profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
+from ...profile import (
+    LABEL,
+    MINIMAL_PROFILE,
+    DelegationTarget,
+    RegisteredKindTarget,
+    Target,
+    identity,
+    load_profile,
+)
 from ...state import read_bounded
 from .. import bootstrap as minimal_bootstrap
 from .. import network as minimal_network
@@ -48,14 +59,14 @@ SECURITY = {
 }
 
 
-def render_namespaces(target: Target) -> list[dict]:
+def render_namespaces(target: DelegationTarget) -> list[dict]:
     documents = [resource("Namespace", ns, None) for ns in namespaces(target)]
     for item in documents:
         item["metadata"]["labels"] = {LABEL: target.consumer, **SECURITY}
     return documents
 
 
-def check_prerequisites(target: Target) -> None:
+def check_prerequisites(target: DelegationTarget) -> None:
     desired = database_assets.storage_class(target)
     actual = database_runtime.inventory(target, [desired]).get(reference(desired))
     if actual is None:
@@ -180,7 +191,7 @@ def check_document(desired: dict, actual: dict, *, type_checked: bool = True) ->
             raise ValueError("Demo admission has a Kubernetes CEL type warning")
 
 
-def inspect(target: Target, documents: list[dict], *, type_checked: bool = True) -> dict:
+def inspect(target: DelegationTarget, documents: list[dict], *, type_checked: bool = True) -> dict:
     known = database_runtime.inventory(target, documents)
     for item in documents:
         found = known.get(reference(item))
@@ -190,7 +201,7 @@ def inspect(target: Target, documents: list[dict], *, type_checked: bool = True)
     return known
 
 
-def install_group(target: Target, documents: list[dict]) -> None:
+def install_group(target: DelegationTarget, documents: list[dict]) -> None:
     found = database_runtime.inventory(target, documents)
     for item in documents:
         actual = found.get(reference(item))
@@ -205,7 +216,8 @@ def inspect_existing_job(operation: Operation, actual: dict) -> None:
     meta, expected_meta = actual["metadata"], wanted["metadata"]
     uid = meta.get("uid")
     if (
-        not uid
+        not isinstance(uid, str)
+        or not uid
         or meta.get("deletionTimestamp")
         or any(
             meta.get(key)
@@ -232,8 +244,11 @@ def inspect_existing_job(operation: Operation, actual: dict) -> None:
         raise ValueError("Existing Job differs from the exact reviewed attempt")
 
 
-def preflight_attempt(target: Target, operation: Operation) -> bool:
+def preflight_attempt(target: DelegationTarget, operation: Operation) -> bool:
     attempt_name = re.compile(r"demo-launch-[0-9a-f]{24}").fullmatch
+    binding_names = {operation.launcher}
+    if operation.observer:
+        binding_names.add(operation.observer_binding)
     for ns in namespaces(target):
         grants = json.loads(
             kube(
@@ -259,11 +274,11 @@ def preflight_attempt(target: Target, operation: Operation) -> bool:
                 and attempt_name(subject["name"])
                 for subject in grant.get("subjects", [])
             )
-            if not (owned or delegated):
+            if not (owned or delegated or attempt_name(meta["name"].removesuffix("-observer"))):
                 continue
             if (
                 owner != operation.launcher
-                or meta["name"] != operation.launcher
+                or meta["name"] not in binding_names
                 or ns != operation.namespace
                 or meta.get("deletionTimestamp")
             ):
@@ -296,6 +311,10 @@ def preflight_attempt(target: Target, operation: Operation) -> bool:
                 )
             ):
                 raise ValueError("Another owned Job is active or its outcome is incomplete")
+    return attempt_job(target, operation) is not None
+
+
+def attempt_job(target: DelegationTarget, operation: Operation) -> dict | None:
     raw = kube(
         target,
         [
@@ -310,35 +329,57 @@ def preflight_attempt(target: Target, operation: Operation) -> bool:
         ],
     )
     if not raw.strip():
-        return False
-    inspect_existing_job(operation, json.loads(raw))
-    return True
+        return None
+    job = json.loads(raw)
+    inspect_existing_job(operation, job)
+    return job
 
 
 def configure(
-    target: Target,
+    target: DelegationTarget,
     operation: Operation | None,
     *,
     checkpoint: Callable[[str], None] | None = None,
 ) -> None:
+    if operation:
+        try:
+            withdrawal_path(target, operation).lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise ValueError("Attempt has recorded withdrawal; configure a fresh reviewed attempt")
     check_prerequisites(target)
     existing_job = preflight_attempt(target, operation) if operation else False
     objects = render(target, operation)
+    if operation and operation.observer and operation.observer["kind"] == "ServiceAccount":
+        account = operation.observer
+        raw = kube(
+            target,
+            ["-n", account["namespace"], "get", "serviceaccount", account["name"], "-o", "json"],
+        )
+        if json.loads(raw)["metadata"].get("deletionTimestamp"):
+            raise ValueError("Reviewed deployment observer ServiceAccount is terminating")
     preflight = database_runtime.inventory(target, objects)
+    if (
+        existing_job
+        and operation
+        and operation.observer
+        and ("RoleBinding", operation.observer_binding, operation.namespace) not in preflight
+    ):
+        raise ValueError("Used attempt is missing its reviewed observer binding")
+    base = render(target) if operation else objects
+    bindings = [item for item in objects if item["kind"] == "RoleBinding"]
+    attempt_grants = [
+        item for item in bindings if item["metadata"]["labels"][OWNER_LABEL] != "base"
+    ]
     # A partially removed policy must not be silently repaired with its grants
     # still active. Withdraw the affected binding before resuming.
-    if any(key[0] == "RoleBinding" for key in preflight) and any(
-        reference(item) not in preflight
-        for item in (render(target) if operation else objects)
-        if item["kind"] != "RoleBinding"
+    if any(reference(item) in preflight for item in base if item["kind"] == "RoleBinding") and any(
+        reference(item) not in preflight for item in base if item["kind"] != "RoleBinding"
     ):
         raise ValueError("Existing base grant has incomplete controls; withdraw it before recovery")
-    if (
-        operation
-        and ("RoleBinding", operation.launcher, operation.namespace) in preflight
-        and any(
-            reference(item) not in preflight for item in objects if item["kind"] != "RoleBinding"
-        )
+    if any(reference(item) in preflight for item in attempt_grants) and any(
+        reference(item) not in preflight for item in objects if item["kind"] != "RoleBinding"
     ):
         raise ValueError(
             "Existing attempt grant has incomplete controls; withdraw it before recovery"
@@ -348,7 +389,6 @@ def configure(
         if current:
             check_document(item, current, type_checked=False)
     namespaces_to_install = [item for item in objects if item["kind"] == "Namespace"]
-    bindings = [item for item in objects if item["kind"] == "RoleBinding"]
     policies = [item for item in objects if item not in [*namespaces_to_install, *bindings]]
     if checkpoint:
         checkpoint("preflight")
@@ -377,12 +417,22 @@ def configure(
         probe.prove_routine_admission(target, reconciler)
         if operation and not existing_job:
             actor = [*probe.as_account(operations_namespace(target), operation.launcher), privilege]
+            job_policy = f"{target.consumer}-{operation.launcher}-job"
+            # The admission informer can lag a successful read of the PodTemplate.
+            # Only the positive dry run for this policy can wait for that parameter.
+            while True:
+                try:
+                    probe.create(target, operation.job(), actor)
+                    break
+                except runtime.CommandFailure as error:
+                    if error.denial != ("admission-parameter-pending", job_policy):
+                        raise
+                    runtime.remaining_timeout()
+                    time.sleep(1)
             altered = operation.job()
             altered["spec"]["template"]["spec"]["serviceAccountName"] = "default"
-            expected = ("admission", f"{target.consumer}-{operation.launcher}-job")
-            probe.denied(target, altered, actor, expected)
+            probe.denied(target, altered, actor, ("admission", job_policy))
             probe.assert_job_marker_required(target, operation, actor)
-            probe.create(target, operation.job(), actor)
         supports = namespaces(target)[2]
         service = resource(
             "Service",
@@ -400,12 +450,7 @@ def configure(
             checkpoint("controls-verified")
         for grant in bindings:
             grant_key = reference(grant)
-            if (
-                existing_job
-                and operation
-                and grant_key == ("RoleBinding", operation.launcher, operation.namespace)
-                and grant_key not in preflight
-            ):
+            if existing_job and grant in attempt_grants and grant_key not in preflight:
                 continue
             install_group(target, [grant])
             if checkpoint:
@@ -413,7 +458,9 @@ def configure(
                 checkpoint(f"{kind}/{namespace}/{name}")
 
 
-def configure_recorded(target: Target, operation: Operation | None, incarnation: str) -> dict:
+def configure_recorded(
+    target: DelegationTarget, operation: Operation | None, incarnation: str
+) -> dict:
     attempt = operation.launcher if operation else "base"
     descriptor, filename = tempfile.mkstemp(
         prefix=f"{target.name}.delegation-configure-{attempt}-",
@@ -426,9 +473,12 @@ def configure_recorded(target: Target, operation: Operation | None, incarnation:
         **identity(target),
         "incarnation": incarnation,
         "operationDigest": operation.digest if operation else None,
+        **observer_handoff(operation),
         "lastCompletedPhase": "target-verified",
         "outcome": "running",
     }
+    if isinstance(target, RegisteredKindTarget):
+        receipt["providerRevision"] = target.provider_revision
 
     def checkpoint(phase: str) -> None:
         receipt["lastCompletedPhase"] = phase
@@ -447,13 +497,230 @@ def configure_recorded(target: Target, operation: Operation | None, incarnation:
     return receipt
 
 
-def qualification_operation(target: Target, image: str) -> Operation:
+def withdrawal_path(target: DelegationTarget, operation: Operation) -> Path:
+    return target.directory / f"{target.name}.delegation-withdraw-{operation.launcher}.json"
+
+
+def attempt_bindings(target: DelegationTarget, operation: Operation) -> list[dict]:
+    return [
+        item
+        for item in render(target, operation)
+        if item["kind"] == "RoleBinding"
+        and item["metadata"]["labels"][OWNER_LABEL] == operation.launcher
+    ]
+
+
+def withdrawal_job(target: DelegationTarget, operation: Operation) -> dict:
+    job = attempt_job(target, operation)
+    uid = job["metadata"]["uid"] if job else None
+    status = job.get("status", {}) if job else {}
+    if job and (
+        status.get("active", 0)
+        or status.get("terminating", 0)
+        or any((status.get("uncountedTerminatedPods") or {}).values())
+        or not any(
+            condition["type"] in {"Complete", "Failed"} and condition["status"] == "True"
+            for condition in status.get("conditions", [])
+        )
+    ):
+        raise ValueError("Attempt must be unused or terminal before withdrawal")
+    pods = json.loads(kube(target, ["-n", operation.namespace, "get", "pods", "-o", "json"]))[
+        "items"
+    ]
+    pod_uids = []
+    for pod in pods:
+        meta = pod["metadata"]
+        owned = uid is not None and any(
+            owner.get("controller") is True
+            and (owner.get("apiVersion"), owner.get("kind"), owner.get("name"), owner.get("uid"))
+            == ("batch/v1", "Job", operation.name, uid)
+            for owner in meta.get("ownerReferences", [])
+        )
+        if not owned and meta.get("labels", {}).get(ATTEMPT_LABEL) != operation.launcher:
+            continue
+        if (
+            not owned
+            or meta.get("deletionTimestamp")
+            or pod["status"].get("phase") not in {"Succeeded", "Failed"}
+        ):
+            raise ValueError("Attempt Pods are still active or their ownership is incomplete")
+        pod_uids.append(meta["uid"])
+    return {"jobUID": uid, "podUIDs": sorted(pod_uids)}
+
+
+def delete_attempt_binding(target: DelegationTarget, item: dict) -> None:
+    _, name, ns = reference(item)
+    path = f"/apis/{item['apiVersion']}/namespaces/{ns}/rolebindings/{name}"
+    runtime.command(
+        target,
+        [
+            "kubectl",
+            "--kubeconfig",
+            str(target.path("kubeconfig")),
+            "--context",
+            target.context,
+            "--request-timeout=30s",
+            "delete",
+            "--raw",
+            path,
+            "-f",
+            "-",
+        ],
+        input_data=json.dumps(
+            {
+                "apiVersion": "v1",
+                "kind": "DeleteOptions",
+                "preconditions": {key: item["metadata"][key] for key in ("uid", "resourceVersion")},
+            }
+        ).encode(),
+    )
+
+
+WITHDRAWAL_PHASES = (
+    "attempt-verified",
+    "launcher-revoked",
+    "execution-rechecked",
+    "bindings-removed",
+    "completion",
+)
+
+
+def read_withdrawal(path: Path, own: dict, binding_names: set[str]) -> dict | None:
+    try:
+        receipt = json.loads(read_bounded(path))
+    except FileNotFoundError:
+        return None
+    if not isinstance(receipt, dict):
+        raise ValueError("Invalid withdrawal receipt")
+    phase = receipt.get("lastCompletedPhase")
+    uids = receipt.get("resourceUIDs")
+    job_uid = receipt.get("jobUID")
+    pod_uids = receipt.get("podUIDs")
+    pods_pending = phase == "launcher-revoked" and job_uid is not None and pod_uids is None
+    if (
+        receipt.keys()
+        != own.keys() | {"lastCompletedPhase", "outcome", "resourceUIDs", "jobUID", "podUIDs"}
+        or any(receipt.get(key) != value for key, value in own.items())
+        or phase not in WITHDRAWAL_PHASES
+        or receipt.get("outcome") != ("withdrawn" if phase == "completion" else "withdrawing")
+        or not isinstance(uids, dict)
+        or not uids
+        or not uids.keys() <= binding_names
+        or any(not isinstance(uid, str) or not uid for uid in uids.values())
+        or (job_uid is not None and (not isinstance(job_uid, str) or not job_uid))
+        or (
+            not pods_pending
+            and (
+                not isinstance(pod_uids, list)
+                or any(not isinstance(uid, str) or not uid for uid in pod_uids)
+            )
+        )
+        or (job_uid is None and pod_uids)
+    ):
+        raise ValueError("Withdrawal receipt does not match the reviewed attempt and target")
+    return receipt
+
+
+def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -> dict:
+    """Revoke the reviewed attempt bindings under the caller's provider lock."""
+    path = withdrawal_path(target, operation)
+    own = {
+        **identity(target),
+        "incarnation": incarnation,
+        "operationDigest": operation.digest,
+        **observer_handoff(operation),
+    }
+    desired = attempt_bindings(target, operation)
+    binding_names = {
+        reference(item): "/".join(part for part in reference(item) if part) for item in desired
+    }
+    receipt = read_withdrawal(path, own, set(binding_names.values()))
+    present = database_runtime.inventory(target, desired)
+    for item in desired:
+        actual = present.get(reference(item))
+        if actual is not None:
+            check_document(item, actual, type_checked=False)
+    uids = {binding_names[key]: item["metadata"]["uid"] for key, item in present.items()}
+    if receipt is not None and any(
+        receipt["resourceUIDs"].get(key) != uid for key, uid in uids.items()
+    ):
+        raise ValueError("Attempt RoleBinding was replaced after withdrawal began")
+    if receipt is not None and receipt["outcome"] == "withdrawn":
+        if present:
+            raise ValueError("Withdrawn attempt bindings reappeared")
+        return receipt
+    if receipt is None:
+        if not present:
+            raise ValueError("No reviewed attempt bindings exist to withdraw")
+        receipt = {
+            **own,
+            **withdrawal_job(target, operation),
+            "resourceUIDs": uids,
+            "lastCompletedPhase": "attempt-verified",
+            "outcome": "withdrawing",
+        }
+        minimal_network.save_receipt(path, receipt)
+
+    def checkpoint(phase: str) -> None:
+        if WITHDRAWAL_PHASES.index(phase) >= WITHDRAWAL_PHASES.index(receipt["lastCompletedPhase"]):
+            receipt["lastCompletedPhase"] = phase
+            minimal_network.save_receipt(path, receipt)
+
+    launcher_key = "RoleBinding", operation.launcher, operation.namespace
+    if launcher_key in present:
+        delete_attempt_binding(target, present[launcher_key])
+        launcher_binding = next(item for item in desired if reference(item) == launcher_key)
+        if database_runtime.inventory(target, [launcher_binding]):
+            raise ValueError("Launcher binding withdrawal is incomplete; inspect and retry")
+    launcher = probe.as_account(operations_namespace(target), operation.launcher)
+    with runtime.deadline(20):
+        while probe.allowed(target, launcher, "create", "jobs.batch", operation.namespace):
+            time.sleep(1)
+    checkpoint("launcher-revoked")
+    if receipt["lastCompletedPhase"] == "launcher-revoked" and receipt["jobUID"] is None:
+        # An already-authorized create can finish after revocation. Pin its UID
+        # before checking whether it is terminal, so a retry refuses a replacement.
+        late_job = attempt_job(target, operation)
+        if late_job is not None:
+            receipt.update(jobUID=late_job["metadata"]["uid"], podUIDs=None)
+            minimal_network.save_receipt(path, receipt)
+    observed = withdrawal_job(target, operation)
+    if receipt["jobUID"] != observed["jobUID"] or (
+        receipt["podUIDs"] is not None and receipt["podUIDs"] != observed["podUIDs"]
+    ):
+        raise ValueError("Reviewed Job or Pod identity changed after withdrawal began")
+    receipt.update(observed)
+    checkpoint("execution-rechecked")
+    observer_key = "RoleBinding", operation.observer_binding, operation.namespace
+    if observer_key in present:
+        delete_attempt_binding(target, present[observer_key])
+    if database_runtime.inventory(target, desired):
+        raise ValueError("Attempt binding withdrawal is incomplete; inspect and retry")
+    checkpoint("bindings-removed")
+    # Requests authorized before revocation can still complete. Retain the
+    # reviewed admission and runtime controls for the provider's retirement.
+    if withdrawal_job(target, operation) != observed:
+        raise ValueError("Attempt changed during withdrawal; inspect its outcome before retrying")
+    receipt["outcome"] = "withdrawn"
+    checkpoint("completion")
+    return receipt
+
+
+def qualification_operation(
+    target: DelegationTarget, image: str, *, observer: dict | None = None
+) -> Operation:
     return load_operation(
         target,
         {
             "namespace": namespaces(target)[0],
             "name": "delegation-job-probe",
             "deadlineSeconds": 90,
+            **(
+                {"target": target.reviewed_identity()}
+                if isinstance(target, RegisteredKindTarget)
+                else {}
+            ),
+            **({"observer": observer} if observer else {}),
             "podSpec": {
                 "securityContext": {"runAsUser": 65532, "runAsGroup": 65532},
                 "containers": [
@@ -524,7 +791,7 @@ def worker_headroom(target: Target, database: dict, network: dict) -> dict:
     return {"workerCpuRequestsMillicores": cpu, "workerMemoryLimitsBytes": memory}
 
 
-def exact_receipt(target: Target, suffix: str, artifact: dict, incarnation: str) -> dict:
+def exact_receipt(target: DelegationTarget, suffix: str, artifact: dict, incarnation: str) -> dict:
     path = target.directory / f"{target.name}.{suffix}-qualification.json"
     value = json.loads(read_bounded(path, 1024**2))
     if (
@@ -547,7 +814,7 @@ def probe_images() -> tuple[str, str]:
     return PROBE_IMAGE, database_assets.selection()["images"]["kind-helper"]
 
 
-def verify_storage_helper(target: Target, database: dict) -> None:
+def verify_storage_helper(target: DelegationTarget, database: dict) -> None:
     expected = database["storageDriver"]
     actual = json.loads(
         kube(
@@ -571,6 +838,35 @@ def verify_storage_helper(target: Target, database: dict) -> None:
         raise ValueError("The qualified local-path helper configuration changed")
 
 
+def verify_attempt_observer(
+    target: DelegationTarget,
+    operation: Operation,
+    foreign: str,
+    incarnation: str,
+    receipt: dict,
+    publish: Callable[[str], None],
+) -> None:
+    """Prove native observation and withdrawal using the same Job and UID."""
+    with failure.phase("authorization-and-admission", "dependency-failure"):
+        controls = probe.prove(target, operation, foreign)
+        receipt["nativeControls"] = controls
+        probe.prove_observer_scope(target, operation, foreign)
+        proof = probe.run_job(target, operation)
+        controls["neutralJob"] = proof
+        publish("authorization-and-admission")
+    with failure.phase("attempt-withdrawal", "dependency-failure"):
+        withdrawal = withdraw(target, operation, incarnation)
+        probe.prove_observer_revoked(target, operation)
+        if withdrawal["jobUID"] != proof["jobUID"]:
+            raise ValueError("Withdrawal did not retain the observer's exact Job identity")
+        controls["attemptWithdrawal"] = {
+            "jobUID": proof["jobUID"],
+            "launcherCreateRevoked": True,
+            "observerAccessRevoked": True,
+        }
+        publish("attempt-withdrawal")
+
+
 def qualify(target: Target, request: dict, host_id: str) -> dict:
     from .storage import qualify_storage
 
@@ -591,12 +887,17 @@ def qualify(target: Target, request: dict, host_id: str) -> dict:
         ):
             raise ValueError("Predecessor installed evidence is incomplete or changed")
         images = probe_images()
-        operation = qualification_operation(target, images[0])
+        foreign = f"{target.consumer}-demo-foreign-control"
+        observer_account = "delegation-job-observer"
+        operation = qualification_operation(
+            target,
+            images[0],
+            observer={"kind": "ServiceAccount", "name": observer_account, "namespace": foreign},
+        )
         cached = minimal_network.staged_images(
             target, journals, {"control-plane": [], "worker": list(images)}
         )
         bounds = worker_headroom(target, database, network)
-        foreign = f"{target.consumer}-demo-foreign-control"
         spaces = [*render_namespaces(target), resource("Namespace", foreign, None)]
         if database_runtime.inventory(
             target, [*spaces, *render(target, operation)]
@@ -614,6 +915,7 @@ def qualify(target: Target, request: dict, host_id: str) -> dict:
             "incarnation": incarnation,
             "databaseReceiptDigest": host_admission.digest(database),
             "operationDigest": operation.digest,
+            **observer_handoff(operation),
             "namespaceRoles": list(namespaces(target)),
             "cachedImages": cached,
             "hostAdmission": cold["networkAdmission"],
@@ -638,12 +940,20 @@ def qualify(target: Target, request: dict, host_id: str) -> dict:
                     [],
                     dry_run=False,
                 )
+                probe.create(
+                    target,
+                    resource(
+                        "ServiceAccount",
+                        observer_account,
+                        foreign,
+                        automountServiceAccountToken=False,
+                    ),
+                    [],
+                    dry_run=False,
+                )
                 configure(target, operation)
                 publish("delegation")
-            with failure.phase("authorization-and-admission", "dependency-failure"):
-                receipt["nativeControls"] = probe.prove(target, operation, foreign)
-                receipt["nativeControls"]["neutralJob"] = probe.run_job(target, operation)
-                publish("authorization-and-admission")
+            verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
             with failure.phase("retained-filesystem", "dependency-failure"):
                 minimal_network.disk_floor(request, host_id, cold["networkAdmission"])
                 verify_storage_helper(target, database)
@@ -663,7 +973,7 @@ def qualify(target: Target, request: dict, host_id: str) -> dict:
                     or minimal_bootstrap.source_digest() != cold["artifactDigest"]
                 ):
                     raise ValueError("Unrelated resource, target identity or source changed")
-                inspect(target, render(target, operation))
+                inspect(target, render(target))
                 receipt["finalHostDiskFreeBytes"] = minimal_network.disk_floor(
                     request, host_id, cold["networkAdmission"]
                 )
@@ -679,8 +989,12 @@ def qualify(target: Target, request: dict, host_id: str) -> dict:
             raise failure.Failure(safe) from None
 
 
-def preview(target: Target, action: str, operation: Operation | None) -> dict:
-    objects = render(target, operation)
+def preview(target: DelegationTarget, action: str, operation: Operation | None) -> dict:
+    objects = (
+        attempt_bindings(target, operation)
+        if action == "withdraw" and operation
+        else render(target, operation)
+    )
     return {
         **identity(target),
         "action": action,
@@ -692,22 +1006,164 @@ def preview(target: Target, action: str, operation: Operation | None) -> dict:
             "digest": operation.digest,
             "namespace": operation.namespace,
             "launcher": operation.launcher,
+            **({"target": operation.target} if operation.target is not None else {}),
+            **observer_handoff(operation),
         }
         if operation
         else None,
         "resources": [reference(item) for item in objects],
-        "workerProbeImages": list(probe_images()) if action == "qualify" else [],
+        "workerProbeImages": (
+            list(probe_images()[:1] if isinstance(target, RegisteredKindTarget) else probe_images())
+            if action == "qualify"
+            else []
+        ),
         "installedAcceptance": False,
     }
 
 
+def observer_handoff(operation: Operation | None) -> dict:
+    if operation and operation.observer:
+        return {
+            "observer": {"subject": operation.observer, "roleBinding": operation.observer_binding}
+        }
+    return {}
+
+
+def operate(
+    target: DelegationTarget, action: str, operation: Operation | None, incarnation: str
+) -> dict:
+    if action == "configure":
+        return configure_recorded(target, operation, incarnation)
+    if action == "withdraw" and operation is not None:
+        return withdraw(target, operation, incarnation)
+    if action != "health":
+        raise ValueError("Select a delegation action and its reviewed operation when required")
+    check_prerequisites(target)
+    inspect(target, render(target, operation))
+    return {
+        **identity(target),
+        "incarnation": incarnation,
+        "outcome": "observed",
+        "operationDigest": operation.digest if operation else None,
+        **observer_handoff(operation),
+    }
+
+
+def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
+    """Exercise the neutral delegation fixture on a registered disposable baseline."""
+    if not target.consumer.startswith("qual-"):
+        raise ValueError("Demo delegation qualification requires a disposable qual- target")
+    foreign = f"{target.consumer}-demo-foreign-control"
+    observer = {"kind": "ServiceAccount", "name": "delegation-job-observer", "namespace": foreign}
+    image = probe_images()[0]
+    operation = qualification_operation(target, image, observer=observer)
+    observer_account = resource(
+        "ServiceAccount", observer["name"], foreign, automountServiceAccountToken=False
+    )
+    fixtures = [
+        database_assets.storage_class(target),
+        *render_namespaces(target),
+        resource("Namespace", foreign, None),
+    ]
+    with runtime.deadline(580):
+        if database_runtime.inventory(target, [*fixtures, *render(target, operation)]):
+            raise ValueError("Existing demo fixtures refuse disposable qualification")
+        path = minimal_network.reserve_receipt(target, capability="delegation")
+        receipt = {
+            **identity(target),
+            "providerRevision": target.provider_revision,
+            "incarnation": incarnation,
+            "operationDigest": operation.digest,
+            **observer_handoff(operation),
+            "workerProbeImage": image,
+            "namespaceRoles": list(namespaces(target)),
+            "outcome": "running",
+            "installedAttemptObserverQualified": False,
+            "installedAcceptance": False,
+        }
+
+        def publish(phase: str) -> None:
+            receipt["lastCompletedPhase"] = phase
+            minimal_network.save_receipt(path, receipt)
+
+        publish("target-verified")
+        try:
+            with failure.phase("delegation", "dependency-failure"):
+                install_group(target, fixtures)
+                probe.create(target, observer_account, [], dry_run=False)
+                configure_recorded(target, operation, incarnation)
+                publish("delegation")
+            verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
+            with failure.phase("completion", "identity-mismatch"):
+                inspect(target, render(target))
+                live = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
+                if live["metadata"]["uid"] != incarnation:
+                    raise ValueError("Registered kind UID changed during delegation qualification")
+                receipt.update(outcome="qualified", installedAttemptObserverQualified=True)
+                publish("completion")
+            return receipt
+        except (Exception, KeyboardInterrupt) as error:
+            safe = failure.evidence(error, "delegation-qualification", "dependency-failure")
+            receipt.update(outcome="failed", failure=safe)
+            minimal_network.save_receipt(path, receipt)
+            raise failure.Failure(safe) from None
+
+
+def registered_main() -> int:
+    """Run the capability with the registered kind launcher's lock held."""
+    cancelled = Event()
+    try:
+        action, consumer, cluster, registration, revision, evidence, config, uid, reviewed = (
+            sys.argv[1:]
+        )
+        target = RegisteredKindTarget(
+            consumer,
+            cluster,
+            registration=registration,
+            kube_system_uid=uid,
+            provider_revision=revision,
+            evidence=Path(evidence),
+            kubeconfig=Path(config),
+        )
+        operation = (
+            load_operation(target, json.loads(read_bounded(Path(reviewed)))) if reviewed else None
+        )
+        # The Bash launcher acquires the target lock on descriptor 9.
+        with runtime.registered_operation(9, cancelled), redirect_stdout(sys.stderr):
+            if action == "qualify" and operation is None:
+                result = qualify_registered(target, uid)
+            else:
+                with runtime.deadline(240):
+                    result = operate(target, action, operation, uid)
+        if not cancelled.is_set():
+            print(json.dumps(result, indent=2))
+            return 0
+    except failure.Failure as error:
+        print(json.dumps({"failure": error.evidence}), file=sys.stderr)
+    except (OSError, TypeError, KeyError, json.JSONDecodeError):
+        print("Demo delegation refused or incomplete. Private details withheld.", file=sys.stderr)
+    except ValueError as error:
+        print(f"Demo delegation refused or incomplete. {error}", file=sys.stderr)
+    except KeyboardInterrupt:
+        if not cancelled.is_set():
+            raise
+    if cancelled.is_set():
+        print(
+            "Registered delegation cancelled. Inspect the private delegation evidence.",
+            file=sys.stderr,
+        )
+        return 143
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("configure", "health", "qualify", "job"))
+    parser.add_argument("action", choices=("configure", "health", "qualify", "job", "withdraw"))
     parser.add_argument("--consumer", required=True)
-    parser.add_argument("--docker-context", required=True)
-    parser.add_argument("--state-root", required=True, type=Path)
-    parser.add_argument("--https-port", required=True, type=int)
+    parser.add_argument("--docker-context")
+    parser.add_argument("--state-root", type=Path)
+    parser.add_argument("--https-port", type=int)
+    parser.add_argument("--registered-cluster", help="render for the exact kind-baseline name")
     parser.add_argument("--operation", type=Path)
     parser.add_argument("--request", type=Path)
     parser.add_argument("--host-id")
@@ -715,9 +1171,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
     try:
-        target = Target(
-            args.consumer, args.docker_context, args.state_root, MINIMAL_PROFILE, args.https_port
-        )
+        target: DelegationTarget
+        if args.registered_cluster:
+            if any(
+                (args.execute, args.docker_context, args.state_root, args.https_port is not None)
+            ):
+                raise ValueError("Use the registered-kind lifecycle for live delegation")
+            target = RegisteredKindTarget(args.consumer, args.registered_cluster)
+        else:
+            if args.docker_context is None or args.state_root is None or args.https_port is None:
+                parser.error("supply --docker-context, --state-root and --https-port")
+            target = Target(
+                args.consumer,
+                args.docker_context,
+                args.state_root,
+                MINIMAL_PROFILE,
+                args.https_port,
+            )
         operation = (
             load_operation(target, json.loads(read_bounded(args.operation)))
             if args.operation
@@ -727,6 +1197,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(
                 "Qualification uses a disposable qual- target and a built-in neutral attempt"
             )
+        if args.action == "withdraw" and operation is None:
+            raise ValueError("Withdrawal requires the reviewed operation file")
         if args.action == "job":
             if args.execute or operation is None:
                 raise ValueError(
@@ -735,7 +1207,7 @@ def main(argv: list[str] | None = None) -> int:
             result = operation.job()
         elif not args.execute:
             result = preview(target, args.action, operation)
-        else:
+        elif isinstance(target, Target):
             if args.confirm_target != target.name:
                 raise ValueError("Explicit confirmation must match the selected owned target")
             if args.action == "qualify":
@@ -747,17 +1219,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 with runtime.deadline(240), minimal_bootstrap.network_operation(target):
                     owned = consumer_lifecycle.owned(target, require_ready=False)
-                    if args.action == "configure":
-                        result = configure_recorded(target, operation, owned["incarnation"])
-                    else:
-                        check_prerequisites(target)
-                        inspect(target, render(target, operation))
-                        result = {
-                            **identity(target),
-                            "incarnation": owned["incarnation"],
-                            "outcome": "observed",
-                            "operationDigest": operation.digest if operation else None,
-                        }
+                    result = operate(target, args.action, operation, owned["incarnation"])
+        else:
+            raise ValueError("Use the registered-kind lifecycle for live delegation")
         print(json.dumps(result, indent=2))
         return 0
     except failure.Failure as error:

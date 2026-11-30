@@ -11,7 +11,7 @@ from .....capabilities.database import policy as database_policy
 from .....capabilities.delegated_argo.policy import binding, resource, rule
 from .....capabilities.host_admission import policy as host_admission
 from .....capabilities.network.resources import EXTRA_MEMORY, pod_bounds
-from ...profile import LABEL, MINIMAL_PROFILE, Target
+from ...profile import LABEL, MINIMAL_PROFILE, DelegationTarget, RegisteredKindTarget, Target
 
 RECONCILER = "demo-reconciler"
 ROUTINE_RUNTIME = "demo-routine-runtime"
@@ -49,15 +49,23 @@ CONTAINER_FIELDS = {
 }
 
 
-def namespaces(target: Target) -> tuple[str, str, str]:
-    if target.profile != MINIMAL_PROFILE or target.https_port is None:
+def namespaces(target: DelegationTarget) -> tuple[str, str, str]:
+    if isinstance(target, Target) and (
+        target.profile != MINIMAL_PROFILE or target.https_port is None
+    ):
         raise ValueError("Demo delegation requires a minimal-demo target with HTTPS listener")
     consumer = target.consumer
     return f"{consumer}-apps", f"{consumer}-data", f"{consumer}-demo-support"
 
 
-def operations_namespace(target: Target) -> str:
+def operations_namespace(target: DelegationTarget) -> str:
     return f"{target.consumer}-demo-operations"
+
+
+def worker_selector(target: DelegationTarget) -> dict[str, str]:
+    if isinstance(target, RegisteredKindTarget):
+        return {"kubernetes.io/hostname": f"{target.name}-worker"}
+    return {LABEL: target.consumer, "k8s-infrastructure.io/role": "worker"}
 
 
 def username(namespace: str, name: str) -> str:
@@ -71,6 +79,8 @@ class Operation:
     deadline: int
     pod: dict
     digest: str
+    observer: dict | None = None
+    target: dict[str, str] | None = None
 
     @property
     def launcher(self) -> str:
@@ -79,6 +89,10 @@ class Operation:
     @property
     def runtime(self) -> str:
         return self.launcher.replace("launch", "run", 1)
+
+    @property
+    def observer_binding(self) -> str:
+        return f"{self.launcher}-observer"
 
     def job(self) -> dict:
         return {
@@ -103,10 +117,64 @@ class Operation:
         }
 
 
-def load_operation(target: Target, value: dict) -> Operation:
+def observer_subject(target: DelegationTarget, subject: object) -> dict:
+    if isinstance(subject, dict) and isinstance(name := subject.get("name"), str):
+        if (
+            set(subject) == {"kind", "name"}
+            and subject["kind"] == "User"
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._:+/-]{0,252}", name)
+            and not name.startswith("system:")
+        ):
+            return {**subject, "apiGroup": "rbac.authorization.k8s.io"}
+        namespace = subject.get("namespace")
+        dns_label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if (
+            set(subject) == {"kind", "name", "namespace"}
+            and subject["kind"] == "ServiceAccount"
+            and isinstance(namespace, str)
+            and re.fullmatch(dns_label, namespace)
+            and len(name) <= 253
+            and re.fullmatch(rf"{dns_label}(?:\.{dns_label})*", name)
+            and name != "default"
+            and not (namespace == operations_namespace(target) and name == RECONCILER)
+            and not (
+                namespace in (*namespaces(target), operations_namespace(target))
+                and (
+                    name == ROUTINE_RUNTIME
+                    or re.fullmatch(r"demo-(?:launch|run)-[0-9a-f]{24}", name)
+                )
+            )
+        ):
+            return dict(subject)
+    raise ValueError("Select one existing individual deployment observer User or ServiceAccount")
+
+
+def load_operation(target: DelegationTarget, value: dict) -> Operation:
+    required = {"name", "namespace", "deadlineSeconds", "podSpec"}
+    reviewed_target = None
+    if isinstance(target, RegisteredKindTarget):
+        required.add("target")
+        reviewed_target = value.get("target") if isinstance(value, dict) else None
+        slug = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+        if (
+            not isinstance(reviewed_target, dict)
+            or reviewed_target.keys() != {"registration", "clusterName", "kubeSystemUid"}
+            or not isinstance(key := reviewed_target["registration"], str)
+            or not re.fullmatch(rf"{slug}/{slug}", key)
+            or reviewed_target["clusterName"] != target.name
+            or not isinstance(uid := reviewed_target["kubeSystemUid"], str)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", uid)
+            or (
+                (target.registration is not None or target.kube_system_uid is not None)
+                and reviewed_target != target.reviewed_identity()
+            )
+        ):
+            raise ValueError(
+                "The reviewed Job target differs from the selected registered identity"
+            )
     if (
         not isinstance(value, dict)
-        or set(value) != {"name", "namespace", "deadlineSeconds", "podSpec"}
+        or not required <= value.keys() <= required | {"observer"}
         or not isinstance(value["name"], str)
         or not re.fullmatch(r"[a-z][a-z0-9-]{0,48}[a-z0-9]", value["name"])
         or value["namespace"] not in namespaces(target)[:2]
@@ -152,14 +220,23 @@ def load_operation(target: Target, value: dict) -> Operation:
     ):
         raise ValueError("Reviewed Job Pod security context must use unprivileged IDs")
     digest = host_admission.digest({"consumer": target.consumer, **value})
-    operation = Operation(value["name"], value["namespace"], value["deadlineSeconds"], pod, digest)
+    observer = observer_subject(target, value["observer"]) if "observer" in value else None
+    operation = Operation(
+        value["name"],
+        value["namespace"],
+        value["deadlineSeconds"],
+        pod,
+        digest,
+        observer,
+        dict(reviewed_target) if reviewed_target is not None else None,
+    )
     pod.update(
         serviceAccountName=operation.runtime,
         automountServiceAccountToken=False,
         enableServiceLinks=False,
         restartPolicy="Never",
         terminationGracePeriodSeconds=60,
-        nodeSelector={LABEL: target.consumer, "k8s-infrastructure.io/role": "worker"},
+        nodeSelector=worker_selector(target),
         securityContext={
             **security,
             "runAsNonRoot": True,
@@ -281,7 +358,7 @@ def policy(
     ]
 
 
-def job_policy(target: Target, operation: Operation) -> list[dict]:
+def job_policy(target: DelegationTarget, operation: Operation) -> list[dict]:
     # The Job admission sees Kubernetes' auto-generated controller labels.
     # All other template metadata must be exactly the reviewed attempt label.
     marker = json.dumps({ATTEMPT_LABEL: operation.launcher})
@@ -369,7 +446,7 @@ def job_policy(target: Target, operation: Operation) -> list[dict]:
     )
 
 
-def routine_policy(target: Target) -> list[dict]:
+def routine_policy(target: DelegationTarget) -> list[dict]:
     spaces = namespaces(target)
     actor = username(operations_namespace(target), RECONCILER)
     condition = (
@@ -418,7 +495,7 @@ def routine_policy(target: Target) -> list[dict]:
         " && (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef)))"
         " && (!has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))"
     )
-    worker = json.dumps({LABEL: target.consumer, "k8s-infrastructure.io/role": "worker"})
+    worker = json.dumps(worker_selector(target))
     scope = (
         f"has({pod}.serviceAccountName) && {pod}.serviceAccountName == '{ROUTINE_RUNTIME}'"
         f" && (!has({pod}.serviceAccount) || {pod}.serviceAccount == '{ROUTINE_RUNTIME}')"
@@ -439,11 +516,15 @@ def routine_policy(target: Target) -> list[dict]:
     )
     # Bound the delegated shape to one container and one replica at steady state.
     # Credential-owning operators account for their separately reviewed init/transitions.
+    # Keep existing isolated-profile policy bytes. The registered baseline
+    # requires the Kubernetes 1.35-compatible forms.
+    registered = isinstance(target, RegisteredKindTarget)
+    overhead = f"dyn({pod}).overhead" if registered else f"{pod}.overhead"
     compute = (
         "object.spec.replicas >= 0 && object.spec.replicas <= 1"
         f" && size({pod}.containers) == 1"
         f" && !has({pod}.initContainers) && !has({pod}.ephemeralContainers)"
-        f" && !has(dyn({pod}).resources) && !has({pod}.overhead)"
+        f" && !has(dyn({pod}).resources) && !has({overhead})"
     )
     for field, value, maximum in (
         ("requests", "cpu", "'100m'"),
@@ -452,10 +533,14 @@ def routine_policy(target: Target) -> list[dict]:
         ("limits", "memory", f"request.namespace == '{spaces[0]}' ? '512Mi' : '1Gi'"),
     ):
         values = f"dyn({pod}.containers[0].resources).{field}"
+        amount = f"quantity({values}['{value}'])"
+        positive = (
+            f"{amount}.isGreaterThan(quantity('0'))" if registered else f"{amount}.sign() > 0"
+        )
         compute += (
             f" && has({values}) && size({values}) == 2 && '{value}' in {values}"
-            f" && quantity({values}['{value}']).sign() > 0"
-            f" && !quantity({values}['{value}']).isGreaterThan(quantity({maximum}))"
+            f" && {positive}"
+            f" && !{amount}.isGreaterThan(quantity({maximum}))"
         )
     for kind, rollout in (
         ("deployments", "object.spec.strategy.type == 'Recreate'"),
@@ -501,7 +586,7 @@ def routine_quota(application: bool) -> dict:
     }
 
 
-def render(target: Target, operation: Operation | None = None) -> list[dict]:
+def render(target: DelegationTarget, operation: Operation | None = None) -> list[dict]:
     spaces = namespaces(target)
     ops = operations_namespace(target)
     documents = database_policy.objects(target, spaces)
@@ -600,6 +685,11 @@ def render(target: Target, operation: Operation | None = None) -> list[dict]:
             )
         ],
     )
+    worker_placement = "".join(
+        f" && '{label}' in object.spec.nodeSelector"
+        f" && object.spec.nodeSelector['{label}'] == '{value}'"
+        for label, value in worker_selector(target).items()
+    )
     documents += policy(
         f"{target.consumer}-demo-placement",
         "",
@@ -610,15 +700,44 @@ def render(target: Target, operation: Operation | None = None) -> list[dict]:
             (
                 "!has(object.spec.volumes) || !object.spec.volumes.exists(v, has(v.persistentVolumeClaim))"
                 " || (!has(object.spec.nodeName) && has(object.spec.nodeSelector)"
-                f" && '{LABEL}' in object.spec.nodeSelector && object.spec.nodeSelector['{LABEL}'] == '{target.consumer}'"
-                " && 'k8s-infrastructure.io/role' in object.spec.nodeSelector"
-                " && object.spec.nodeSelector['k8s-infrastructure.io/role'] == 'worker')",
+                f"{worker_placement})",
                 "Demo retained PVC consumers require the owned worker and scheduler binding",
             )
         ],
     )
     if operation:
         ns, actor = operation.namespace, operation.launcher
+        # Enable observation before the launcher gains submission rights.
+        if operation.observer:
+            observer = operation.observer_binding
+            documents.extend(
+                [
+                    resource(
+                        "Role",
+                        observer,
+                        ns,
+                        rules=[
+                            rule(
+                                "batch",
+                                ["jobs"],
+                                ["get", "list", "watch"],
+                                resourceNames=[operation.name],
+                            )
+                        ],
+                    ),
+                    resource(
+                        "RoleBinding",
+                        observer,
+                        ns,
+                        roleRef={
+                            "apiGroup": "rbac.authorization.k8s.io",
+                            "kind": "Role",
+                            "name": observer,
+                        },
+                        subjects=[dict(operation.observer)],
+                    ),
+                ]
+            )
         documents.extend(
             [
                 resource("ServiceAccount", actor, ops, automountServiceAccountToken=False),
@@ -650,6 +769,7 @@ def render(target: Target, operation: Operation | None = None) -> list[dict]:
                 in {
                     operation.launcher,
                     operation.runtime,
+                    operation.observer_binding,
                     f"{target.consumer}-{operation.launcher}-job",
                     f"{target.consumer}-{operation.launcher}-job-marker",
                 }

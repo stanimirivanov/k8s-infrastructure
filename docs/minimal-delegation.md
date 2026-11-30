@@ -10,6 +10,10 @@ Status: installed qualification requires a separately authorized disposable run.
   workload namespaces. The provider owns the separate launcher namespace.
 - Approve one exact application or data Job attempt at a time. The attempt
   binds one launcher identity, one Job name and one reviewed Pod specification.
+- Opt in an existing deployment observer to read the exact Job and watch its
+  creation from an empty list. Withdraw both grants when the attempt ends.
+- On a registered kind baseline, use its locked delegation command and offline
+  render for the exact cluster name.
 - Qualify the permissions and filesystem on a disposable target. Keep the
   receipt, Pods and retained claim for inspection.
 
@@ -97,6 +101,14 @@ application attempt with the filesystem probe image uses this input:
 
 Review every image, command, credential reference, mount and resource bound.
 Store the document outside Git and supply references instead of secret values.
+To delegate observation, add `"observer": {"kind": "ServiceAccount", "name":
+"job-observer", "namespace": "deployment"}` to the operation document. An
+individual Kubernetes `User` uses `kind` and `name`, with the exact authenticated
+username. Select an existing identity whose other roles and group memberships
+provide no additional Job permissions. Include this subject in the existing
+attempt review. The subject participates in the operation digest. A document
+without `observer` keeps its existing digest and authorization.
+
 Use the preview's digest to identify the approved attempt. Render its exact
 Job manifest offline into a private file for the launcher:
 
@@ -120,6 +132,21 @@ The deployment operator reviews and stages any Secret and ConfigMap references
 before approval. Stage immutable operator-owned inputs for attempts that
 consume credentials or execute commands from configuration.
 
+The observer grant provides Batch Job `get`, `list` and `watch` for the
+reviewed Job name in its workload namespace. Collection list and watch
+require `fieldSelector=metadata.name=<reviewed-job-name>`. Kubernetes also
+serves a deprecated watch route scoped by the Job name in its path. Use the
+collection route with the exact selector for this workflow. Before the initial
+POST, list that name as the observer, verify `items` is empty and retain the
+list's `metadata.resourceVersion`. Start a namespaced Job watch with the
+same selector and that resource version. Use the first `ADDED` event to obtain the
+server-assigned UID and compare the named GET with it. Treat an expired watch
+version, a missing creation event, or different Job identity as incomplete
+observation. The [Kubernetes RBAC resource-name rules](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources),
+the [Batch Job API](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#job-v1-batch)
+and [watch version semantics](https://kubernetes.io/docs/reference/using-api/api-concepts/#semantics-for-watch)
+define this behavior.
+
 ## Configure and inspect
 
 Use the same exact context, private state root and HTTPS port selected at cold
@@ -139,13 +166,98 @@ base namespace delegation. The provider installs quota and admission controls
 and exercises their admission behavior before enabling the corresponding
 RoleBindings. The named provider lock serializes configure calls. Configure
 checks all three workload namespaces for another attempt grant or an active
-or incomplete owned Job. Repeating an attempt with an existing Job checks the
-bound Job and leaves its grant withdrawn if already withdrawn. An exact
-same-name lookalike is refused if the identity or reviewed envelope differs.
+or incomplete owned Job. Repeating an attempt with an existing Job checks
+its identity and reviewed envelope. For a watched attempt, configure
+requires the existing observer binding before publishing the handoff. A
+recorded withdrawal blocks further configure calls for that same attempt.
 The provider records completed phases and the last observed grant in a
 private `<target>.delegation-configure-*.json` receipt. If configure is interrupted,
 inspect the exact grants and the receipt before retrying. Run `health` with
 the same inputs and explicit target confirmation for live inventory.
+The preview and configure receipt identify the observer subject and the
+attempt RoleBinding. Use that identity, target, namespace, Job name and digest
+for handoff. Review which groups and roles affect the observer on the target.
+A `Forbidden` on collection reads warrants checking the selected namespace,
+exact `metadata.name` selector and binding. Treat a withdrawn attempt as
+retired and prepare a fresh reviewed name for the next attempt.
+
+### Registered kind targets
+
+For a verified [registered kind baseline](registered-kind-targets.md), use the
+registration's exact cluster name for preview and Job rendering. The render
+binds the attempt digest to that cluster name and selects its dedicated kind
+worker by hostname. Review it before installing the grant.
+
+```sh
+uv run --locked --offline python -m scripts.minimal_delegation configure \
+  --registered-cluster "$CLUSTER" --consumer "$CONSUMER" --operation "$OPERATION"
+uv run --locked --offline python -m scripts.minimal_delegation job \
+  --registered-cluster "$CLUSTER" --consumer "$CONSUMER" --operation "$OPERATION"
+```
+
+For a registered Job, include this object in the same reviewed operation
+document. Use the identity from the existing registered target handoff.
+
+```json
+{
+  "target": {
+    "registration": "example/demo",
+    "clusterName": "example-demo",
+    "kubeSystemUid": "8e0bc4e9-7822-45c1-906f-608952bfb612"
+  }
+}
+```
+
+The offline preview includes these fields in the attempt digest. The registered
+launcher verifies them against the selected registration and its live UID
+before applying any grant. A replacement cluster requires a reviewed operation
+for its new identity. The existing isolated profile keeps its input format.
+
+Bootstrap the provider's locked Python environment with `make bootstrap`.
+For regular delegation, prepare the same three consumer-owned namespaces and
+provider `local-retained` StorageClass described above. The operation input is
+a mode-0600 file outside the two checkouts. Run the provider command on the
+clean checkout at the environment's reviewed provider pin:
+
+```sh
+just kind delegation "$TARGET" "$ENVIRONMENT" configure "$CONSUMER" "$OPERATION"
+just kind delegation "$TARGET" "$ENVIRONMENT" health "$CONSUMER" "$OPERATION"
+just kind delegation "$TARGET" "$ENVIRONMENT" withdraw "$CONSUMER" "$OPERATION"
+```
+
+These commands select the explicit registered target and use its dedicated
+kubeconfig, context and kube-system UID under the registry's target lock.
+The same commands are available as `bash "$REGISTERED_KIND" delegation …`.
+Before enabling grants, configure proves admission with server-side dry runs.
+It waits within the control deadline if the admission policy has yet to see
+the reviewed PodTemplate. If that wait expires, inspect the binding's parameter
+and the private configure receipt before retrying the same reviewed operation.
+Omit the operation for base configure or health. After an interruption, inspect
+the private configure or withdrawal receipt in the registration's
+`.plans/<owner>/<target>/delegation.<kube-system-uid>/` directory. Withdraw with
+the original reviewed operation and keep the retained attempt controls until
+the existing retirement procedure applies.
+
+For the provider's neutral fixture, select a separately authorized fresh
+disposable registration and a `qual-` consumer. The offline `qualify` preview
+prints the single digest-qualified image. Stage that exact image on the
+registered worker before running the gate.
+
+```sh
+uv run --locked --offline python -m scripts.minimal_delegation qualify \
+  --registered-cluster "$CLUSTER" --consumer "$CONSUMER"
+just kind delegation "$TARGET" "$ENVIRONMENT" qualify "$CONSUMER"
+```
+
+The fixture creates the neutral namespaces, observer ServiceAccount and
+retained StorageClass, runs the native delegation and quota checks available on
+the baseline, and records the original Job and Pod UIDs and fresh authorization
+denials after withdrawal. It starts the observer's exact-name watch request
+before submitting the Job, using the pre-submit resource version in case the
+API handles the POST first. The baseline gate leaves its terminal fixtures and
+receipt for inspection. Use the separately approved registered destruction
+procedure to retire the disposable target. Use the capped qualification below
+for the predecessor network, CloudNativePG and retained-filesystem evidence.
 
 ## Disposable qualification and evidence
 
@@ -169,10 +281,15 @@ The gate checks positive and forbidden API operations as the exact scoped
 identities. It tests ordinary controllers, refused controller credential
 paths, denied reconciler access to Secrets and operator-side CNPG admission.
 It also dry-runs unrelated Jobs in the reviewed and a foreign namespace.
-It submits one neutral Job as the launcher and verifies its terminal success
-and exact Pod owner. Each workload namespace opts into `local-retained`
-Filesystem RWO claims of whole 1–4Gi, with at most four and 8Gi requested per
-namespace. The quotas measure requested storage. The installed filesystem
+Its neutral observer lists the unused name, watches from the pre-submit
+resource version and reads the first server-assigned UID. The launcher
+submits one neutral Job. The gate checks terminal success and the exact Pod
+owner, verifies that unfiltered, wrong-name and wrong-namespace reads and
+Job mutations are denied, and checks that fresh launcher CREATE and exact
+observer reads are denied after withdrawal. Negative observer reads pair the
+raw requests with matching SubjectAccessReview decisions. Each workload
+namespace opts into `local-retained` Filesystem RWO claims of whole 1–4Gi,
+with at most four and 8Gi requested per namespace. The quotas measure requested storage. The installed filesystem
 probe binds one neutral 1Gi application claim, verifies its Retain PV identity
 and worker affinity, and checks a local ext4 mount. Two bounded Pods exercise
 SQLite and POSIX lock exclusion with UID/GID 65532 and private 0700 directories
@@ -186,7 +303,9 @@ waits are at most 90 seconds within that deadline. The private
 `<target>.delegation-qualification.json` records source, target, admission,
 binding, checks and outcomes. A failed gate leaves its neutral objects and
 the last completed phase for diagnosis. Keep kubeconfig, raw diagnostics and
-credentials outside Git. Whole-target cleanup uses the separately confirmed
+credentials outside Git. Record the reviewed, published provider commit in
+the downstream qualification and compare it with the provider receipt's
+`sourceProvenance`. Whole-target cleanup uses the separately confirmed
 [cold-bootstrap removal procedure](minimal-bootstrap.md#failure-diagnosis-and-explicit-cleanup).
 
 ## Withdrawal and retained state
@@ -198,16 +317,45 @@ application results in its private receipt. Give downstream consumers the
 sanitized receipt. The launcher has named Job and PodTemplate reads and does
 not have Pod logs, exec or cleanup access.
 
-Verify the exact attempt is unused or wait for its Job to reach a terminal
-condition with all Pods accounted for and its receipt collected. The provider
-then withdraws the attempt RoleBinding. Select the `launcher` name from the
-preview and verify the binding UID, subject and ownership labels. Under
-provider authority, remove or disable the attempt's named parameterized
-ValidatingAdmissionPolicyBinding before deleting its PodTemplate parameter.
-The namespace and attempt marker constrain missing-parameter denial to
-the reviewed attempt. Keep shared admission policies and namespace state.
-Remove the attempt's remaining controller policy and ServiceAccounts only
-after outstanding execution is accounted for.
+Stop launcher submissions and close any observer watch connections. An
+already-open server watch can continue after RoleBinding revocation. Verify
+the exact attempt is unused or wait for its Job to reach a terminal condition
+with all Pods accounted for and its receipt collected. If a launch was
+interrupted or its CREATE result is ambiguous, inspect the exact attempt
+under provider authority and resolve the original submission before declaring
+the name unused, retiring controls or approving another attempt. An absent
+Job at one instant or a client timeout leaves the submission unresolved.
+Preview withdrawal with the same reviewed operation, then execute it on the
+same exact target.
+
+```sh
+uv run --locked --offline python -m scripts.minimal_delegation withdraw \
+  --consumer example --docker-context default --state-root /private/state \
+  --https-port 18443 --operation /private/attempt.json \
+  --confirm-target example-local --execute
+```
+
+Withdrawal verifies the target and the RoleBindings' subjects, role
+references and ownership labels. It withdraws the launcher binding, confirms
+denial of fresh CREATE requests, rechecks Job and Pod status, and withdraws
+the observer binding when present. The private
+`<target>.delegation-withdraw-*.json` receipt records the exact binding UIDs,
+the last completed phase and the observed Job and Pod identities. If
+interrupted, inspect the Job and receipt and repeat withdrawal with the same
+operation. A retry refuses replacement bindings. If a Job appears after an
+unused snapshot, withdrawal records the late Job's exact UID and retains its
+observer binding while the Job or its Pods are active. Retry the same withdrawal
+once the Job is terminal. The provider verifies the recorded UID and owned Pods,
+then revokes observation and retains the Job and evidence. A replacement Job
+still requires reconciliation. Keep the original receipt.
+
+An already-authorized CREATE can still complete after the launcher binding
+is withdrawn. The attempt admission policies, PodTemplate and tokenless
+runtime stay in place. Under the separate provider retirement procedure,
+remove the named parameterized ValidatingAdmissionPolicyBinding before
+deleting its PodTemplate. Remove the remaining attempt controls only once
+all outstanding execution is accounted for. Keep shared admission, namespace
+state and the existing observer identity.
 
 The deployment operator can then delete the exact owned Job and its Pods with
 UID-scoped cleanup. Retain historical receipts and use a fresh reviewed Job

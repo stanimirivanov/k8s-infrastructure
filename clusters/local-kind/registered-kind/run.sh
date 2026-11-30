@@ -27,6 +27,7 @@ Commands
   apply TARGET PLAN SHA256 APPROVER APPROVAL_UTC
   verify TARGET PLAN
   bootstrap TARGET ENVIRONMENT
+  delegation TARGET ENVIRONMENT configure|health|withdraw|qualify CONSUMER [OPERATION]
   plan-destroy TARGET ENVIRONMENT
   destroy TARGET PLAN SHA256 APPROVER APPROVAL_UTC
 
@@ -74,7 +75,94 @@ for library in registration plans apply argocd teardown; do
   source "$launcher_dir/lib/$library.sh"
 done
 
-USAGE='Select register TARGET ENVIRONMENT CANDIDATE, plan|plan-destroy|bootstrap TARGET ENVIRONMENT, apply|destroy TARGET PLAN SHA256 APPROVER APPROVAL_UTC, or verify TARGET PLAN.'
+# Stage the reviewed provider modules and registered delegation project data.
+# The dependency environment is reused separately from these project inputs.
+stage_delegation_runtime() {
+  local tree="$RUNTIME/delegation-tree" git_dir
+  local -a files=(
+    .python-version pyproject.toml uv.lock scripts
+    clusters/local-kind/isolated-network-local/database/releases.json
+  )
+  git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
+  awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||
+    refuse 'The reviewed delegation inputs must be regular Git files.'
+  mkdir -- "$RUNTIME/source"
+  git_at "$PROVIDER" archive --format=tar "$PROVIDER_REVISION" -- "${files[@]}" |
+    timeout --kill-after=5s 30s tar -xf - --no-same-owner --no-same-permissions -C "$RUNTIME/source"
+  # Archive attributes can omit or rewrite files. Check the staged bytes in
+  # bulk against the reviewed tree before importing Python.
+  git_dir=$(git_at "$PROVIDER" rev-parse --absolute-git-dir)
+  awk '{print $3}' "$tree" > "$RUNTIME/reviewed-blobs"
+  cut -f 2- "$tree" |
+    git_at "$RUNTIME/source" --git-dir "$git_dir" hash-object --no-filters --stdin-paths \
+      > "$RUNTIME/staged-blobs" &&
+    cmp -s -- "$RUNTIME/reviewed-blobs" "$RUNTIME/staged-blobs" ||
+    refuse 'The staged delegation files differ from the reviewed Git inputs.'
+}
+
+# Run the existing provider delegation command inside the registered lock.
+# Arguments: $1 is the action, $2 the consumer, and $3 an optional private
+# reviewed operation file. Outputs JSON only after rechecking target identity.
+run_delegation() {
+  local action=$1 consumer=$2 operation=${3:-} evidence status
+  if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
+  case "$action:$#" in
+    configure:2|configure:3|health:2|health:3|withdraw:3) ;;
+    qualify:2)
+      [[ "$consumer" == qual-* ]] && jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null ||
+        refuse 'Delegation qualification requires a reviewed disposable target and qual- consumer.' ;;
+    *) refuse "$USAGE" ;;
+  esac
+  if [[ $# == 3 ]]; then
+    private_file "$operation"
+    operation=$(realpath -e -- "$operation")
+    outside_checkouts "$operation"
+  fi
+  [[ "$(ENVIRONMENT="$PROVIDER" clean_revision)" == "$PROVIDER_REVISION" ]] ||
+    refuse 'Delegation requires the clean checkout of the reviewed provider pin.'
+  check_no_pending_apply
+  prepare_plan_root
+  PLAN_DIR=$PLAN_ROOT
+  RUNTIME=$(mktemp -d "$PLAN_ROOT/.runtime.XXXXXX")
+  arm_runtime_cleanup
+  check_managed_identity
+  evidence="$PLAN_ROOT/delegation.$EXPECTED_UID"
+  mkdir -p -- "$evidence"
+  private_dir "$evidence"
+  PLAN_DIR=$evidence
+  [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
+  stage_delegation_runtime
+  if (
+    cd -- "$RUNTIME/source" || exit
+    timeout --kill-after=5s 620s env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
+      UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
+      KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
+        uv --no-config sync --check --locked --offline || exit
+        exec uv --no-config run --locked --offline --no-sync \
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -I -B -c "
+import os
+import sys
+sys.path.insert(0, os.getcwd())
+from scripts.providers.local_kind.minimal_demo.delegation.cli import registered_main
+raise SystemExit(registered_main())
+" "$@"
+      ' delegation "$action" "$consumer" "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$evidence" \
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$operation"
+  ) > "$RUNTIME/delegation.json"; then
+    :
+  else
+    status=$?
+    case "$status" in
+      124|137) printf '%s\n' 'Registered delegation watchdog expired. Inspect the private delegation evidence.' >&2 ;;
+      *) printf '%s\n' 'Registered delegation did not complete. Inspect the private delegation evidence.' >&2 ;;
+    esac
+    exit "$status"
+  fi
+  check_managed_identity
+  cat -- "$RUNTIME/delegation.json"
+}
+
+USAGE='Select register, plan, apply, verify, bootstrap, delegation, plan-destroy or destroy. See --help for arguments.'
 [[ $# -ge 3 ]] || refuse "$USAGE"
 [[ "$(git_at "$PROVIDER" rev-parse --show-toplevel)" == "$PROVIDER" ]] ||
   refuse 'Select the provider checkout root.'
@@ -90,7 +178,7 @@ OWNER=${TARGET%/*}
 REGISTRATION="$REGISTRY/$TARGET.json"
 case "$OPERATION:$#" in
   register:4) load_candidate "$3" "$4" ;;
-  plan:3|apply:6|verify:3|bootstrap:3|plan-destroy:3|destroy:6) lock_target "$3" ;;
+  plan:3|apply:6|verify:3|bootstrap:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
   *) refuse "$USAGE" ;;
 esac
 
@@ -118,6 +206,7 @@ if [[ "$OPERATION" != destroy ]]; then check_no_pending_destroy; fi
 
 case "$OPERATION" in
   bootstrap) bootstrap_target ;;
+  delegation) run_delegation "${@:4}" ;;
   apply|verify)
     prepare_saved_operation
     apply_or_verify_saved_plan

@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 
 from . import runtime
-from .profile import Target
+from .profile import DelegationTarget
 
 
 def kube(
-    target: Target,
+    target: DelegationTarget,
     args: list[str],
     documents: list[dict] | None = None,
     *,

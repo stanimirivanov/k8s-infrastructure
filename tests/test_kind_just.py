@@ -21,6 +21,7 @@ LEGACY_REVISION = "86ddee734de4903136459f7c6369d3610c1f7242"
 BASELINE = Path("clusters/local-kind/kind-baseline")
 REGISTERED_LIFECYCLE = Path("clusters/local-kind/registered-kind")
 REGISTERED_LAUNCHER = REGISTERED_LIFECYCLE / "run.sh"
+DELEGATION_CLI = Path("scripts/providers/local_kind/minimal_demo/delegation/cli.py")
 QUALIFIED_PROVIDER_REVISION = "4366ea8bafea40fb61ef585da5da012c54ef407e"
 PRE_EXTRACTION_REVISION = "192d18d457fb898fdd47a5ac5463f90aadb89d4b"
 REGISTERED_TOOLS = (
@@ -49,6 +50,7 @@ REGISTERED_TOOLS = (
     "sort",
     "stat",
     "sync",
+    "tar",
     "tee",
     "timeout",
     "touch",
@@ -1638,6 +1640,7 @@ exec /usr/bin/mv "$@"
                 "Registration and planning": {"register", "plan"},
                 "Provisioning and recovery": {"apply", "verify"},
                 "Argo CD": {"bootstrap"},
+                "Delegation": {"delegation"},
                 "Teardown": {"plan-destroy", "destroy"},
             },
         )
@@ -1646,6 +1649,153 @@ exec /usr/bin/mv "$@"
 
     def test_root_aliases_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle()
+
+    def applied_delegation_target(self, source: str | None = None):
+        shutil.copytree(
+            REPO / "scripts",
+            self.provider / "scripts",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        (self.provider / ".gitignore").write_text("/.venv/\n")
+        python = self.provider / ".venv/bin/python"
+        python.parent.mkdir(parents=True)
+        python.symlink_to(self.bin / "python3")
+        for name in (
+            ".python-version",
+            "pyproject.toml",
+            "uv.lock",
+            "clusters/local-kind/isolated-network-local/database/releases.json",
+        ):
+            destination = self.provider / name
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copy2(REPO / name, destination)
+        if source is not None:
+            (self.provider / DELEGATION_CLI).write_text(source)
+        self.provider_revision = self.commit(self.provider)
+        target, environment, candidate = self.prepare_target("demo", "demo-sandbox")
+        registration, plan = self.approved_plan("bash", target, environment, candidate)
+        applied = self.apply("bash", target, plan)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        return registration, ("delegation", target, str(environment), "health", "demo")
+
+    def test_delegation_preserves_watchdog_and_dependency_exit_status(self):
+        _, arguments = self.applied_delegation_target()
+        self.write_tool(
+            "timeout",
+            """#!/bin/bash
+set -eu
+if [[ ${2:-} == 620s && -e "$0.delegation-exit" ]]; then
+  read -r status < "$0.delegation-exit"
+  exit "$status"
+fi
+exec /usr/bin/timeout "$@"
+""",
+        )
+        self.write_tool(
+            "uv",
+            """#!/bin/bash
+set -eu
+if [[ $1 == --no-config ]]; then shift; fi
+if [[ $1 == lock ]]; then exit 0; fi
+exit 37
+""",
+        )
+
+        dependency = self.operation("bash", *arguments)
+        self.assertEqual(dependency.returncode, 37, dependency.stderr)
+        self.assertIn("did not complete", dependency.stderr)
+        self.assertEqual(dependency.stdout, "")
+        for status in (124, 137):
+            with self.subTest(status=status):
+                (self.bin / "timeout.delegation-exit").write_text(f"{status}\n")
+                timed_out = self.operation("bash", *arguments)
+                self.assertEqual(timed_out.returncode, status, timed_out.stderr)
+                self.assertIn("watchdog", timed_out.stderr)
+                self.assertEqual(timed_out.stdout, "")
+
+    def test_delegation_executes_reviewed_source_when_the_checkout_changes_after_admission(self):
+        # Use a local module that performs no Kubernetes operations. The drift is
+        # introduced by the dependency launcher after the clean-HEAD check.
+        _, arguments = self.applied_delegation_target(
+            """def registered_main(*args):
+    print('{"source":"reviewed"}')
+    return 0
+"""
+        )
+        source = self.provider / DELEGATION_CLI
+        (self.bin / "uv.mutable-source").symlink_to(source)
+        self.write_tool(
+            "uv",
+            """#!/bin/bash
+set -eu
+if [[ $1 == --no-config ]]; then shift; fi
+if [[ $1 == sync ]]; then
+  cat > "$0.mutable-source" <<'PYTHON'
+def registered_main(*args):
+    print('{"source":"unreviewed"}')
+    return 0
+PYTHON
+  exit 0
+fi
+while [[ $1 != */.venv/bin/python ]]; do shift; done
+exec "$@"
+""",
+        )
+        attributes = self.provider / ".git/info/attributes"
+        attributes.write_text(f"{DELEGATION_CLI} export-ignore\n")
+        refused = self.operation("bash", *arguments)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("differ from the reviewed Git inputs", refused.stderr)
+        self.assertIn("reviewed", source.read_text())
+        self.assertNotIn("unreviewed", source.read_text())
+        attributes.unlink()
+
+        result = self.operation("bash", *arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"source": "reviewed"})
+        self.assertIn("unreviewed", source.read_text())
+
+    def test_delegation_requires_the_registered_uid_and_runs_under_the_target_lock(self):
+        registration, arguments = self.applied_delegation_target()
+        record = json.loads(registration.read_text())
+        self.write_tool(
+            "uv",
+            """#!/bin/bash
+set -eu
+[[ ! -v KUBECONFIG && ! -v PYTHONPATH ]]
+if [[ $1 == --no-config ]]; then shift; fi
+if [[ $1 == lock ]]; then exit 0; fi
+if [[ $1 == sync ]]; then
+  [[ "$*" == 'sync --check --locked --offline' ]] || exit 99
+  if [[ -e "$0.stale" ]]; then exit 41; fi
+  exit 0
+fi
+[[ "$@" == *"--locked --offline"* ]]
+[[ ${*: -2:1} == fixture-kube-system-uid ]]
+if flock -n "$0.target-lock" true; then exit 99; fi
+printf '{"outcome":"observed"}\n'
+printf 'invoked\n' >> "$0.called"
+""",
+        )
+        (self.bin / "uv.target-lock").symlink_to(record["lock"])
+        (self.bin / "kubectl.uid").write_text("wrong-cluster\n")
+        refused = self.operation("bash", *arguments)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("live kube-system UID differs", refused.stderr)
+        self.assertFalse((self.bin / "uv.called").exists())
+
+        (self.bin / "kubectl.uid").unlink()
+        (self.bin / "uv.stale").touch()
+        refused = self.operation("bash", *arguments)
+        self.assertEqual(refused.returncode, 41, refused.stderr)
+        self.assertFalse((self.bin / "uv.called").exists())
+        (self.bin / "uv.stale").unlink()
+        for interface in ("bash", "just"):
+            with self.subTest(interface=interface):
+                command = ("kind", *arguments) if interface == "just" else arguments
+                result = self.operation(interface, *command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"outcome": "observed"})
 
     def test_namespaced_recipes_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle("kind")

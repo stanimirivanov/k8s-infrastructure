@@ -219,6 +219,22 @@ empty `diff.log`, and the final UID in the receipt. A second run produces its
 own receipt with the same manifest digest and an empty diff when the pinned
 inputs and target remain stable.
 
+## Configure minimal-demo delegation
+
+After exact-plan verification, the [minimal-demo delegation procedure](minimal-delegation.md#registered-kind-targets)
+uses the same target registration, lock and kubeconfig. Run `make bootstrap`
+in the clean provider checkout at the reviewed pin, then run `just kind delegation`
+or pass `delegation` to the Bash launcher. The launcher stages the reviewed
+Python sources and locked project metadata from the pinned commit and uses
+the prepared dependency environment offline. Qualification uses a reviewed
+disposable target and a provider-owned neutral Job to exercise the observer's
+exact-name authorization, UID capture and withdrawal.
+
+On watchdog expiry (exit 124 or 137), inspect the private delegation evidence
+path on stderr before retrying. A running child retains the target lock until
+it exits or its own watchdog stops it. An operation refusal retains its
+separate exit status and diagnostic.
+
 ## Save and apply a separate destroy plan
 
 Confirm that the current reviewed declaration marks the target `disposable: true`

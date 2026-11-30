@@ -30,7 +30,14 @@ from ....capabilities.network.fixtures import workloads
 from ....kube.objects import contains, reference
 from .. import runtime
 from ..kubernetes import kube
-from ..profile import MINIMAL_PROFILE, Target, identity, load_profile, scheduler_envelopes
+from ..profile import (
+    MINIMAL_PROFILE,
+    DelegationTarget,
+    Target,
+    identity,
+    load_profile,
+    scheduler_envelopes,
+)
 from . import bootstrap as minimal_bootstrap
 from . import foundation as minimal_foundation
 
@@ -230,7 +237,9 @@ def foundation(
 
 
 def reserve_receipt(
-    target: Target, *, capability: Literal["network", "database", "delegation"] = "network"
+    target: DelegationTarget,
+    *,
+    capability: Literal["network", "database", "delegation"] = "network",
 ) -> Path:
     path = target.directory / f"{target.name}.{capability}-qualification.json"
     if target.directory.is_symlink():
