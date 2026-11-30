@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import sys
 import time
@@ -124,9 +125,16 @@ def qualify_network(target: QualificationTarget) -> dict:
                 raise ValueError("Neutral network workload was placed outside the reviewed worker")
     endpoint = f"http://echo.{selected}.svc.cluster.local:8080/status/200"
     network_probe.expect_probe(target, selected, endpoint, (0, 200))
+    address = ipaddress.IPv4Address(
+        kube(
+            target, ["-n", selected, "get", "service", "echo", "-o", "jsonpath={.spec.clusterIP}"]
+        ).strip()
+    )
+    scoped_endpoint = f"http://{address}:8080/status/200"
+    network_probe.expect_probe(target, foreign, scoped_endpoint, (0, 200))
     kube(target, ["create", "-f", "-"], network_fixtures.policies(target))
     network_probe.expect_probe(target, selected, endpoint, (0, 200))
-    network_probe.expect_probe(target, foreign, endpoint, (28, 0))
+    network_probe.expect_probe(target, foreign, scoped_endpoint, (28, 0))
     hostname = "qualification.invalid"
     tls = network_probe.tls(target, hostname)
     # FleetIQ keeps the same worker listener for its later reviewed Gateway.
