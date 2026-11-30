@@ -201,10 +201,11 @@ occurring in the consumer-switch pull request.
 
 ### Release validation fails
 
-Compare the Kustomization with the exact URL constraints in
-`scripts/argocd.py`. Use the official reviewed semantic release URL and exact
-Redis digest/patch. Additional overrides, a redirected patch path or a changed
-release are refused. Review the image and policy together when upgrading.
+Compare the Kustomization with the exact URL constraints in the
+[bootstrap validator](../scripts/capabilities/argo_cd/bootstrap.py). Use the
+official reviewed semantic release URL and exact Redis digest and patch.
+Additional overrides, a redirected patch path or a changed release are refused.
+Review the image and policy together when upgrading.
 
 ### Redis image pulls are throttled
 

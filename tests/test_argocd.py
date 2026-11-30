@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import argocd
+from scripts.capabilities.argo_cd import bootstrap
 
 
 class ArgoCDBootstrapTests(unittest.TestCase):
@@ -336,8 +337,8 @@ class ArgoCDBootstrapTests(unittest.TestCase):
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.execute") as execute,
-            patch("scripts.argocd.commands") as commands,
+            patch.object(bootstrap, "execute") as execute,
+            patch.object(bootstrap, "commands") as commands,
             redirect_stdout(output),
         ):
             result = argocd.main(["bootstrap", "--execute", "--state-root", temporary])
@@ -349,7 +350,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
         commands.assert_not_called()
 
     def test_production_module_has_no_consumer_gitops_behavior(self) -> None:
-        source = (argocd.ROOT / "scripts/argocd.py").read_text(encoding="utf-8")
+        source = Path(bootstrap.__file__).read_text(encoding="utf-8")
         for excluded in (
             "ROOT_APPLICATION",
             "AppProject",
