@@ -29,7 +29,7 @@ class RegisteredQualificationTests(TestCase):
             patch.object(qualification.network_assets, "download") as download,
             self.assertRaisesRegex(ValueError, "identity changed"),
         ):
-            qualification.qualify(target)
+            qualification.qualify(target, Path("/fixture/audit-policy.json"))
         download.assert_not_called()
 
     def test_private_handoff_binds_the_exact_registered_target(self):

@@ -22,7 +22,7 @@ from ...capabilities.network import assets as network_assets
 from ...capabilities.network import fixtures as network_fixtures
 from ...capabilities.network import qualification as network_probe
 from ...capabilities.network import runtime as network
-from . import runtime
+from . import registered_audit, runtime
 from .kubernetes import kube
 from .minimal_demo import network as private_evidence
 from .minimal_demo.delegation.storage import PROBE_IMAGE
@@ -275,13 +275,22 @@ def qualify_workflows(target: QualificationTarget) -> dict:
     raise ValueError("Neutral namespaced Workflow did not succeed")
 
 
-def qualify(target: QualificationTarget) -> dict:
+def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
     """Record successful phases privately under the registered target lock."""
     verify_incarnation(target)
     receipt = target.directory / "substrate-qualification.json"
     with receipt.open("x", encoding="utf-8"):
         pass
-    evidence = {**target_identity(target), "outcome": "running", "capabilities": {}}
+    evidence = {
+        **target_identity(target),
+        "outcome": "running",
+        "capabilities": {},
+        "privateAccess": {
+            "kubeconfigPath": str(target.path("kubeconfig")),
+            "capabilityEvidencePath": str(receipt),
+            "approvedAuditPolicyPath": str(approved_policy),
+        },
+    }
     try:
         private_evidence.save_receipt(receipt, evidence)
         for name, run in (
@@ -293,6 +302,9 @@ def qualify(target: QualificationTarget) -> dict:
                 verify_incarnation(target)
                 evidence["capabilities"][name] = run(target)
                 private_evidence.save_receipt(receipt, evidence)
+        with failure.phase("audit", "dependency-failure"):
+            verify_incarnation(target)
+            evidence["capabilities"]["audit"] = registered_audit.qualify(target, approved_policy)
         verify_incarnation(target)
         evidence["outcome"] = "qualified"
         private_evidence.save_receipt(receipt, evidence)
@@ -308,7 +320,9 @@ def main() -> int:
     """Run after the registered launcher verifies plan, identity and lock."""
     cancelled = Event()
     try:
-        cluster, registration, revision, evidence, config, uid, host, port, consumer = sys.argv[1:]
+        cluster, registration, revision, evidence, config, uid, host, port, consumer, policy = (
+            sys.argv[1:]
+        )
         target = QualificationTarget(
             consumer=consumer,
             docker_context="default",
@@ -327,7 +341,7 @@ def main() -> int:
             runtime.deadline(900),
             redirect_stdout(sys.stderr),
         ):
-            result = qualify(target)
+            result = qualify(target, Path(policy))
         if not cancelled.is_set():
             print(json.dumps(result, indent=2))
             return 0
