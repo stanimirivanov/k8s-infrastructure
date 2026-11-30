@@ -135,6 +135,7 @@ def pod(target: Target, role: str, probe: str) -> dict:
 
 
 def observe_pod(target: Target, namespace: str, name: str, uid: str) -> dict:
+    """Verify the live probe UID and non-preempting priority."""
     value = json.loads(kube(target, ["-n", namespace, "get", "pod", name, "-o", "json"]))
     if value["metadata"].get("uid") != uid or value["metadata"].get("deletionTimestamp"):
         raise ValueError("Capacity fixture Pod identity changed")
@@ -199,13 +200,14 @@ def guard(target: Target, owner: dict, uids: dict[str, str]) -> None:
 
 
 def check_namespace(target: Target, namespace: str, uid: str) -> None:
+    """Require the original namespace UID and a live namespace."""
     value = json.loads(kube(target, ["get", "namespace", namespace, "-o", "json"]))
     if value["metadata"].get("uid") != uid or value["metadata"].get("deletionTimestamp"):
         raise ValueError("Capacity qualification namespace identity changed")
 
 
 def delete_probe(target: Target, namespace: str, name: str, uid: str) -> None:
-    """A server-side UID precondition cannot delete a same-name replacement."""
+    """Delete only the probe with the original UID at the API server."""
     runtime.command(
         target,
         [

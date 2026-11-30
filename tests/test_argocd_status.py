@@ -6,19 +6,18 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import call, patch
 
-from scripts import argocd_status
+from scripts.capabilities.argo_cd import status
 
 
 class ArgoCDStatusTests(unittest.TestCase):
     def test_legacy_status_imports_share_the_capability_module(self) -> None:
-        from scripts import argocd
-        from scripts.capabilities.argo_cd import status
+        from scripts import argocd, argocd_status
 
         self.assertIs(argocd_status, status)
         self.assertIs(argocd.argocd_status, status)
 
     def test_rollout_commands_cover_the_reviewed_non_ha_controllers(self) -> None:
-        commands = argocd_status.rollout_commands(["kubectl", "-n", "argocd"])
+        commands = status.rollout_commands(["kubectl", "-n", "argocd"])
 
         self.assertEqual(len(commands), 7)
         self.assertEqual(
@@ -31,11 +30,11 @@ class ArgoCDStatusTests(unittest.TestCase):
         )
 
     def test_diagnostic_json_never_replaces_the_original_failure(self) -> None:
-        with patch("scripts.argocd_status.local_kind.run", side_effect=ValueError("failed")):
-            self.assertIsNone(argocd_status.diagnostic_json(["kubectl"]))
+        with patch.object(status.local_kind, "run", side_effect=ValueError("failed")):
+            self.assertIsNone(status.diagnostic_json(["kubectl"]))
 
-        with patch("scripts.argocd_status.local_kind.run", return_value="not-json"):
-            self.assertIsNone(argocd_status.diagnostic_json(["kubectl"]))
+        with patch.object(status.local_kind, "run", return_value="not-json"):
+            self.assertIsNone(status.diagnostic_json(["kubectl"]))
 
     def test_pod_summary_reports_readiness_restarts_and_waiting_reason(self) -> None:
         pod = {
@@ -52,7 +51,7 @@ class ArgoCDStatusTests(unittest.TestCase):
             },
         }
 
-        rendered = argocd_status.pod_summary(pod)
+        rendered = status.pod_summary(pod)
 
         self.assertIn("phase=Running", rendered)
         self.assertIn("ready=0/1", rendered)
@@ -61,8 +60,9 @@ class ArgoCDStatusTests(unittest.TestCase):
 
     def test_malformed_nested_diagnostics_do_not_mask_the_rollout_failure(self) -> None:
         with (
-            patch(
-                "scripts.argocd_status.local_kind.run",
+            patch.object(
+                status.local_kind,
+                "run",
                 side_effect=[
                     OSError("kubectl unavailable"),
                     json.dumps({"spec": [], "status": "unknown"}),
@@ -71,9 +71,7 @@ class ArgoCDStatusTests(unittest.TestCase):
             ),
             self.assertRaisesRegex(ValueError, "did not complete"),
         ):
-            argocd_status.wait_for_workload(
-                ["kubectl", "-n", "argocd"], "deployment", "argocd-server"
-            )
+            status.wait_for_workload(["kubectl", "-n", "argocd"], "deployment", "argocd-server")
 
     def test_rollout_failure_identifies_controller_and_pod_state(self) -> None:
         workload = {
@@ -99,8 +97,9 @@ class ArgoCDStatusTests(unittest.TestCase):
         }
         output = io.StringIO()
         with (
-            patch(
-                "scripts.argocd_status.local_kind.run",
+            patch.object(
+                status.local_kind,
+                "run",
                 side_effect=[ValueError("rollout expired"), json.dumps(workload), json.dumps(pods)],
             ),
             redirect_stdout(output),
@@ -109,7 +108,7 @@ class ArgoCDStatusTests(unittest.TestCase):
                 "Argo CD deployment argocd-repo-server.*within 300s",
             ),
         ):
-            argocd_status.wait_for_workload(
+            status.wait_for_workload(
                 ["kubectl", "-n", "argocd"], "deployment", "argocd-repo-server"
             )
 
@@ -118,20 +117,18 @@ class ArgoCDStatusTests(unittest.TestCase):
         self.assertIn("restarts=4, reason=CrashLoopBackOff", rendered)
 
     def test_wait_for_argocd_uses_each_reviewed_controller_once(self) -> None:
-        with patch("scripts.argocd_status.wait_for_workload") as wait:
-            argocd_status.wait_for_argocd(["kubectl"])
+        with patch.object(status, "wait_for_workload") as wait:
+            status.wait_for_argocd(["kubectl"])
 
-        expected = [call(["kubectl"], "deployment", name) for name in argocd_status.DEPLOYMENTS]
-        expected.extend(
-            call(["kubectl"], "statefulset", name) for name in argocd_status.STATEFULSETS
-        )
+        expected = [call(["kubectl"], "deployment", name) for name in status.DEPLOYMENTS]
+        expected.extend(call(["kubectl"], "statefulset", name) for name in status.STATEFULSETS)
         self.assertEqual(wait.call_args_list, expected)
 
     def test_diagnostics_are_bounded_and_redact_credentials(self) -> None:
         token = "github_pat_" + "x" * 30
         message = f"failed https://operator:{token}@github.com/repository: {token}"
 
-        rendered = argocd_status.compact_message(message, limit=80)
+        rendered = status.compact_message(message, limit=80)
 
         self.assertNotIn(token, rendered)
         self.assertNotIn("operator", rendered)
@@ -144,7 +141,7 @@ class ArgoCDStatusTests(unittest.TestCase):
             "wait_for_application",
             "request_application_refresh",
         ):
-            self.assertFalse(hasattr(argocd_status, name))
+            self.assertFalse(hasattr(status, name))
 
 
 if __name__ == "__main__":

@@ -2,16 +2,16 @@
 
 import unittest
 
-from scripts.network_resources import quantity as network_quantity
-from scripts.node_capacity import quantity
+from scripts.kube.quantities import quantity
 
 
 class KubernetesQuantityTests(unittest.TestCase):
     def test_legacy_imports_expose_the_shared_parser(self) -> None:
-        from scripts.kube.quantities import quantity as shared_quantity
+        from scripts.network_resources import quantity as network_quantity
+        from scripts.node_capacity import quantity as capacity_quantity
 
-        self.assertIs(quantity, shared_quantity)
-        self.assertIs(network_quantity, shared_quantity)
+        self.assertIs(capacity_quantity, quantity)
+        self.assertIs(network_quantity, quantity)
 
     def test_cpu_quantities_are_exact_millicores(self) -> None:
         for value, expected in (

@@ -24,7 +24,10 @@ class AllocatableMismatch(ValueError):
 
 
 def envelope(budget: dict) -> dict[str, int]:
-    """The Pod envelope includes system Pods; daemons and eviction are separate."""
+    """Calculate the exact envelope for all Pods, including system Pods.
+
+    Reserve capacity for node daemons and memory eviction first.
+    """
     cpu = budget.get("cpus")
     memory = budget.get("memoryBytes")
     if type(cpu) is not int or type(memory) is not int:
@@ -54,11 +57,11 @@ def reservations(capacity: dict, budget: dict) -> dict:
 
 
 def kubelet_configuration(current: dict, capacity: dict, budget: dict) -> dict:
-    """Preserve unrelated settings; never overwrite an unknown reservation policy.
+    """Return a replacement config for the reviewed reservation policy.
 
-    Existing configs with these exact reservations are idempotent. A different
-    engine size/reservation needs explicit review; no automatic rebasing of an
-    operator's settings is allowed. Default disk eviction thresholds are retained.
+    Exact existing reservations are idempotent. A different engine size
+    or reservation requires explicit review. Preserve unrelated settings
+    and the default disk eviction thresholds.
     """
     if (
         not isinstance(current, dict)
@@ -100,7 +103,7 @@ def kubelet_configuration(current: dict, capacity: dict, budget: dict) -> dict:
 
 
 def verify_allocatable(status: dict, budget: dict) -> dict[str, Any]:
-    """Health requires the exact safe envelope, not merely a non-empty quantity."""
+    """Check exact CPU and memory allocatable and a valid Pod count."""
     capacity = status.get("capacity", {})
     reservations(capacity, budget)
     observed = status.get("allocatable", {})

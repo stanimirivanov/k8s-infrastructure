@@ -12,6 +12,9 @@
   existing checkout and Git archive execution model.
 - Keep the import-only inventory here. Move local-kind capacity first
   after the import and test PRs, and verify its archived commands.
+- The [combined qualification](#q21-verify-and-report-the-combined-layout)
+  accounts for all 73 original top-level paths and records the offline
+  consumer replays and the source-binding check.
 - Track implementation in the [approved specification and issues](https://github.com/stanimirivanov/k8s-infrastructure/issues/173).
 
 ## Q1. Use canonical imports in provider implementation
@@ -370,6 +373,94 @@ by implementation, supported interface, and retirement candidate.
 Judge the layout by how easily maintainers can find implementations
 and by whether retained routes still work.
 
-On the final revision, replay the agreed Perfeng and FleetIQ commands
-and run [provider independence](harness.md#provider-independence)
-against an archive with `harness/` absent.
+### Top-level Python inventory
+
+The before column uses the [Q6 audit baseline](#import-only-compatibility-inventory)
+at `3d52b3818fdee47b743001518b0bb084d25964b0`. The combined column
+uses the source digest below. The comparison uses tracked `scripts/*.py`
+paths, their Python syntax trees, and the
+[harness inventory](../../harness/manifest.toml).
+
+| Classification | Before | Combined |
+|:--|--:|--:|
+| Implementation | 11 | 0 |
+| Import-only compatibility adapters | 41 | 47 |
+| Command or worker adapters | 20 | 25 |
+| Package marker | 1 | 1 |
+| **Total paths** | **73** | **73** |
+| Retirement candidates | 0 | 0 |
+| Retained import routes with uncertain use | 2 | 2 |
+
+The exact set of 73 paths matched. Five implementations became
+command adapters already registered in the harness inventory
+(`argocd`, `configuration_check`, `consumer_capacity`,
+`local_kind`, and `workflows`). Six became import adapters.
+
+| Retained import under `scripts` | Canonical import under `scripts` |
+|:--|:--|
+| `argocd_status` | `capabilities.argo_cd.status` |
+| `bootstrap_failure` | `runtime.diagnostics` |
+| `capacity_qualification` | `providers.local_kind.capacity.qualification` |
+| `kubernetes` | `kube.objects` and `providers.local_kind.kubernetes` |
+| `node_capacity` | `providers.local_kind.capacity.policy` |
+| `process_tree` | `runtime.processes` |
+
+All 25 command and worker adapters are registered. The two unresolved
+import routes, `scripts.minimal_delegation_probe` and
+`scripts.minimal_foundation`, retain their [Q6 support status](#import-only-compatibility-inventory).
+This delivery retires zero routes and preserves the existing consumer
+pins.
+
+### Consumer archive replays
+
+- **Perfeng.** The real lock reader from [consumer revision
+  `27a53f7`][perfeng-source] accepted the [original provider pin
+  `59b1754`][perfeng-provider], the batch baseline, and the combined
+  revision. It used the original lock fields and an in-memory revision
+  substitution for the latter two. The real archive launcher extracted
+  each archive and built isolated commands for kind `up`, `ensure`,
+  `health`, and `down`, Argo CD `validate`, `bootstrap`, and `health`,
+  and metrics `health`. Across all three archives and both working
+  directories, all eight actions returned status zero with identical
+  stdout and stderr after normalizing only the archive root.
+- **FleetIQ.** The [D06 previews][fleetiq-preview] at [deploy revision
+  `a705260`][fleetiq-source] ran with the published delegation fixture,
+  profile, context, and port and a scratch state root. The TAR for
+  [provider pin `41c558a`][fleetiq-provider] matched the published SHA-256
+  `95de6cf55807579b5f3e1f6e31ce1da4e12ca7ccc1063db7d523b5223fadc926`.
+  Kind `up` and network, database, and delegated Argo `apply` each
+  returned status zero and `execution: not-performed` on the pin, the
+  batch baseline, and the combined revision. All four outputs matched
+  between the batch baseline and combined revision. The old pin also
+  matched except for three kind fields that already differed from
+  the batch baseline (`capacityPolicy`, `mutations`, and
+  `schedulerEnvelopes`).
+
+Both replays left their scratch state directories empty and made zero
+native tool calls.
+
+### Provider independence and source-bound recovery
+
+The [provider independence check](harness.md#provider-independence)
+verified this digest with and without `harness/`:
+
+```text
+sha256:9b1659e34e046003bbfdb6ab229078d6e998a6de63f8da0e2acae7fde3c0b509
+```
+
+Native discovery from the stripped archive passed 426 tests and
+skipped 70 optional registered-kind and baseline Argo CD tests.
+This invocation used the locked Python environment and Helm, with
+loopback access for the TLS fixtures. It omitted the Just, Git
+history, kubectl, and Argo CD manifest inputs for the optional suites.
+
+The batch baseline digest was
+`sha256:434b46a3638d95a9756db930b9bb70820efc9d37a314c26170d6676b9ad3779b`.
+The combined revision refused a synthetic baseline-bound request
+before provider access with the existing artifact mismatch diagnostic.
+The original archive accepted the same request and cold-bootstrap
+receipt up to the mocked host observation boundary. The ownership
+state and receipt stayed byte-identical, and the fixture recorded
+zero native tool calls. Continue an in-flight operation with its
+original reviewed source or generate a fresh request as described in
+the [minimal bootstrap runbook](../minimal-bootstrap.md).

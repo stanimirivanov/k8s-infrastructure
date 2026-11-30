@@ -14,12 +14,12 @@ from unittest.mock import patch
 
 import yaml
 
+from scripts.capabilities.argo_workflows.cli import CRDS
 from scripts.capabilities.delegated_argo import config, qualification, runtime
 from scripts.capabilities.delegated_argo.cli import main
 from scripts.capabilities.delegated_argo.policy import admission, delegated_roles, resource
 from scripts.capabilities.delegated_argo.render import reference, render
 from scripts.providers.local_kind.profile import Target
-from scripts.workflows import CRDS
 
 
 def fixture_workflow_crd() -> dict:

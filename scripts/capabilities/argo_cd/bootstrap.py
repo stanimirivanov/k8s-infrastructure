@@ -238,6 +238,7 @@ def execute(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Require explicit execution for cluster access."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=ACTIONS)
     parser.add_argument("--execute", action="store_true")
