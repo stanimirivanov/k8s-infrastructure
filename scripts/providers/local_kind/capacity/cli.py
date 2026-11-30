@@ -116,6 +116,7 @@ def observations(target: Target) -> dict[str, dict]:
 
 
 def read_configuration(target: Target, node_id: str) -> tuple[str, dict]:
+    """Read bounded kubelet YAML and verify its reported SHA-256."""
     raw = runtime.command(
         target, ["docker", "--context", target.docker_context, "exec", node_id, "sh", "-ceu", READ]
     )
@@ -232,6 +233,7 @@ def preflight_workloads(target: Target) -> None:
 
 
 def verify_owner(target: Target) -> dict:
+    """Require an owned target in a phase that permits repair."""
     record = lifecycle.owned(target, require_ready=False)
     if record.get("phase") not in {"ready", "provisioned", "partial"}:
         raise ValueError("Capacity repair refuses creation reservation or deleting state")
@@ -239,12 +241,13 @@ def verify_owner(target: Target) -> dict:
 
 
 def configure(target: Target) -> dict:
-    """Explicit repair also works during owned provisioning, before CNI readiness.
+    """Repair an owned target, including before CNI readiness.
 
-    Preflight both nodes before the first write. A partial write/restart failure
-    stops; never roll back, delete a backup, rewrite the owner record or resize.
-    Re-execution skips a healthy unchanged node and can restart an already-written
-    config whose prior restart did not complete. Foreign reservations are refused.
+    Preflight both nodes before writing. Stop on a partial write or
+    restart failure and preserve current configs, backups, ownership,
+    and Docker budgets. A retry skips a healthy unchanged node and can
+    restart a node whose new config is already written. Refuse foreign
+    reservations.
     """
     original_owner = verify_owner(target)
     containers = runtime.node_identity(target)
@@ -332,6 +335,7 @@ def configure(target: Target) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Preview capacity actions unless execution is explicit."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("apply", "health", "qualify"))
     parser.add_argument("--consumer", required=True)

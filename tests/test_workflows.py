@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import workflows
+from scripts.capabilities.argo_workflows import cli as workflows
 
 
 class WorkflowsSubstrateTests(unittest.TestCase):
@@ -21,8 +21,8 @@ class WorkflowsSubstrateTests(unittest.TestCase):
         self.assertEqual(selection["version"], "v4.1.5")
         self.assertEqual(len(selection["sha256"]), 64)
         workflows.validate_namespace()
-        with patch(
-            "scripts.workflows.local_kind.kubeconfig", return_value=Path("selected-kubeconfig")
+        with patch.object(
+            workflows.local_kind, "kubeconfig", return_value=Path("selected-kubeconfig")
         ):
             plan = workflows.commands("bootstrap", state_root=Path("selected-state"))
         self.assertEqual(
@@ -75,22 +75,24 @@ class WorkflowsSubstrateTests(unittest.TestCase):
 
     def test_first_install_refuses_preexisting_workflow_crds(self) -> None:
         with (
-            patch(
-                "scripts.workflows.local_kind.normalize_state_root",
+            patch.object(
+                workflows.local_kind,
+                "normalize_state_root",
                 return_value=Path("selected-state"),
             ),
-            patch(
-                "scripts.workflows.local_kind.kubeconfig", return_value=Path("selected-kubeconfig")
+            patch.object(
+                workflows.local_kind, "kubeconfig", return_value=Path("selected-kubeconfig")
             ),
-            patch("scripts.workflows.local_kind.execute"),
-            patch(
-                "scripts.workflows.local_kind.run",
+            patch.object(workflows.local_kind, "execute"),
+            patch.object(
+                workflows.local_kind,
+                "run",
                 side_effect=[
                     "",
                     "customresourcedefinition.apiextensions.k8s.io/workflows.argoproj.io",
                 ],
             ) as run,
-            patch("scripts.workflows.download_manifest", return_value=b"verified"),
+            patch.object(workflows, "download_manifest", return_value=b"verified"),
         ):
             with self.assertRaisesRegex(ValueError, "already exist"):
                 workflows.execute("bootstrap")
@@ -104,16 +106,17 @@ class WorkflowsSubstrateTests(unittest.TestCase):
         foreign = json.loads(self.owned_namespace())
         foreign["metadata"]["labels"]["app.kubernetes.io/managed-by"] = "foreign"
         with (
-            patch(
-                "scripts.workflows.local_kind.normalize_state_root",
+            patch.object(
+                workflows.local_kind,
+                "normalize_state_root",
                 return_value=Path("selected-state"),
             ),
-            patch(
-                "scripts.workflows.local_kind.kubeconfig", return_value=Path("selected-kubeconfig")
+            patch.object(
+                workflows.local_kind, "kubeconfig", return_value=Path("selected-kubeconfig")
             ),
-            patch("scripts.workflows.local_kind.execute"),
-            patch("scripts.workflows.local_kind.run", return_value=json.dumps(foreign)) as run,
-            patch("scripts.workflows.download_manifest") as download,
+            patch.object(workflows.local_kind, "execute"),
+            patch.object(workflows.local_kind, "run", return_value=json.dumps(foreign)) as run,
+            patch.object(workflows, "download_manifest") as download,
         ):
             with self.assertRaisesRegex(ValueError, "unexpected owner or version"):
                 workflows.execute("bootstrap")
@@ -122,16 +125,18 @@ class WorkflowsSubstrateTests(unittest.TestCase):
 
     def test_bootstrap_applies_only_verified_bytes_and_waits_for_controllers(self) -> None:
         with (
-            patch(
-                "scripts.workflows.local_kind.normalize_state_root",
+            patch.object(
+                workflows.local_kind,
+                "normalize_state_root",
                 return_value=Path("selected-state"),
             ),
-            patch(
-                "scripts.workflows.local_kind.kubeconfig", return_value=Path("selected-kubeconfig")
+            patch.object(
+                workflows.local_kind, "kubeconfig", return_value=Path("selected-kubeconfig")
             ),
-            patch("scripts.workflows.local_kind.execute"),
-            patch(
-                "scripts.workflows.local_kind.run",
+            patch.object(workflows.local_kind, "execute"),
+            patch.object(
+                workflows.local_kind,
+                "run",
                 side_effect=[
                     "",
                     "",
@@ -144,7 +149,7 @@ class WorkflowsSubstrateTests(unittest.TestCase):
                     "",
                 ],
             ) as run,
-            patch("scripts.workflows.download_manifest", return_value=b"verified") as download,
+            patch.object(workflows, "download_manifest", return_value=b"verified") as download,
         ):
             workflows.execute("bootstrap")
             download.assert_called_once_with(workflows.load_selection())
@@ -161,18 +166,19 @@ class WorkflowsSubstrateTests(unittest.TestCase):
 
     def test_health_is_read_only_and_requires_owned_namespace(self) -> None:
         with (
-            patch(
-                "scripts.workflows.local_kind.normalize_state_root",
+            patch.object(
+                workflows.local_kind,
+                "normalize_state_root",
                 return_value=Path("selected-state"),
             ),
-            patch(
-                "scripts.workflows.local_kind.kubeconfig", return_value=Path("selected-kubeconfig")
+            patch.object(
+                workflows.local_kind, "kubeconfig", return_value=Path("selected-kubeconfig")
             ),
-            patch("scripts.workflows.local_kind.execute"),
-            patch(
-                "scripts.workflows.local_kind.run", side_effect=[self.owned_namespace(), "", ""]
+            patch.object(workflows.local_kind, "execute"),
+            patch.object(
+                workflows.local_kind, "run", side_effect=[self.owned_namespace(), "", ""]
             ) as run,
-            patch("scripts.workflows.download_manifest") as download,
+            patch.object(workflows, "download_manifest") as download,
         ):
             workflows.execute("health")
             self.assertEqual(run.call_count, 3)

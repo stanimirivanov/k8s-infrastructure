@@ -9,36 +9,37 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import argocd
 from scripts.capabilities.argo_cd import bootstrap
 
 
 class ArgoCDBootstrapTests(unittest.TestCase):
     @staticmethod
-    def namespace(owner: str = argocd.OWNER) -> str:
+    def namespace(owner: str = bootstrap.OWNER) -> str:
         labels = {"app.kubernetes.io/managed-by": owner}
-        if owner == argocd.OWNER:
+        if owner == bootstrap.OWNER:
             labels.update(
                 {
-                    "app.kubernetes.io/name": argocd.NAMESPACE,
+                    "app.kubernetes.io/name": bootstrap.NAMESPACE,
                     "app.kubernetes.io/part-of": "kubernetes-substrate",
                 }
             )
-        elif owner == argocd.LEGACY_OWNER:
+        elif owner == bootstrap.LEGACY_OWNER:
             labels["perfeng.io/purpose"] = "gitops-control-plane"
         return json.dumps(
             {
                 "apiVersion": "v1",
                 "kind": "Namespace",
-                "metadata": {"name": argocd.NAMESPACE, "labels": labels},
+                "metadata": {"name": bootstrap.NAMESPACE, "labels": labels},
             }
         )
 
     def test_repository_configuration_selects_official_semantic_release(self) -> None:
-        self.assertEqual(argocd.validate_configuration(), "v3.5.2")
+        self.assertEqual(bootstrap.validate_configuration(), "v3.5.2")
 
     def test_reviewed_redis_digest_and_pull_policy_patch_are_accepted(self) -> None:
-        configuration = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "kustomization.yaml")
+        configuration = bootstrap.load_yaml(
+            bootstrap.ROOT / bootstrap.BOOTSTRAP / "kustomization.yaml"
+        )
         configuration["images"] = [
             {
                 "name": "public.ecr.aws/docker/library/redis",
@@ -47,19 +48,21 @@ class ArgoCDBootstrapTests(unittest.TestCase):
             }
         ]
         configuration["patches"] = [{"path": "redis-pull-policy.yaml"}]
-        self.assertEqual(argocd.argocd_version(configuration), "v3.5.2")
+        self.assertEqual(bootstrap.argocd_version(configuration), "v3.5.2")
 
     def test_floating_release_is_rejected(self) -> None:
-        configuration = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "kustomization.yaml")
+        configuration = bootstrap.load_yaml(
+            bootstrap.ROOT / bootstrap.BOOTSTRAP / "kustomization.yaml"
+        )
         configuration["resources"][1] = (
             "https://raw.githubusercontent.com/argoproj/argo-cd/main/manifests/install.yaml"
         )
 
         with self.assertRaisesRegex(ValueError, "semantic release tag"):
-            argocd.argocd_version(configuration)
+            bootstrap.argocd_version(configuration)
 
     def test_redis_selection_rejects_unreviewed_images_patches_and_release(self) -> None:
-        original = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "kustomization.yaml")
+        original = bootstrap.load_yaml(bootstrap.ROOT / bootstrap.BOOTSTRAP / "kustomization.yaml")
         for field, value in (
             ("name", "other/redis"),
             ("newName", "example.test/redis"),
@@ -71,7 +74,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                 configuration = copy.deepcopy(original)
                 configuration["images"][0][field] = value
                 with self.assertRaises(ValueError):
-                    argocd.argocd_version(configuration)
+                    bootstrap.argocd_version(configuration)
         for key, value in (
             ("images", []),
             ("images", original["images"] * 2),
@@ -91,10 +94,12 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                 configuration = copy.deepcopy(original)
                 configuration[key] = value
                 with self.assertRaises(ValueError):
-                    argocd.argocd_version(configuration)
+                    bootstrap.argocd_version(configuration)
 
     def test_pull_policy_patch_cannot_change_target_or_other_resource_fields(self) -> None:
-        original = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "redis-pull-policy.yaml")
+        original = bootstrap.load_yaml(
+            bootstrap.ROOT / bootstrap.BOOTSTRAP / "redis-pull-policy.yaml"
+        )
         for change in (
             "kind",
             "name",
@@ -108,11 +113,11 @@ class ArgoCDBootstrapTests(unittest.TestCase):
         ):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                bootstrap = root / argocd.BOOTSTRAP
-                bootstrap.mkdir(parents=True)
+                overlay = root / bootstrap.BOOTSTRAP
+                overlay.mkdir(parents=True)
                 for filename in ("kustomization.yaml", "namespace.yaml"):
-                    (bootstrap / filename).write_text(
-                        (argocd.ROOT / argocd.BOOTSTRAP / filename).read_text()
+                    (overlay / filename).write_text(
+                        (bootstrap.ROOT / bootstrap.BOOTSTRAP / filename).read_text()
                     )
                 document = copy.deepcopy(original)
                 container = document["spec"]["template"]["spec"]["containers"][0]
@@ -121,7 +126,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                 elif change == "name":
                     document["metadata"][change] = "other"
                 elif change == "namespace":
-                    document["metadata"][change] = argocd.NAMESPACE
+                    document["metadata"][change] = bootstrap.NAMESPACE
                 elif change == "container":
                     container["name"] = "secret-init"
                 elif change in {"always", "never"}:
@@ -132,39 +137,43 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                     document["spec"]["template"]["spec"]["containers"].append({"name": "other"})
                 else:
                     document["spec"]["replicas"] = 2
-                (bootstrap / "redis-pull-policy.yaml").write_text(json.dumps(document))
+                (overlay / "redis-pull-policy.yaml").write_text(json.dumps(document))
                 with self.assertRaisesRegex(ValueError, "Redis pull-policy patch"):
-                    argocd.validate_configuration(root)
+                    bootstrap.validate_configuration(root)
 
     def test_non_official_manifest_host_is_rejected(self) -> None:
-        configuration = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "kustomization.yaml")
+        configuration = bootstrap.load_yaml(
+            bootstrap.ROOT / bootstrap.BOOTSTRAP / "kustomization.yaml"
+        )
         configuration["resources"][1] = (
             "https://example.test/argoproj/argo-cd/v3.5.2/manifests/install.yaml"
         )
 
         with self.assertRaisesRegex(ValueError, "official versioned install manifest"):
-            argocd.argocd_version(configuration)
+            bootstrap.argocd_version(configuration)
 
     def test_unexpected_kustomization_field_is_rejected(self) -> None:
-        configuration = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "kustomization.yaml")
+        configuration = bootstrap.load_yaml(
+            bootstrap.ROOT / bootstrap.BOOTSTRAP / "kustomization.yaml"
+        )
         configuration["images"] = []
 
         with self.assertRaisesRegex(ValueError, "Invalid Argo CD Kustomize bootstrap"):
-            argocd.argocd_version(configuration)
+            bootstrap.argocd_version(configuration)
 
     def test_namespace_identity_is_exact(self) -> None:
-        namespace = argocd.load_yaml(argocd.ROOT / argocd.BOOTSTRAP / "namespace.yaml")
+        namespace = bootstrap.load_yaml(bootstrap.ROOT / bootstrap.BOOTSTRAP / "namespace.yaml")
         changed = copy.deepcopy(namespace)
         changed["metadata"]["labels"]["app.kubernetes.io/managed-by"] = "another-owner"
 
-        argocd.validate_namespace(namespace)
+        bootstrap.validate_namespace(namespace)
         with self.assertRaisesRegex(ValueError, "namespace identity"):
-            argocd.validate_namespace(changed)
+            bootstrap.validate_namespace(changed)
 
     def test_bootstrap_preview_contains_apply_then_bounded_rollouts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             state_root = Path(temporary).resolve()
-            commands = argocd.commands("bootstrap", state_root=state_root)
+            commands = bootstrap.commands("bootstrap", state_root=state_root)
 
         self.assertEqual(len(commands), 10)
         self.assertEqual(
@@ -177,7 +186,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                 "--server-side",
                 "--force-conflicts",
                 "-k",
-                str(argocd.ROOT / argocd.BOOTSTRAP),
+                str(bootstrap.ROOT / bootstrap.BOOTSTRAP),
             ],
         )
         self.assertIn(str(state_root / ".local/perfeng-local.kubeconfig"), commands[1])
@@ -188,7 +197,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
 
     def test_health_preview_contains_only_controller_rollouts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            commands = argocd.commands("health", state_root=Path(temporary).resolve())
+            commands = bootstrap.commands("health", state_root=Path(temporary).resolve())
 
         self.assertEqual(len(commands), 8)
         self.assertEqual(
@@ -202,12 +211,12 @@ class ArgoCDBootstrapTests(unittest.TestCase):
         replacement = "10000000-0000-4000-8000-000000000002"
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.local_kind.execute"),
-            patch("scripts.argocd.local_kind.run", return_value=replacement) as run,
-            patch("scripts.argocd.argocd_status.wait_for_argocd") as wait,
+            patch.object(bootstrap.local_kind, "execute"),
+            patch.object(bootstrap.local_kind, "run", return_value=replacement) as run,
+            patch.object(bootstrap.status, "wait_for_argocd") as wait,
             redirect_stdout(io.StringIO()) as output,
         ):
-            status = argocd.main(
+            status = bootstrap.main(
                 [
                     "bootstrap",
                     "--execute",
@@ -228,9 +237,10 @@ class ArgoCDBootstrapTests(unittest.TestCase):
         uid = "10000000-0000-4000-8000-000000000001"
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.local_kind.execute"),
-            patch(
-                "scripts.argocd.local_kind.run",
+            patch.object(bootstrap.local_kind, "execute"),
+            patch.object(
+                bootstrap.local_kind,
+                "run",
                 side_effect=[
                     uid,
                     "",
@@ -242,7 +252,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                     self.namespace(),
                 ],
             ) as run,
-            patch("scripts.argocd.argocd_status.wait_for_argocd") as wait,
+            patch.object(bootstrap.status, "wait_for_argocd") as wait,
         ):
             args = [
                 "bootstrap",
@@ -252,8 +262,8 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                 "--expected-cluster-uid",
                 uid,
             ]
-            self.assertEqual(argocd.main(args), 0)
-            self.assertEqual(argocd.main(args), 0)
+            self.assertEqual(bootstrap.main(args), 0)
+            self.assertEqual(bootstrap.main(args), 0)
 
         applies = [call.args[0] for call in run.call_args_list if "apply" in call.args[0]]
         self.assertEqual(len(applies), 2)
@@ -265,14 +275,15 @@ class ArgoCDBootstrapTests(unittest.TestCase):
     def test_bootstrap_migrates_only_the_reviewed_legacy_namespace(self) -> None:
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.local_kind.execute") as cluster_health,
-            patch(
-                "scripts.argocd.local_kind.run",
-                side_effect=[self.namespace(argocd.LEGACY_OWNER), "", self.namespace()],
+            patch.object(bootstrap.local_kind, "execute") as cluster_health,
+            patch.object(
+                bootstrap.local_kind,
+                "run",
+                side_effect=[self.namespace(bootstrap.LEGACY_OWNER), "", self.namespace()],
             ) as run,
-            patch("scripts.argocd.argocd_status.wait_for_argocd") as wait,
+            patch.object(bootstrap.status, "wait_for_argocd") as wait,
         ):
-            argocd.execute("bootstrap", state_root=Path(temporary))
+            bootstrap.execute("bootstrap", state_root=Path(temporary))
 
         cluster_health.assert_called_once_with("health", Path(temporary).resolve())
         self.assertEqual(run.call_count, 3)
@@ -282,11 +293,11 @@ class ArgoCDBootstrapTests(unittest.TestCase):
     def test_health_is_read_only_and_requires_infrastructure_ownership(self) -> None:
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.local_kind.execute") as cluster_health,
-            patch("scripts.argocd.local_kind.run", return_value=self.namespace()) as run,
-            patch("scripts.argocd.argocd_status.wait_for_argocd") as wait,
+            patch.object(bootstrap.local_kind, "execute") as cluster_health,
+            patch.object(bootstrap.local_kind, "run", return_value=self.namespace()) as run,
+            patch.object(bootstrap.status, "wait_for_argocd") as wait,
         ):
-            argocd.execute("health", state_root=Path(temporary))
+            bootstrap.execute("health", state_root=Path(temporary))
 
         cluster_health.assert_called_once()
         self.assertEqual(run.call_count, 1)
@@ -296,35 +307,37 @@ class ArgoCDBootstrapTests(unittest.TestCase):
     def test_bootstrap_rejects_foreign_namespace_before_apply(self) -> None:
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.local_kind.execute"),
-            patch("scripts.argocd.local_kind.run", return_value=self.namespace("other")) as run,
-            patch("scripts.argocd.argocd_status.wait_for_argocd") as wait,
+            patch.object(bootstrap.local_kind, "execute"),
+            patch.object(bootstrap.local_kind, "run", return_value=self.namespace("other")) as run,
+            patch.object(bootstrap.status, "wait_for_argocd") as wait,
             self.assertRaisesRegex(ValueError, "unexpected owner"),
         ):
-            argocd.execute("bootstrap", state_root=Path(temporary))
+            bootstrap.execute("bootstrap", state_root=Path(temporary))
 
         run.assert_called_once()
         wait.assert_not_called()
 
     def test_namespace_validation_rejects_incomplete_new_and_legacy_identity(self) -> None:
         with self.assertRaisesRegex(ValueError, "namespace is missing"):
-            argocd.validate_live_namespace("")
+            bootstrap.validate_live_namespace("")
 
         incomplete = json.loads(self.namespace())
         del incomplete["metadata"]["labels"]["app.kubernetes.io/part-of"]
         with self.assertRaisesRegex(ValueError, "incomplete infrastructure ownership"):
-            argocd.validate_live_namespace(json.dumps(incomplete))
+            bootstrap.validate_live_namespace(json.dumps(incomplete))
 
-        legacy = json.loads(self.namespace(argocd.LEGACY_OWNER))
+        legacy = json.loads(self.namespace(bootstrap.LEGACY_OWNER))
         del legacy["metadata"]["labels"]["perfeng.io/purpose"]
         with self.assertRaisesRegex(ValueError, "invalid legacy ownership"):
-            argocd.validate_live_namespace(json.dumps(legacy), allow_legacy=True)
+            bootstrap.validate_live_namespace(json.dumps(legacy), allow_legacy=True)
 
     def test_cli_preview_is_offline(self) -> None:
+        from scripts import argocd
+
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("scripts.argocd.local_kind.run") as run,
+            patch.object(bootstrap.local_kind, "run") as run,
             redirect_stdout(output),
         ):
             result = argocd.main(["health", "--state-root", temporary])
@@ -341,7 +354,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
             patch.object(bootstrap, "commands") as commands,
             redirect_stdout(output),
         ):
-            result = argocd.main(["bootstrap", "--execute", "--state-root", temporary])
+            result = bootstrap.main(["bootstrap", "--execute", "--state-root", temporary])
 
         self.assertEqual(result, 0)
         execute.assert_called_once_with(
