@@ -104,7 +104,7 @@ stage_delegation_runtime() {
 # Arguments: $1 is the action, $2 the consumer, and $3 an optional private
 # reviewed operation file. Outputs JSON only after rechecking target identity.
 run_delegation() {
-  local action=$1 consumer=$2 operation=${3:-} evidence status
+  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff
   if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
   case "$action:$#" in
     configure:2|configure:3|health:2|health:3|withdraw:3) ;;
@@ -159,6 +159,13 @@ raise SystemExit(registered_main())
     exit "$status"
   fi
   check_managed_identity
+  if jq -e '.launchGate? | has("handoffReady")' "$RUNTIME/delegation.json" >/dev/null 2>&1; then
+    if cutoff=$(jq -er '.launchGate | select(.handoffReady) | .cutoff' "$RUNTIME/delegation.json"); then
+      [[ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" < "$cutoff" ]] ||
+        refuse 'The reviewed launch cutoff passed before handoff. Inspect the private delegation evidence.'
+    fi
+    exec 9>&-
+  fi
   cat -- "$RUNTIME/delegation.json"
 }
 

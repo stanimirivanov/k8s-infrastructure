@@ -6,6 +6,7 @@ import io
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -192,6 +193,110 @@ class MinimalDelegationTests(unittest.TestCase):
             )
             self.assertIs(job["spec"]["template"]["spec"]["automountServiceAccountToken"], False)
             self.assertEqual(job["metadata"]["namespace"], "qual-demo-apps")
+
+    def test_registered_preview_reviews_a_gated_window_with_an_exact_observer(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="original-uid",
+        )
+        reviewed = {
+            "target": target.reviewed_identity(),
+            "name": "neutral-attempt",
+            "namespace": "qual-demo-apps",
+            "deadlineSeconds": 60,
+            "launchWindowSeconds": 120,
+            "observer": {"kind": "User", "name": "deployment-observer"},
+            "podSpec": {
+                "containers": [
+                    {
+                        "name": "operation",
+                        "image": "probe@sha256:" + "1" * 64,
+                        "resources": {
+                            "requests": {"cpu": "50m", "memory": "64Mi"},
+                            "limits": {"cpu": "100m", "memory": "64Mi"},
+                        },
+                    }
+                ],
+            },
+        }
+        operation = load_operation(target, reviewed)
+        preview = minimal_delegation.preview(target, "configure", operation)["operation"]
+        self.assertEqual(preview["launchWindowSeconds"], 120)
+        self.assertNotEqual(
+            operation.digest,
+            load_operation(target, {**reviewed, "launchWindowSeconds": 121}).digest,
+        )
+        for invalid in (
+            {key: value for key, value in reviewed.items() if key != "observer"},
+            {**reviewed, "launchWindowSeconds": True},
+            {**reviewed, "launchWindowSeconds": 0},
+        ):
+            with self.assertRaisesRegex(ValueError, "launch window"):
+                load_operation(target, invalid)
+
+    def test_registered_gate_requires_a_live_private_channel_before_preparation(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="original-uid",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            reviewed = Path(directory) / "reviewed.json"
+            reviewed.write_text(
+                json.dumps(
+                    {
+                        "target": target.reviewed_identity(),
+                        "name": "neutral-attempt",
+                        "namespace": "qual-demo-apps",
+                        "deadlineSeconds": 60,
+                        "launchWindowSeconds": 120,
+                        "observer": {"kind": "User", "name": "deployment-observer"},
+                        "podSpec": {
+                            "containers": [
+                                {
+                                    "name": "operation",
+                                    "image": "probe@sha256:" + "1" * 64,
+                                    "resources": {
+                                        "requests": {"cpu": "50m", "memory": "64Mi"},
+                                        "limits": {"cpu": "100m", "memory": "64Mi"},
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                )
+            )
+            lock = Path(directory) / "target.lock"
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'exec 9>"$1"; shift; exec "$@"',
+                    "lock",
+                    str(lock),
+                    sys.executable,
+                    "-c",
+                    "from scripts.providers.local_kind.minimal_demo.delegation.cli import "
+                    "registered_main; raise SystemExit(registered_main())",
+                    "configure",
+                    target.consumer,
+                    target.name,
+                    "qual-demo/sandbox",
+                    "1" * 40,
+                    directory,
+                    "/unused",
+                    "original-uid",
+                    str(reviewed),
+                ],
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"live readiness descriptor", result.stderr)
+            self.assertEqual(list(Path(directory).glob("*.delegation-configure-*.json")), [])
 
     def test_registered_attempt_refuses_another_registration_or_replacement_cluster(self):
         reviewed = {
@@ -432,6 +537,137 @@ raise SystemExit(delegation.registered_main())
         self.assertEqual(evidence["jobUID"], observed_uid)
         self.assertEqual(evidence["observer"]["baselineResourceVersion"], "401")
 
+    def test_provider_preparation_reports_the_failure_that_closed_readiness(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="cluster-uid",
+        )
+        operation = minimal_delegation.qualification_operation(target, "probe@sha256:" + "1" * 64)
+        failed = CommandFailure("Typed provider failure", timed_out=True)
+
+        def prepare(*args, **kwargs):
+            raise failed
+
+        with (
+            self.assertRaises(CommandFailure) as result,
+            minimal_delegation.probe._preparing(target, operation, prepare),
+        ):
+            self.fail("Failed preparation furnished a challenge")
+        self.assertIs(result.exception, failed)
+
+    def test_scoped_watch_disconnect_or_error_closes_the_readiness_peer(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="cluster-uid",
+            kubeconfig=Path("/fixture"),
+        )
+        operation = minimal_delegation.qualification_operation(target, "probe@sha256:" + "1" * 64)
+        bookmark = {
+            "type": "BOOKMARK",
+            "object": {
+                "metadata": {
+                    "resourceVersion": "301",
+                    "annotations": {"k8s.io/initial-events-end": "true"},
+                }
+            },
+        }
+        popen = subprocess.Popen
+
+        def check(trailing):
+
+            def kubectl(_command, **kwargs):
+                kwargs["stdin"] = subprocess.PIPE
+                child = popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        f"import sys, time; print({json.dumps(bookmark)!r}, flush=True); "
+                        f"sys.stdin.read(1); {trailing}",
+                    ],
+                    **kwargs,
+                )
+                processes.append(child)
+                return child
+
+            processes = []
+            provider, observer = socket.socketpair()
+            with (
+                provider,
+                observer,
+                patch.object(minimal_delegation.probe.subprocess, "Popen", side_effect=kubectl),
+                minimal_delegation.probe._initial_watch(
+                    target, operation, "250", readiness=observer
+                ) as (require_live, initial),
+            ):
+                require_live()
+                self.assertEqual(initial, bookmark)
+                (child,) = processes
+                assert child.stdin is not None
+                child.stdin.write(b"1")
+                child.stdin.flush()
+                provider.settimeout(2)
+                self.assertEqual(provider.recv(1), b"")
+                with self.assertRaisesRegex(ValueError, "watch"):
+                    require_live()
+            self.assertIsNotNone(child.poll())
+
+        for trailing in ("", 'print(\'{"type":"ERROR"}\', flush=True); time.sleep(20)'):
+            with self.subTest(trailing=trailing):
+                check(trailing)
+
+    def test_neutral_impersonation_denial_uses_the_scoped_native_review(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="fixture-uid",
+            evidence=Path("/fixture"),
+        )
+
+        def review(client, args, documents):
+            self.assertIs(client, target)
+            self.assertEqual(args, ["create", "-f", "-", "-o", "json"])
+            self.assertEqual(
+                documents,
+                [
+                    {
+                        "apiVersion": "authorization.k8s.io/v1",
+                        "kind": "SelfSubjectAccessReview",
+                        "spec": {
+                            "resourceAttributes": {
+                                "verb": "impersonate",
+                                "group": "",
+                                "resource": "serviceaccounts",
+                                "namespace": "deployment",
+                                "name": "observer",
+                            }
+                        },
+                    }
+                ],
+            )
+            return json.dumps({"kind": "SelfSubjectAccessReview", "status": status})
+
+        for status in (
+            {"allowed": False},
+            {"allowed": True},
+            {"allowed": False, "evaluationError": "incomplete verdict"},
+        ):
+            with (
+                self.subTest(status=status),
+                patch.object(minimal_delegation.probe, "kube", side_effect=review),
+            ):
+                if status == {"allowed": False}:
+                    minimal_delegation.probe._deny_impersonation(target, "deployment", "observer")
+                else:
+                    with self.assertRaisesRegex(ValueError, "impersonat|evaluation"):
+                        minimal_delegation.probe._deny_impersonation(
+                            target, "deployment", "observer"
+                        )
+
     def test_observer_scope_requires_typed_denial_for_the_exact_raw_request(self):
         target = Target("qual-demo", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
         operation = minimal_delegation.qualification_operation(
@@ -659,6 +895,83 @@ raise SystemExit(delegation.registered_main())
                 )
                 with self.assertRaisesRegex(ValueError, "withdrawal"):
                     minimal_delegation.configure(target, operation)
+
+    def test_gated_withdrawal_retains_observation_until_the_late_job_is_accounted_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = RegisteredKindTarget(
+                "qual-demo",
+                "provider-sandbox",
+                registration="qual-demo/sandbox",
+                kube_system_uid="cluster-uid",
+                evidence=Path(directory),
+            )
+            operation = minimal_delegation.qualification_operation(
+                target,
+                "probe@sha256:" + "1" * 64,
+                observer={"kind": "User", "name": "deployment-observer"},
+                launch_window_seconds=120,
+            )
+            bindings = minimal_delegation.attempt_bindings(target, operation)
+            observer = next(
+                item for item in bindings if item["metadata"]["name"] == operation.observer_binding
+            )
+            stamp = {"uid": "observer-uid", "creationTimestamp": "2026-03-10T12:00:00Z"}
+            observer["metadata"].update(stamp, resourceVersion="99")
+            key = minimal_delegation.reference(observer)
+            present = {key: observer}
+            gate = minimal_delegation.launch_gate
+            gate.record(
+                gate.receipt_path(target, operation),
+                {
+                    **minimal_delegation.gate_identity(target, operation, "cluster-uid"),
+                    "launchGate": {
+                        "durationSeconds": 120,
+                        "observerBinding": stamp,
+                        "cutoff": "2026-03-10T12:02:00Z",
+                        "activationIntent": {"verifiedAt": "2026-03-10T12:00:02Z"},
+                    },
+                },
+            )
+            late_uid = None
+
+            def read_job(*_):
+                return {"metadata": {"uid": late_uid}} if late_uid is not None else None
+
+            def execution(*_):
+                return {"jobUID": late_uid, "podUIDs": ["pod-uid"] if late_uid else []}
+
+            def inventory(_, items):
+                keys = map(minimal_delegation.reference, items)
+                return {item: present[item] for item in keys if item in present}
+
+            def delete(_, item):
+                del present[minimal_delegation.reference(item)]
+
+            with (
+                patch.object(minimal_delegation.database_runtime, "inventory", inventory),
+                patch.object(minimal_delegation, "attempt_job", read_job),
+                patch.object(minimal_delegation, "withdrawal_job", execution),
+                patch.object(minimal_delegation, "delete_attempt_binding", side_effect=delete),
+                patch.object(minimal_delegation.probe, "allowed", return_value=False),
+            ):
+                with self.assertRaisesRegex(ValueError, "submission remains unresolved"):
+                    minimal_delegation.withdraw(target, operation, "cluster-uid")
+                self.assertIn(key, present)
+                path = minimal_delegation.withdrawal_path(target, operation)
+                partial = json.loads(path.read_text())
+                self.assertEqual(partial["lastCompletedPhase"], "launcher-revoked")
+                partial["lastCompletedPhase"] = "execution-rechecked"
+                path.write_text(json.dumps(partial))
+
+                with self.assertRaisesRegex(ValueError, "submission remains unresolved"):
+                    minimal_delegation.withdraw(target, operation, "cluster-uid")
+                self.assertIn(key, present)
+
+                late_uid = "terminal-job-uid"
+                receipt = minimal_delegation.withdraw(target, operation, "cluster-uid")
+                self.assertEqual(receipt["jobUID"], late_uid)
+                self.assertEqual(receipt["podUIDs"], ["pod-uid"])
+                self.assertNotIn(key, present)
 
     def test_observer_is_opt_in_and_exact_job_authority_is_bound_to_the_review(self):
         target = Target("qual-demo", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)

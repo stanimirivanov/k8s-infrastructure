@@ -81,6 +81,7 @@ class Operation:
     digest: str
     observer: dict | None = None
     target: dict[str, str] | None = None
+    launch_window_seconds: int | None = None
 
     @property
     def launcher(self) -> str:
@@ -174,7 +175,7 @@ def load_operation(target: DelegationTarget, value: dict) -> Operation:
             )
     if (
         not isinstance(value, dict)
-        or not required <= value.keys() <= required | {"observer"}
+        or not required <= value.keys() <= required | {"observer", "launchWindowSeconds"}
         or not isinstance(value["name"], str)
         or not re.fullmatch(r"[a-z][a-z0-9-]{0,48}[a-z0-9]", value["name"])
         or value["namespace"] not in namespaces(target)[:2]
@@ -185,6 +186,16 @@ def load_operation(target: DelegationTarget, value: dict) -> Operation:
     ):
         raise ValueError(
             "Select an explicit app/data Job attempt, 1-900 second deadline and reviewed PodSpec"
+        )
+    launch_window = value.get("launchWindowSeconds")
+    if "launchWindowSeconds" in value and (
+        reviewed_target is None
+        or "observer" not in value
+        or type(launch_window) is not int
+        or not 1 <= launch_window <= 900
+    ):
+        raise ValueError(
+            "A 1-900 second launch window requires a registered Job and reviewed observer"
         )
     pod = deepcopy(value["podSpec"])
     containers, init = pod.get("containers"), pod.get("initContainers", [])
@@ -229,6 +240,7 @@ def load_operation(target: DelegationTarget, value: dict) -> Operation:
         digest,
         observer,
         dict(reviewed_target) if reviewed_target is not None else None,
+        launch_window,
     )
     pod.update(
         serviceAccountName=operation.runtime,
@@ -358,7 +370,9 @@ def policy(
     ]
 
 
-def job_policy(target: DelegationTarget, operation: Operation) -> list[dict]:
+def job_policy(
+    target: DelegationTarget, operation: Operation, *, launch_cutoff: str | None = None
+) -> list[dict]:
     # The Job admission sees Kubernetes' auto-generated controller labels.
     # All other template metadata must be exactly the reviewed attempt label.
     marker = json.dumps({ATTEMPT_LABEL: operation.launcher})
@@ -411,6 +425,17 @@ def job_policy(target: DelegationTarget, operation: Operation) -> list[dict]:
         f"has(object.metadata.labels) && '{ATTEMPT_LABEL}' in object.metadata.labels"
         f" && object.metadata.labels['{ATTEMPT_LABEL}'] == '{operation.launcher}'"
     )
+    marker_checks = [(marked, "Demo launcher must submit its reviewed attempt marker")]
+    if operation.launch_window_seconds is not None:
+        # The Job storage handler wipes submitted metadata and stamps CREATE
+        # before invoking validating admission. Before readiness it stays shut.
+        window = (
+            "has(object.metadata.creationTimestamp)"
+            f" && timestamp(string(object.metadata.creationTimestamp)) < timestamp({json.dumps(launch_cutoff)})"
+            if launch_cutoff is not None
+            else "false"
+        )
+        marker_checks.insert(0, (window, "Demo launcher CREATE window is closed"))
     # The API server resolves params before matchConditions. Restrict actual
     # resource matching, and require the launcher to use the selected marker.
     return policy(
@@ -419,7 +444,7 @@ def job_policy(target: DelegationTarget, operation: Operation) -> list[dict]:
         ["jobs"],
         ("CREATE",),
         launcher,
-        [(marked, "Demo launcher must submit its reviewed attempt marker")],
+        marker_checks,
         namespace=operation.namespace,
     ) + policy(
         name,
@@ -586,7 +611,12 @@ def routine_quota(application: bool) -> dict:
     }
 
 
-def render(target: DelegationTarget, operation: Operation | None = None) -> list[dict]:
+def render(
+    target: DelegationTarget,
+    operation: Operation | None = None,
+    *,
+    launch_cutoff: str | None = None,
+) -> list[dict]:
     spaces = namespaces(target)
     ops = operations_namespace(target)
     documents = database_policy.objects(target, spaces)
@@ -745,7 +775,7 @@ def render(target: DelegationTarget, operation: Operation | None = None) -> list
                     "ServiceAccount", operation.runtime, ns, automountServiceAccountToken=False
                 ),
                 resource("PodTemplate", actor, ns, template={"spec": deepcopy(operation.pod)}),
-                *job_policy(target, operation),
+                *job_policy(target, operation, launch_cutoff=launch_cutoff),
                 resource(
                     "Role",
                     actor,

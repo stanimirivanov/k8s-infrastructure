@@ -1713,6 +1713,42 @@ exit 37
                 self.assertIn("watchdog", timed_out.stderr)
                 self.assertEqual(timed_out.stdout, "")
 
+    def test_gated_handoff_checks_cutoff_and_releases_the_target_lock_before_publication(self):
+        registration, arguments = self.applied_delegation_target()
+        record = json.loads(registration.read_text())
+        self.write_tool(
+            "uv",
+            """#!/bin/bash
+set -eu
+if [[ $1 == --no-config ]]; then shift; fi
+if [[ $1 == sync ]]; then exit 0; fi
+read -r cutoff < "$0.cutoff"
+printf '{"outcome":"configured","launchGate":{"handoffReady":true,"cutoff":"%s"}}\n' "$cutoff"
+""",
+        )
+        self.write_tool(
+            "cat",
+            """#!/bin/bash
+set -eu
+if [[ ${*: -1} == */delegation.json ]]; then
+  flock -n "$0.target-lock" true
+fi
+exec /usr/bin/cat "$@"
+""",
+        )
+        (self.bin / "cat.target-lock").symlink_to(record["lock"])
+        execute = (*arguments[:3], "configure", arguments[-1])
+        cutoff_path = self.bin / "uv.cutoff"
+        cutoff_path.write_text("2000-01-01T00:00:00Z\n", encoding="utf-8")
+        expired = self.operation("bash", *execute)
+        self.assertNotEqual(expired.returncode, 0)
+        self.assertIn("cutoff passed before handoff", expired.stderr)
+        self.assertEqual(expired.stdout, "")
+        cutoff_path.write_text("2099-01-01T00:00:00Z\n", encoding="utf-8")
+        ready = self.operation("bash", *execute)
+        self.assertEqual(ready.returncode, 0, ready.stderr)
+        self.assertTrue(json.loads(ready.stdout)["launchGate"]["handoffReady"])
+
     def test_delegation_executes_reviewed_source_when_the_checkout_changes_after_admission(self):
         # Use a local module that performs no Kubernetes operations. The drift is
         # introduced by the dependency launcher after the clean-HEAD check.
