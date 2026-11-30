@@ -5,7 +5,6 @@ from __future__ import annotations
 import ipaddress
 import json
 import sys
-import time
 import uuid
 from contextlib import redirect_stdout
 from dataclasses import dataclass
@@ -17,6 +16,11 @@ from ...capabilities.argo_workflows import cli as workflows
 from ...capabilities.database import assets as database_assets
 from ...capabilities.database import qualification as database_probe
 from ...capabilities.database import runtime as database
+from ...capabilities.delegated_argo import config as argo_config
+from ...capabilities.delegated_argo import policy as argo_policy
+from ...capabilities.delegated_argo import qualification as argo_probe
+from ...capabilities.delegated_argo import render as argo_render
+from ...capabilities.delegated_argo import runtime as argo_runtime
 from ...capabilities.delegated_argo.policy import resource
 from ...capabilities.network import assets as network_assets
 from ...capabilities.network import fixtures as network_fixtures
@@ -25,7 +29,6 @@ from ...capabilities.network import runtime as network
 from . import registered_audit, runtime
 from .kubernetes import kube
 from .minimal_demo import network as private_evidence
-from .minimal_demo.delegation.storage import PROBE_IMAGE
 from .profile import LABEL, Target
 
 PROFILE = "kind-recovery-qualification"
@@ -204,75 +207,68 @@ def qualify_database(target: QualificationTarget) -> dict:
 
 
 def qualify_workflows(target: QualificationTarget) -> dict:
-    """Run a neutral workflow on the existing pinned namespaced installer."""
-    namespace = workflows.NAMESPACE
-    command = [
-        "kubectl",
-        "--kubeconfig",
-        str(target.path("kubeconfig")),
-        "--context",
-        target.context,
-        "--namespace",
-        namespace,
-        "--request-timeout=30s",
+    """Install the existing managed Workflows authority and exercise owner approval."""
+    delegation = argo_config.Delegation(
+        target.consumer, (target.consumer + "-database-qual",), (argo_probe.FIXTURE,)
+    )
+    selected = argo_config.selection()["workflows"]
+    manifest = argo_config.parse_asset(workflows.download_manifest(selected), selected)
+    shared = [
+        item for item in manifest if item["kind"] in {"CustomResourceDefinition", "PriorityClass"}
     ]
-
-    def run(args: list[str], *, input_data: bytes | None = None) -> str:
-        return runtime.command(target, args, input_data=input_data)
-
-    workflows.operate_selected("bootstrap", workflows.ROOT, command, run)
-    subject = "qualification-executor"
-    role = resource(
-        "Role",
-        subject,
-        namespace,
-        rules=[
-            {
-                "apiGroups": ["argoproj.io"],
-                "resources": ["workflowtaskresults"],
-                "verbs": ["create", "patch"],
-            }
-        ],
+    for item in shared:
+        item["metadata"].setdefault("labels", {}).update(
+            argo_config.labels(delegation, shared=True)
+        )
+    schema = next(item for item in shared if item["metadata"]["name"] == "workflows.argoproj.io")
+    namespaces = [
+        resource("Namespace", name, None) for name in (delegation.controllers, delegation.managed)
+    ]
+    controllers = argo_render.controllers(
+        manifest, delegation.controllers, delegation, workflows=True
     )
-    binding = resource(
-        "RoleBinding",
-        subject,
-        namespace,
-        roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": subject},
-        subjects=[{"kind": "ServiceAccount", "name": subject, "namespace": namespace}],
-    )
-    name = "registered-neutral-qualification"
-    workflow = {
-        "apiVersion": "argoproj.io/v1alpha1",
-        "kind": "Workflow",
-        "metadata": {"name": name, "namespace": namespace},
-        "spec": {
-            "activeDeadlineSeconds": 120,
-            "entrypoint": "neutral",
-            "serviceAccountName": subject,
-            "nodeSelector": {"k8s-infrastructure.io/role": "worker", LABEL: target.consumer},
-            "templates": [
-                {
-                    "name": "neutral",
-                    "container": {"image": PROBE_IMAGE, "command": ["python", "-I", "-c", "pass"]},
-                }
+    roles = [
+        item
+        for item in argo_policy.delegated_roles(delegation)
+        if item["metadata"].get("namespace") == delegation.managed
+        and item["metadata"]["name"].startswith("release-")
+    ]
+    admission = argo_policy.admission(delegation, schema)
+    documents = argo_policy.stamp([*namespaces, *controllers, *roles, *admission], delegation)
+    argo_runtime.inventory(target, shared, documents, complete=False)
+    argo_runtime.write(target, [*namespaces, *shared])
+    for item in shared:
+        if item["kind"] == "CustomResourceDefinition":
+            kube(
+                target,
+                [
+                    "wait",
+                    "--for=condition=Established",
+                    "crd/" + item["metadata"]["name"],
+                    "--timeout=90s",
+                ],
+            )
+    argo_runtime.write(target, admission)
+    argo_runtime.verify_admission(target, admission)
+    argo_runtime.write(target, [*controllers, *roles])
+    for name in ("workflow-controller", "argo-server"):
+        kube(
+            target,
+            [
+                "-n",
+                delegation.controllers,
+                "rollout",
+                "status",
+                f"deployment/{name}",
+                "--timeout=150s",
             ],
-        },
+        )
+    return {
+        "version": selected["version"],
+        "managedNamespace": delegation.managed,
+        "approvedTemplate": argo_probe.FIXTURE,
+        **argo_probe.qualify_owner_workflow(target, delegation),
     }
-    kube(
-        target,
-        ["create", "-f", "-"],
-        [resource("ServiceAccount", subject, namespace), role, binding, workflow],
-    )
-    deadline = time.monotonic() + 150
-    while time.monotonic() < deadline:
-        status = database_probe.get(target, namespace, "workflow", name).get("status", {})
-        if status.get("phase") == "Succeeded":
-            return {"version": workflows.load_selection()["version"], "neutralExecution": True}
-        if status.get("phase") in {"Failed", "Error"}:
-            break
-        time.sleep(2)
-    raise ValueError("Neutral namespaced Workflow did not succeed")
 
 
 def qualify(target: QualificationTarget, approved_policy: Path) -> dict:

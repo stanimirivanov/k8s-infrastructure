@@ -8,7 +8,6 @@ import json
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
@@ -206,14 +205,10 @@ def validate_live_namespace(output: str, expected: dict[str, Any], *, allow_miss
 
 def commands(action: str, root: Path = ROOT, state_root: Path = ROOT) -> list[list[str]]:
     """Build target-bound bootstrap or health commands offline."""
-    return selected_commands(action, root, kubectl(state_root))
-
-
-def selected_commands(action: str, root: Path, kube: list[str]) -> list[list[str]]:
-    """Build the existing bounded sequence for an explicitly selected kubeconfig."""
     if action not in {"bootstrap", "health"}:
         raise ValueError("Unknown Argo Workflows action")
     validate_namespace(root)
+    kube = kubectl(state_root)
     result = [namespace_command(kube)]
     if action == "bootstrap":
         result.extend(
@@ -245,29 +240,26 @@ def selected_commands(action: str, root: Path, kube: list[str]) -> list[list[str
 def execute(action: str, root: Path = ROOT, state_root: Path = ROOT) -> None:
     """Check the target and ownership before bootstrapping or checking health."""
     state_root = local_kind.normalize_state_root(state_root)
-    validate_namespace(root)
-    local_kind.execute("health", state_root)
-    operate_selected(action, root, kubectl(state_root), local_kind.run)
-
-
-def operate_selected(action: str, root: Path, kube: list[str], run: Callable[..., str]) -> None:
-    """Reuse the pinned namespaced installer after the caller verifies target ownership."""
     expected = validate_namespace(root)
-    plan = selected_commands(action, root, kube)
-    current = run(plan[0])
+    local_kind.execute("health", state_root)
+    plan = commands(action, root, state_root)
+    current = local_kind.run(plan[0])
     validate_live_namespace(current, expected, allow_missing=action == "bootstrap")
     if action == "bootstrap":
-        data = download_manifest(load_selection(root))
-        if not current.strip() and (run(plan[1]).strip() or run(plan[2]).strip()):
+        selection = load_selection(root)
+        data = download_manifest(selection)
+        if not current.strip() and (
+            local_kind.run(plan[1]).strip() or local_kind.run(plan[2]).strip()
+        ):
             raise ValueError(
                 "Workflow CRDs or priority class already exist without an owned namespace"
             )
-        run(plan[3])
-        validate_live_namespace(run(plan[0]), expected, allow_missing=False)
-        run(plan[4], input_data=data)
-        validate_live_namespace(run(plan[5]), expected, allow_missing=False)
+        local_kind.run(plan[3])
+        validate_live_namespace(local_kind.run(plan[0]), expected, allow_missing=False)
+        local_kind.run(plan[4], input_data=data)
+        validate_live_namespace(local_kind.run(plan[5]), expected, allow_missing=False)
     for command in plan[-2:]:
-        run(command)
+        local_kind.run(command)
     print(f"Local Argo Workflows action completed: {action}")
 
 

@@ -110,7 +110,7 @@ run_registered_qualification() {
   stage_registered_runtime \
     clusters/local-kind/isolated-network-local/releases.json \
     clusters/local-kind/isolated-network-local/cilium-values.yaml \
-    clusters/local-kind/perfeng-local/addons/argo-workflows
+    clusters/local-kind/isolated-local/addons/argo/releases.json
   mkdir -- "$RUNTIME/tmp"
   (
     cd -- "$RUNTIME/source" || exit
