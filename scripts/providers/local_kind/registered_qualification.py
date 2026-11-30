@@ -1,0 +1,340 @@
+"""Qualify pinned substrate capabilities on one disposable registered target."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import sys
+import time
+import uuid
+from contextlib import redirect_stdout
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Event
+
+from ... import bootstrap_failure as failure
+from ...capabilities.argo_workflows import cli as workflows
+from ...capabilities.database import assets as database_assets
+from ...capabilities.database import qualification as database_probe
+from ...capabilities.database import runtime as database
+from ...capabilities.delegated_argo.policy import resource
+from ...capabilities.network import assets as network_assets
+from ...capabilities.network import fixtures as network_fixtures
+from ...capabilities.network import qualification as network_probe
+from ...capabilities.network import runtime as network
+from . import runtime
+from .kubernetes import kube
+from .minimal_demo import network as private_evidence
+from .minimal_demo.delegation.storage import PROBE_IMAGE
+from .profile import LABEL, Target
+
+PROFILE = "kind-recovery-qualification"
+
+
+@dataclass(frozen=True)
+class QualificationTarget(Target):
+    """Use a pinned capability profile over the launcher's registered connection."""
+
+    registration: str = ""
+    cluster: str = ""
+    provider_revision: str = ""
+    selected_kubeconfig: Path = Path()
+    expected_uid: str = ""
+    docker_host: str = ""
+
+    @property
+    def name(self) -> str:
+        return self.cluster
+
+    @property
+    def directory(self) -> Path:
+        return self.state_root
+
+    def path(self, suffix: str) -> Path:
+        if suffix == "kubeconfig":
+            return self.selected_kubeconfig
+        raise ValueError("Registered qualification uses its dedicated kubeconfig and evidence path")
+
+
+def target_identity(target: QualificationTarget) -> dict:
+    """Return one identity input without embedding access credentials."""
+    return {
+        "target": {
+            "registration": target.registration,
+            "clusterName": target.name,
+            "kubeSystemUid": target.expected_uid,
+        },
+        "context": target.context,
+        "profile": PROFILE,
+        "providerRevision": target.provider_revision,
+        "consumer": target.consumer,
+    }
+
+
+def verify_incarnation(target: QualificationTarget) -> None:
+    if runtime.incarnation(target) != target.expected_uid:
+        raise ValueError("Registered qualification target identity changed")
+
+
+def observe_nodes(target: QualificationTarget) -> dict:
+    kube(target, ["wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s"])
+    inventory = json.loads(kube(target, ["get", "nodes", "-o", "json"]))["items"]
+    expected = {target.name + "-" + role: role for role in ("control-plane", "worker")}
+    if {item["metadata"]["name"] for item in inventory} != set(expected):
+        raise ValueError("Registered qualification node inventory differs")
+    for item in inventory:
+        labels = item["metadata"]["labels"]
+        node_info = item["status"]["nodeInfo"]
+        if (
+            labels.get(LABEL) != target.consumer
+            or labels.get("k8s-infrastructure.io/role") != expected[item["metadata"]["name"]]
+            or node_info["architecture"] != "amd64"
+            or node_info["operatingSystem"] != "linux"
+            or node_info["kubeletVersion"] != "v1.35.0"
+        ):
+            raise ValueError("Registered qualification node role or selected runtime differs")
+    return {
+        item["metadata"]["name"]: {
+            "role": expected[item["metadata"]["name"]],
+            "capacity": item["status"]["capacity"],
+            "allocatable": item["status"]["allocatable"],
+        }
+        for item in inventory
+    }
+
+
+def qualify_network(target: QualificationTarget) -> dict:
+    """Install verified Cilium inputs and exercise the real loopback Gateway."""
+    network.require_fresh_cni(target)
+    shared, documents = network_assets.render(target, *network_assets.download())
+    network.install_apis(target, shared, documents)
+    network.apply_objects(target, [d for d in documents if d["kind"] != "Namespace"])
+    installed = network.observe(
+        target, shared, documents, source={"providerRevision": target.provider_revision}
+    )
+    nodes = observe_nodes(target)
+    network_probe.create_fixtures(target)
+    selected, foreign = network_fixtures.namespaces(target)
+    # Workload placement is checked independently of the rendered selectors.
+    for namespace in (selected, foreign):
+        for name in ("echo", "client"):
+            node = kube(
+                target, ["-n", namespace, "get", "pod", name, "-o", "jsonpath={.spec.nodeName}"]
+            ).strip()
+            if node != target.name + "-worker":
+                raise ValueError("Neutral network workload was placed outside the reviewed worker")
+    endpoint = f"http://echo.{selected}.svc.cluster.local:8080/status/200"
+    network_probe.expect_probe(target, selected, endpoint, (0, 200))
+    address = ipaddress.IPv4Address(
+        kube(
+            target, ["-n", selected, "get", "service", "echo", "-o", "jsonpath={.spec.clusterIP}"]
+        ).strip()
+    )
+    scoped_endpoint = f"http://{address}:8080/status/200"
+    network_probe.expect_probe(target, foreign, scoped_endpoint, (0, 200))
+    kube(target, ["create", "-f", "-"], network_fixtures.policies(target))
+    network_probe.expect_probe(target, selected, endpoint, (0, 200))
+    network_probe.expect_probe(target, foreign, scoped_endpoint, (28, 0))
+    hostname = "qualification.invalid"
+    tls = network_probe.tls(target, hostname)
+    # FleetIQ keeps the same worker listener for its later reviewed Gateway.
+    gateway = database_probe.get(target, selected, "gateway", "neutral-https")
+    database_probe.uid_delete(target, gateway)
+    kube(
+        target,
+        ["-n", selected, "wait", "--for=delete", "gateway/neutral-https", "--timeout=120s"],
+    )
+    for namespace in (selected, foreign):
+        obj = database_probe.get(target, namespace, "namespace", namespace)
+        database_probe.uid_delete(target, obj)
+        kube(target, ["wait", "--for=delete", f"namespace/{namespace}", "--timeout=120s"])
+    return {
+        "versions": {
+            "cilium": installed["ciliumVersion"],
+            "gatewayApi": installed["gatewayAPIVersion"],
+        },
+        "nodes": nodes,
+        "clusterDNS": True,
+        "crossNamespacePolicy": True,
+        "https": tls,
+        "qualificationGatewayRemoved": True,
+    }
+
+
+def qualify_database(target: QualificationTarget) -> dict:
+    """Check PostgreSQL read/write and the native retained-volume rebind."""
+    assets = database_assets.download()
+    groups = database_assets.render(target, assets)
+    documents = [item for group in groups.values() for item in group] + [
+        database_assets.storage_class(target)
+    ]
+    capacity = database.verify_driver(
+        target, assets["kind-storage"], docker_host=target.docker_host
+    )
+    installed = database.install_rendered(
+        target, groups, documents, capacity, source={"providerRevision": target.provider_revision}
+    )
+    namespace = target.consumer + "-database-qual"
+    kube(
+        target,
+        ["create", "-f", "-"],
+        [resource("Namespace", namespace, None), database_probe.cluster(target, namespace)],
+    )
+    primary = database_probe.primary(target, namespace)
+    marker = str(uuid.uuid4())
+    database_probe.sql(
+        target,
+        namespace,
+        primary,
+        f"CREATE TABLE neutral_persistence(marker text PRIMARY KEY); "
+        f"INSERT INTO neutral_persistence VALUES ('{marker}');",
+    )
+    if (
+        database_probe.sql(target, namespace, primary, "SELECT marker FROM neutral_persistence;")
+        != marker
+    ):
+        raise ValueError("Neutral PostgreSQL read returned a different marker")
+    retained = database_probe.retention(target, namespace, marker)
+    return {
+        "versions": installed["versions"],
+        "storageClass": installed["storageClass"],
+        "postgresReadWrite": True,
+        "retention": retained,
+    }
+
+
+def qualify_workflows(target: QualificationTarget) -> dict:
+    """Run a neutral workflow on the existing pinned namespaced installer."""
+    namespace = workflows.NAMESPACE
+    command = [
+        "kubectl",
+        "--kubeconfig",
+        str(target.path("kubeconfig")),
+        "--context",
+        target.context,
+        "--namespace",
+        namespace,
+        "--request-timeout=30s",
+    ]
+
+    def run(args: list[str], *, input_data: bytes | None = None) -> str:
+        return runtime.command(target, args, input_data=input_data)
+
+    workflows.operate_selected("bootstrap", workflows.ROOT, command, run)
+    subject = "qualification-executor"
+    role = resource(
+        "Role",
+        subject,
+        namespace,
+        rules=[
+            {
+                "apiGroups": ["argoproj.io"],
+                "resources": ["workflowtaskresults"],
+                "verbs": ["create", "patch"],
+            }
+        ],
+    )
+    binding = resource(
+        "RoleBinding",
+        subject,
+        namespace,
+        roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": subject},
+        subjects=[{"kind": "ServiceAccount", "name": subject, "namespace": namespace}],
+    )
+    name = "registered-neutral-qualification"
+    workflow = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {
+            "activeDeadlineSeconds": 120,
+            "entrypoint": "neutral",
+            "serviceAccountName": subject,
+            "nodeSelector": {"k8s-infrastructure.io/role": "worker", LABEL: target.consumer},
+            "templates": [
+                {
+                    "name": "neutral",
+                    "container": {"image": PROBE_IMAGE, "command": ["python", "-I", "-c", "pass"]},
+                }
+            ],
+        },
+    }
+    kube(
+        target,
+        ["create", "-f", "-"],
+        [resource("ServiceAccount", subject, namespace), role, binding, workflow],
+    )
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        status = database_probe.get(target, namespace, "workflow", name).get("status", {})
+        if status.get("phase") == "Succeeded":
+            return {"version": workflows.load_selection()["version"], "neutralExecution": True}
+        if status.get("phase") in {"Failed", "Error"}:
+            break
+        time.sleep(2)
+    raise ValueError("Neutral namespaced Workflow did not succeed")
+
+
+def qualify(target: QualificationTarget) -> dict:
+    """Record successful phases privately under the registered target lock."""
+    verify_incarnation(target)
+    receipt = target.directory / "substrate-qualification.json"
+    with receipt.open("x", encoding="utf-8"):
+        pass
+    evidence = {**target_identity(target), "outcome": "running", "capabilities": {}}
+    try:
+        private_evidence.save_receipt(receipt, evidence)
+        for name, run in (
+            ("network", qualify_network),
+            ("database", qualify_database),
+            ("workflows", qualify_workflows),
+        ):
+            with failure.phase(name, "dependency-failure"):
+                verify_incarnation(target)
+                evidence["capabilities"][name] = run(target)
+                private_evidence.save_receipt(receipt, evidence)
+        verify_incarnation(target)
+        evidence["outcome"] = "qualified"
+        private_evidence.save_receipt(receipt, evidence)
+    except (Exception, KeyboardInterrupt) as error:
+        safe = failure.evidence(error, "registered-substrate", "dependency-failure")
+        evidence.update(outcome="failed", failure=safe)
+        private_evidence.save_receipt(receipt, evidence)
+        raise failure.Failure(safe) from None
+    return evidence
+
+
+def main() -> int:
+    """Run after the registered launcher verifies plan, identity and lock."""
+    cancelled = Event()
+    try:
+        cluster, registration, revision, evidence, config, uid, host, port, consumer = sys.argv[1:]
+        target = QualificationTarget(
+            consumer=consumer,
+            docker_context="default",
+            state_root=Path(evidence),
+            profile="isolated-network-local",
+            https_port=int(port),
+            registration=registration,
+            cluster=cluster,
+            provider_revision=revision,
+            selected_kubeconfig=Path(config),
+            expected_uid=uid,
+            docker_host=host,
+        )
+        with (
+            runtime.registered_operation(9, cancelled),
+            runtime.deadline(900),
+            redirect_stdout(sys.stderr),
+        ):
+            result = qualify(target)
+        if not cancelled.is_set():
+            print(json.dumps(result, indent=2))
+            return 0
+    except failure.Failure as error:
+        print(json.dumps({"failure": error.evidence}), file=sys.stderr)
+    except (OSError, ValueError, KeyError, TypeError):
+        print(
+            "Registered substrate qualification refused. Inspect private evidence.", file=sys.stderr
+        )
+    return 143 if cancelled.is_set() else 1
