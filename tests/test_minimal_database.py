@@ -8,14 +8,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.consumer_profile import Target, identity
+from scripts.providers.local_kind.profile import Target, identity
 from tests import test_database
 
 
 class MinimalDatabaseTests(unittest.TestCase):
     def test_support_refuses_namespace_created_after_freshness_check(self):
-        from scripts import consumer_runtime, minimal_database
         from scripts.local_kind import CommandFailure
+        from scripts.providers.local_kind import runtime as consumer_runtime
+        from scripts.providers.local_kind.minimal_demo.database import (
+            qualification as minimal_database,
+        )
 
         target = Target("qual-db-test", "local-engine", Path("/tmp"), "minimal-demo", 18443)
         namespace = {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "cnpg-system"}}
@@ -38,7 +41,10 @@ class MinimalDatabaseTests(unittest.TestCase):
         api.assert_called_once()
 
     def test_failed_network_receipt_refuses_database_writes_and_preserves_receipt(self):
-        from scripts import bootstrap_failure, minimal_database
+        from scripts import bootstrap_failure
+        from scripts.providers.local_kind.minimal_demo.database import (
+            qualification as minimal_database,
+        )
 
         with TemporaryDirectory() as directory:
             target = Target("qual-db-test", "local-engine", Path(directory), "minimal-demo", 18443)
@@ -69,7 +75,7 @@ class MinimalDatabaseTests(unittest.TestCase):
                     minimal_database.minimal_bootstrap, "network_bootstrap", return_value=(cold, [])
                 ),
                 patch.object(minimal_database.runtime, "incarnation", return_value="owned"),
-                patch("scripts.consumer_runtime.command") as command,
+                patch("scripts.providers.local_kind.runtime.command") as command,
                 self.assertRaises(bootstrap_failure.Failure) as refused,
             ):
                 minimal_database.qualify(target, {}, "boot")
@@ -79,7 +85,11 @@ class MinimalDatabaseTests(unittest.TestCase):
             command.assert_not_called()
 
     def test_host_floor_failure_retains_its_own_phase_during_controller_startup(self):
-        from scripts import bootstrap_failure, host_admission, minimal_database
+        from scripts import bootstrap_failure
+        from scripts.capabilities.host_admission import policy as host_admission
+        from scripts.providers.local_kind.minimal_demo.database import (
+            qualification as minimal_database,
+        )
 
         def start_controller(qualification):
             qualification.manifests["cert-manager"] = {}
@@ -149,7 +159,10 @@ class MinimalDatabaseTests(unittest.TestCase):
                 self.assertEqual(refused.exception.evidence, receipt["failure"])
 
     def test_staged_envelope_accounts_retained_network_fixtures(self):
-        from scripts import database_assets, minimal_database_resources
+        from scripts.capabilities.database import assets as database_assets
+        from scripts.providers.local_kind.minimal_demo.database import (
+            resources as minimal_database_resources,
+        )
 
         target = Target("qual-db-test", "local-engine", Path("/tmp"), "minimal-demo", 18443)
         groups = database_assets.render(target, test_database.DatabaseTests().sources())
@@ -162,7 +175,10 @@ class MinimalDatabaseTests(unittest.TestCase):
         self.assertEqual(report["oneReplacementByController"]["cert-manager"]["worker"], worker)
 
     def test_initializer_peak_uses_only_the_reviewed_extra_memory(self):
-        from scripts import database_assets, minimal_database_resources
+        from scripts.capabilities.database import assets as database_assets
+        from scripts.providers.local_kind.minimal_demo.database import (
+            resources as minimal_database_resources,
+        )
 
         target = Target("qual-db-test", "local-engine", Path("/tmp"), "minimal-demo", 18443)
         groups = database_assets.render(target, test_database.DatabaseTests().sources())
@@ -180,7 +196,9 @@ class MinimalDatabaseTests(unittest.TestCase):
             minimal_database_resources.rendered_bounds(target, groups)
 
     def test_replacement_starts_only_after_old_pod_and_replica_drain(self):
-        from scripts.minimal_database import restart_controller
+        from scripts.providers.local_kind.minimal_demo.database.qualification import (
+            restart_controller,
+        )
 
         target = Target("qual-db-test", "local-engine", Path("/tmp"), "minimal-demo", 18443)
         deployment = {"metadata": {"name": "barman-cloud", "namespace": "cnpg-system"}}
@@ -225,7 +243,13 @@ class MinimalDatabaseTests(unittest.TestCase):
             pod = {"metadata": {"uid": "old-pod"}}
             return json.dumps({"items": [pod] if observations.count(["get", "pods"]) == 1 else []})
 
-        with patch("scripts.minimal_database.kube", side_effect=api), patch("time.sleep"):
+        with (
+            patch(
+                "scripts.providers.local_kind.minimal_demo.database.qualification.kube",
+                side_effect=api,
+            ),
+            patch("time.sleep"),
+        ):
             restart_controller(
                 target, deployment, "deployment", "old-pod", lambda: observations.append("drained")
             )
@@ -235,8 +259,8 @@ class MinimalDatabaseTests(unittest.TestCase):
         self.assertEqual(desired, 1)
 
     def test_controller_admission_normalizes_api_quantities_and_refuses_generated_sidecar(self):
-        from scripts import database_assets
-        from scripts.minimal_database import admit_pod
+        from scripts.capabilities.database import assets as database_assets
+        from scripts.providers.local_kind.minimal_demo.database.qualification import admit_pod
 
         target = Target("qual-db-test", "local-engine", Path("/tmp"), "minimal-demo", 18443)
         groups = database_assets.render(target, test_database.DatabaseTests().sources())
@@ -254,7 +278,9 @@ class MinimalDatabaseTests(unittest.TestCase):
             return json.dumps(pod)
 
         injected = False
-        with patch("scripts.minimal_database.kube", side_effect=api):
+        with patch(
+            "scripts.providers.local_kind.minimal_demo.database.qualification.kube", side_effect=api
+        ):
             self.assertEqual(admit_pod(target, deployment)["effectiveLimits"]["memory"], 134217728)
             injected = True
             with self.assertRaisesRegex(ValueError, "lacks finite"):

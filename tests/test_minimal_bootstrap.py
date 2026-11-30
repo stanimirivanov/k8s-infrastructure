@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from scripts import minimal_bootstrap as bootstrap
-from scripts.consumer_profile import Target
+from scripts.providers.local_kind.minimal_demo import bootstrap
+from scripts.providers.local_kind.profile import Target
 
 
 class AdmissionTests(unittest.TestCase):
@@ -45,8 +45,8 @@ class AdmissionTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts.database_assets import RELEASE_PATH
-        from scripts.delegated_argo_config import SELECTION_PATH
+        from scripts.capabilities.database.assets import RELEASE_PATH
+        from scripts.capabilities.delegated_argo.config import SELECTION_PATH
         from tests.test_host_admission import request
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo", 18443)
@@ -78,7 +78,7 @@ class AdmissionTests(unittest.TestCase):
                     load.assert_not_called()
 
     def test_reservation_needs_full_35gib_plus_filesystem_floor(self):
-        from scripts import host_admission
+        from scripts.capabilities.host_admission import policy as host_admission
         from tests.test_host_admission import observation, request
 
         value = request()
@@ -133,7 +133,7 @@ class BootstrapTests(unittest.TestCase):
         import json
         from unittest.mock import patch
 
-        from scripts.consumer_profile import load_profile
+        from scripts.providers.local_kind.profile import load_profile
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
         image = load_profile(name="minimal-demo")["nodeImage"]
@@ -243,7 +243,8 @@ class BootstrapTests(unittest.TestCase):
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
         with patch(
-            "scripts.consumer_runtime.prerequisites", side_effect=AssertionError("provider touched")
+            "scripts.providers.local_kind.runtime.prerequisites",
+            side_effect=AssertionError("provider touched"),
         ):
             with self.assertRaises(ValueError):
                 bootstrap.create(target, {}, "host")
@@ -255,8 +256,8 @@ class NetworkContinuationTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts import consumer_state
-        from scripts.consumer_profile import identity
+        from scripts.providers.local_kind import state as consumer_state
+        from scripts.providers.local_kind.profile import identity
         from tests.test_host_admission import observation, request
 
         with TemporaryDirectory() as root, ExitStack() as stack:
@@ -344,14 +345,17 @@ class NetworkContinuationTests(unittest.TestCase):
                 ("tooling_metrics", []),
                 ("time.time", 1001),
             ]:
-                stack.enter_context(patch(f"scripts.minimal_bootstrap.{name}", return_value=result))
+                stack.enter_context(patch(f"{bootstrap.__name__}.{name}", return_value=result))
+            stack.enter_context(patch.object(bootstrap.host, "observe", side_effect=observe))
             stack.enter_context(
-                patch("scripts.minimal_bootstrap.host.observe", side_effect=observe)
+                patch(
+                    "scripts.providers.local_kind.minimal_demo.docker.read_journals",
+                    return_value=journals,
+                )
             )
             stack.enter_context(
-                patch("scripts.bounded_docker.read_journals", return_value=journals)
+                patch("scripts.providers.local_kind.lifecycle.owned", return_value=owner)
             )
-            stack.enter_context(patch("scripts.consumer_lifecycle.owned", return_value=owner))
             result, retained = bootstrap.network_bootstrap(target, value, observed["hostId"])
             self.assertEqual(retained, journals)
             self.assertEqual(
@@ -375,8 +379,8 @@ class NetworkContinuationTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts import consumer_state
-        from scripts.consumer_profile import identity
+        from scripts.providers.local_kind import state as consumer_state
+        from scripts.providers.local_kind.profile import identity
         from tests.test_host_admission import request
 
         with TemporaryDirectory() as root:
@@ -409,7 +413,7 @@ class NetworkContinuationTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts import consumer_state
+        from scripts.providers.local_kind import state as consumer_state
 
         with TemporaryDirectory() as root:
             target = Target("qual-demo", "default", Path(root), "minimal-demo", 18443)
@@ -431,8 +435,8 @@ class CreationTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts import consumer_state
-        from scripts.consumer_profile import Target
+        from scripts.providers.local_kind import state as consumer_state
+        from scripts.providers.local_kind.profile import Target
         from tests.test_host_admission import observation, request
 
         with TemporaryDirectory() as root, ExitStack() as stack:
@@ -453,10 +457,12 @@ class CreationTests(unittest.TestCase):
                 ("host.mem_available", 20 * 1024**3),
                 ("time.time", 1001),
             ]:
-                stack.enter_context(patch("scripts.minimal_bootstrap." + name, return_value=result))
-            stack.enter_context(patch("scripts.bounded_docker.prepare", return_value={}))
+                stack.enter_context(patch(f"{bootstrap.__name__}.{name}", return_value=result))
+            stack.enter_context(
+                patch("scripts.providers.local_kind.minimal_demo.docker.prepare", return_value={})
+            )
             runner = stack.enter_context(
-                patch("scripts.minimal_bootstrap.run_kind", side_effect=ValueError("kind failed"))
+                patch.object(bootstrap, "run_kind", side_effect=ValueError("kind failed"))
             )
             with self.assertRaisesRegex(ValueError, "dependency-failure"):
                 bootstrap.create(target, value, observed["hostId"])
@@ -476,8 +482,8 @@ class CreationTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts import consumer_state
-        from scripts.consumer_profile import Target
+        from scripts.providers.local_kind import state as consumer_state
+        from scripts.providers.local_kind.profile import Target
         from tests.test_host_admission import observation, request
 
         for foreign, stuck_sampler in ((False, False), (True, False), (False, True)):
@@ -556,17 +562,15 @@ class CreationTests(unittest.TestCase):
                         },
                     ),
                 ]:
-                    stack.enter_context(
-                        patch("scripts.minimal_bootstrap." + name, return_value=result)
-                    )
-                stack.enter_context(patch("scripts.bounded_docker.prepare", return_value={}))
+                    stack.enter_context(patch(f"{bootstrap.__name__}.{name}", return_value=result))
                 stack.enter_context(
-                    patch("scripts.minimal_bootstrap.run_kind", side_effect=run_kind)
-                )
-                if stuck_sampler:
-                    sampler = stack.enter_context(
-                        patch("scripts.minimal_bootstrap.threading.Thread")
+                    patch(
+                        "scripts.providers.local_kind.minimal_demo.docker.prepare", return_value={}
                     )
+                )
+                stack.enter_context(patch.object(bootstrap, "run_kind", side_effect=run_kind))
+                if stuck_sampler:
+                    sampler = stack.enter_context(patch.object(bootstrap.threading, "Thread"))
                     sampler.return_value.is_alive.return_value = True
                     with self.assertRaisesRegex(ValueError, "timeout"):
                         bootstrap.qualify(target, value, observed["hostId"])
@@ -590,7 +594,9 @@ class CreationTests(unittest.TestCase):
         from unittest.mock import patch
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
-        with patch("scripts.consumer_state.load", side_effect=AssertionError("state accessed")):
+        with patch(
+            "scripts.providers.local_kind.state.load", side_effect=AssertionError("state accessed")
+        ):
             with self.assertRaisesRegex(ValueError, "confirm-delete"):
                 bootstrap.down(target, "other-target")
 
@@ -599,7 +605,7 @@ class CreationTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts import consumer_state
+        from scripts.providers.local_kind import state as consumer_state
 
         for unexpected in (False, True):
             with self.subTest(unexpected=unexpected), TemporaryDirectory() as root:
@@ -618,17 +624,17 @@ class CreationTests(unittest.TestCase):
                 bootstrap.write_receipt(target, {"nonce": owner["nonce"], "phase": "partial"})
                 responses = [("b" * 64 if unexpected else identifier), "", ""]
                 with (
-                    patch(
-                        "scripts.minimal_bootstrap.runtime.prerequisites",
+                    patch.object(
+                        bootstrap.runtime,
+                        "prerequisites",
                         return_value=owner["endpoint"],
                     ),
-                    patch(
-                        "scripts.minimal_bootstrap.runtime.inspect_node",
+                    patch.object(
+                        bootstrap.runtime,
+                        "inspect_node",
                         return_value={"id": identifier},
                     ),
-                    patch(
-                        "scripts.minimal_bootstrap.runtime.command", side_effect=responses
-                    ) as command,
+                    patch.object(bootstrap.runtime, "command", side_effect=responses) as command,
                 ):
                     if unexpected:
                         with self.assertRaisesRegex(ValueError, "Unrecorded"):

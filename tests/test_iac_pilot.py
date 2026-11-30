@@ -9,8 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts import iac_pilot
-from scripts.iac_pilot_state import DOCKER_ENDPOINT, Target
+from scripts.providers.local_kind.iac_pilot import cli as iac_pilot
+from scripts.providers.local_kind.iac_pilot.state import DOCKER_ENDPOINT, Target
 
 
 class PilotPreviewTests(unittest.TestCase):
@@ -43,11 +43,11 @@ class PilotLifecycleTests(unittest.TestCase):
         self.output = ""
         self.daemon = "laptop-daemon"
         self.initialize = iac_pilot.Runtime.initialize
-        self.enterContext(patch("scripts.iac_pilot.Path.home", return_value=home))
+        self.enterContext(patch.object(Path, "home", return_value=home))
         self.enterContext(
-            patch("scripts.iac_pilot.Runtime.initialize", return_value="pinned-module")
+            patch.object(iac_pilot.Runtime, "initialize", return_value="pinned-module")
         )
-        self.enterContext(patch("scripts.iac_pilot.Runtime.preflight"))
+        self.enterContext(patch.object(iac_pilot.Runtime, "preflight"))
         self.enterContext(patch("scripts.local_kind.run", side_effect=self.native))
 
     def invoke(self, action, *, digest=None, success=True, profile="pilot", expected_uid=None):
@@ -371,7 +371,10 @@ class PilotLifecycleTests(unittest.TestCase):
         self.plan_action = "create"
         with (
             patch.object(iac_pilot.Runtime, "initialize", self.initialize),
-            patch("scripts.iac_pilot_runtime.PACKAGE_DIGEST", hashlib.sha256(payload).hexdigest()),
+            patch(
+                "scripts.providers.local_kind.iac_pilot.runtime.PACKAGE_DIGEST",
+                hashlib.sha256(payload).hexdigest(),
+            ),
         ):
             self.invoke("plan-create")
             saved = self.read_record("create-plan")
@@ -467,8 +470,8 @@ class PilotLifecycleTests(unittest.TestCase):
         self.plan_action = "create"
         self.invoke("plan-create", profile="retained-434")
         self.assertEqual(self.target.context, "kind-perfeng-retained-434")
-        with patch(
-            "scripts.iac_pilot.Runtime.publish_config", side_effect=ValueError("Interrupted")
+        with patch.object(
+            iac_pilot.Runtime, "publish_config", side_effect=ValueError("Interrupted")
         ):
             self.invoke(
                 "apply-create",

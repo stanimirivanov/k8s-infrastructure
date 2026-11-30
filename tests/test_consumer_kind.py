@@ -13,12 +13,16 @@ from unittest.mock import patch
 
 import yaml
 
-from scripts import consumer_lifecycle as lifecycle
-from scripts import consumer_runtime as runtime
-from scripts import consumer_state as state
-from scripts.consumer_kind import main
-from scripts.consumer_profile import LABEL, Target, configuration, identity, load_profile
 from scripts.local_kind import run
+from scripts.providers.local_kind import lifecycle, runtime, state
+from scripts.providers.local_kind.cli import main
+from scripts.providers.local_kind.profile import (
+    LABEL,
+    Target,
+    configuration,
+    identity,
+    load_profile,
+)
 
 UID = "b0d8f12d-42ad-4eea-9303-ffaba205b01b"
 ENDPOINT = "unix:///var/run/docker.sock"
@@ -187,7 +191,10 @@ class ConsumerTests(unittest.TestCase):
             sleep.assert_not_called()
 
     def test_full_profile_capability_previews_are_offline(self):
-        from scripts import consumer_kind, database, delegated_argo, network
+        from scripts.capabilities.database import cli as database
+        from scripts.capabilities.delegated_argo import cli as delegated_argo
+        from scripts.capabilities.network import cli as network
+        from scripts.providers.local_kind import cli as consumer_kind
 
         full = Target("neutral", "local-engine", self.root, "isolated-network-full-local", 18443)
         delegation = self.root / "delegation.json"
@@ -314,8 +321,11 @@ class ConsumerTests(unittest.TestCase):
 
         mocks["capacity"].side_effect = capacity
         with (
-            patch("scripts.network_runtime.listener_available") as listener,
-            patch("scripts.network_runtime.install", side_effect=lambda _: events.append("cni")),
+            patch("scripts.capabilities.network.runtime.listener_available") as listener,
+            patch(
+                "scripts.capabilities.network.runtime.install",
+                side_effect=lambda _: events.append("cni"),
+            ),
             patch.object(lifecycle, "finish_creation", return_value={}) as finish,
         ):
             lifecycle.create(self.target)

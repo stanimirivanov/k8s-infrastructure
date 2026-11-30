@@ -7,15 +7,15 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import minimal_delegation
-from scripts.consumer_profile import LABEL, MINIMAL_PROFILE, Target
-from scripts.minimal_delegation_policy import (
+from scripts.providers.local_kind.minimal_demo.delegation import cli as minimal_delegation
+from scripts.providers.local_kind.minimal_demo.delegation.policy import (
     ATTEMPT_LABEL,
     OWNER_LABEL,
     RECONCILER,
     load_operation,
     render,
 )
+from scripts.providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
 
 
 class MinimalDelegationTests(unittest.TestCase):
@@ -290,7 +290,7 @@ class MinimalDelegationTests(unittest.TestCase):
         import json
         from unittest.mock import patch
 
-        from scripts.minimal_delegation import main
+        from scripts.providers.local_kind.minimal_demo.delegation.cli import main
 
         with tempfile.TemporaryDirectory() as directory:
             spec = Path(directory) / "operation.json"
@@ -333,7 +333,8 @@ class MinimalDelegationTests(unittest.TestCase):
             with (
                 contextlib.redirect_stdout(output),
                 patch(
-                    "scripts.consumer_runtime.command", side_effect=AssertionError("live access")
+                    "scripts.providers.local_kind.runtime.command",
+                    side_effect=AssertionError("live access"),
                 ),
             ):
                 self.assertEqual(main(args), 0)

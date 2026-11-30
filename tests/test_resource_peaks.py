@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import resource_peaks
+from scripts.providers.local_kind.minimal_demo import resource_peaks
 
 
 class KernelCountersTests(unittest.TestCase):
@@ -81,7 +81,7 @@ class CollectorBudgetTests(unittest.TestCase):
     def test_observation_refuses_unbounded_or_outside_collector_and_records_admitted_cost(self):
         from unittest.mock import patch
 
-        from scripts import host_observation
+        from scripts.capabilities.host_admission import observation as host_observation
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -130,7 +130,7 @@ class CollectorBudgetTests(unittest.TestCase):
 
 class PodInventoryTests(unittest.TestCase):
     def test_inventory_projects_exact_attempts_and_distinguishes_a_missing_init_status(self):
-        from scripts import peak_observation
+        from scripts.providers.local_kind.minimal_demo import peak_observation
 
         uid = "88776655-4433-2211-ffff-001122334455"
         node = "qual-demo-local-worker"
@@ -353,8 +353,8 @@ class NativeProcessBoundaryTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        from scripts import peak_observation
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
+        from scripts.providers.local_kind.minimal_demo import peak_observation
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -392,9 +392,10 @@ class NativeProcessBoundaryTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        from scripts import bootstrap_failure, peak_observation
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
+        from scripts import bootstrap_failure
         from scripts.local_kind import CommandFailure
+        from scripts.providers.local_kind.minimal_demo import peak_observation
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -420,7 +421,7 @@ class CollectionTests(unittest.TestCase):
     def collect_with_mocked_boundaries(self, *, duration=1800, interval=30, outcome="normal"):
         from unittest.mock import patch
 
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
         second = 1_000_000_000
         elapsed = 1
@@ -547,9 +548,17 @@ class ProvenanceTests(unittest.TestCase):
         import json
         from unittest.mock import patch
 
-        from scripts import bootstrap_failure, consumer_state, host_observation, minimal_bootstrap
-        from scripts.consumer_profile import MINIMAL_PROFILE, Target, identity, load_profile
-        from scripts.host_admission import digest
+        from scripts import bootstrap_failure
+        from scripts.capabilities.host_admission import observation as host_observation
+        from scripts.capabilities.host_admission.policy import digest
+        from scripts.providers.local_kind import state as consumer_state
+        from scripts.providers.local_kind.minimal_demo import bootstrap as minimal_bootstrap
+        from scripts.providers.local_kind.profile import (
+            MINIMAL_PROFILE,
+            Target,
+            identity,
+            load_profile,
+        )
         from tests.test_host_admission import request
 
         with tempfile.TemporaryDirectory() as directory:
@@ -603,7 +612,7 @@ class PrivateReceiptTests(unittest.TestCase):
     def invocation(root):
         import json
 
-        from scripts.host_admission import GIB, digest
+        from scripts.capabilities.host_admission.policy import GIB, digest
 
         private = root / ".local"
         private.mkdir()
@@ -662,7 +671,7 @@ class PrivateReceiptTests(unittest.TestCase):
             root = Path(directory)
             args, receipt, cold = self.invocation(root)
             output = io.StringIO()
-            from scripts import host_observation
+            from scripts.capabilities.host_admission import observation as host_observation
 
             with (
                 redirect_stdout(output),
@@ -699,8 +708,8 @@ class PrivateReceiptTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        from scripts import host_observation
-        from scripts.host_admission import GIB
+        from scripts.capabilities.host_admission import observation as host_observation
+        from scripts.capabilities.host_admission.policy import GIB
 
         for kind, resident in (("overlay", 0), ("ext4", 8 * GIB)):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
@@ -740,7 +749,7 @@ class PrivateReceiptTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        from scripts import host_observation
+        from scripts.capabilities.host_admission import observation as host_observation
 
         for stage in ("receipt-setup", "receipt-finalization", "success"):
             with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:

@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 from scripts import capacity_qualification as qualification
 from scripts import consumer_capacity
-from scripts.consumer_profile import LABEL, Target
 from scripts.node_capacity import envelope, quantity
+from scripts.providers.local_kind.profile import LABEL, Target
 
 
 class CapacityQualificationTests(unittest.TestCase):

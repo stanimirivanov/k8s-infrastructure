@@ -17,7 +17,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import NameOID
 
-from scripts import kubelet_serving, metrics_certificates, metrics_chart, resource_metrics
+from scripts.capabilities.resource_metrics import certificates as metrics_certificates
+from scripts.capabilities.resource_metrics import chart as metrics_chart
+from scripts.capabilities.resource_metrics import cli as resource_metrics
+from scripts.capabilities.resource_metrics import serving as kubelet_serving
 
 NOW = datetime(2026, 10, 14, 12, tzinfo=UTC)
 
@@ -177,8 +180,9 @@ class CertificateTests(unittest.TestCase):
     def test_unexpected_parser_details_are_not_printed_during_inspection(self) -> None:
         selected = request()
         with (
-            patch(
-                "scripts.metrics_certificates.review_request",
+            patch.object(
+                metrics_certificates,
+                "review_request",
                 side_effect=ValueError("untrusted-library-error-not-for-output"),
             ),
             redirect_stdout(io.StringIO()) as output,
@@ -330,10 +334,10 @@ class CertificateTests(unittest.TestCase):
             patch("scripts.local_kind.normalize_state_root", return_value=root),
             patch("scripts.local_kind.verify_local_docker"),
             patch("scripts.local_kind.verify_context"),
-            patch("scripts.resource_metrics.inventory", return_value=("cluster", [node()])),
+            patch.object(resource_metrics, "inventory", return_value=("cluster", [node()])),
             patch("scripts.local_kind.run", side_effect=lambda *_a, **_kw: next(values)) as run,
-            patch("scripts.metrics_certificates.serving_secret", return_value=secret),
-            patch("scripts.resource_metrics.datetime") as clock,
+            patch.object(metrics_certificates, "serving_secret", return_value=secret),
+            patch.object(resource_metrics, "datetime") as clock,
         ):
             clock.now.return_value = NOW
             with redirect_stdout(io.StringIO()) as output:
@@ -350,10 +354,10 @@ class CertificateTests(unittest.TestCase):
             patch("scripts.local_kind.normalize_state_root", return_value=root),
             patch("scripts.local_kind.verify_local_docker"),
             patch("scripts.local_kind.verify_context"),
-            patch("scripts.resource_metrics.inventory", return_value=("cluster", [node()])),
+            patch.object(resource_metrics, "inventory", return_value=("cluster", [node()])),
             patch("scripts.local_kind.run", return_value=json.dumps(secret)) as run,
-            patch("scripts.metrics_certificates.serving_secret") as issue,
-            patch("scripts.resource_metrics.datetime") as clock,
+            patch.object(metrics_certificates, "serving_secret") as issue,
+            patch.object(resource_metrics, "datetime") as clock,
             redirect_stdout(io.StringIO()) as output,
         ):
             clock.now.return_value = NOW
@@ -394,7 +398,7 @@ class RolloutTests(unittest.TestCase):
             return ""
 
         with (
-            patch("scripts.kubelet_serving.container_id", return_value=identity),
+            patch.object(kubelet_serving, "container_id", return_value=identity),
             patch("scripts.local_kind.run", side_effect=response) as run,
         ):
             kubelet_serving.enable(["kubectl"], [node()], lambda: None)
@@ -415,7 +419,7 @@ class RolloutTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 values = [content, "--tls-cert-file=/override" if failure == "flags" else ""]
                 with (
-                    patch("scripts.kubelet_serving.container_id", side_effect=["c" * 64, "d" * 64]),
+                    patch.object(kubelet_serving, "container_id", side_effect=["c" * 64, "d" * 64]),
                     patch("scripts.local_kind.run", side_effect=values) as run,
                 ):
                     with self.assertRaises(ValueError):
@@ -455,7 +459,7 @@ class RolloutTests(unittest.TestCase):
             return ""
 
         with (
-            patch("scripts.kubelet_serving.container_id", return_value="c" * 64),
+            patch.object(kubelet_serving, "container_id", return_value="c" * 64),
             patch("scripts.local_kind.run", side_effect=response) as run,
             self.assertRaisesRegex(ValueError, "Interrupted"),
         ):

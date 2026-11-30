@@ -9,12 +9,11 @@ from unittest.mock import patch
 
 import test_profile_transition as fixtures
 
-from scripts import consumer_runtime as native
-from scripts import consumer_transition_drill as drill
-from scripts import profile_transition_model as model
-from scripts import profile_transition_runtime as transition
-from scripts import profile_transition_state as store
-from scripts.consumer_profile import TRANSITION_TEST_PROFILE, Target
+from scripts.providers.local_kind import runtime as native
+from scripts.providers.local_kind.profile import TRANSITION_TEST_PROFILE, Target
+from scripts.providers.local_kind.transition import drill, model
+from scripts.providers.local_kind.transition import runtime as transition
+from scripts.providers.local_kind.transition import state as store
 
 
 class DrillFixture(fixtures.TransitionFixture):

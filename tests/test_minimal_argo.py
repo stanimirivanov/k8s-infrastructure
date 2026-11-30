@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from scripts import minimal_argo
+from scripts.providers.local_kind.minimal_demo.argo import cli as minimal_argo
 
 
 class MinimalArgoTests(unittest.TestCase):
@@ -36,11 +36,12 @@ class MinimalArgoTests(unittest.TestCase):
             )
             receipt.chmod(0o600)
             stack.enter_context(
-                patch("scripts.minimal_argo.bootstrap.network_operation", contextlib.nullcontext)
+                patch.object(minimal_argo.bootstrap, "network_operation", contextlib.nullcontext)
             )
             stack.enter_context(
-                patch(
-                    "scripts.minimal_argo.consumer_lifecycle.owned",
+                patch.object(
+                    minimal_argo.consumer_lifecycle,
+                    "owned",
                     return_value={
                         "phase": "provisioned",
                         "incarnation": "current",
@@ -48,7 +49,7 @@ class MinimalArgoTests(unittest.TestCase):
                     },
                 )
             )
-            command = stack.enter_context(patch("scripts.minimal_argo.kube"))
+            command = stack.enter_context(patch.object(minimal_argo, "kube"))
             output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             self.assertEqual(
                 1,
@@ -290,8 +291,9 @@ class MinimalArgoTests(unittest.TestCase):
                 "artifactDigest": fixture.read()["sourceArtifactDigest"],
             }
             with (
-                patch(
-                    "scripts.minimal_argo.resource_peaks.bind",
+                patch.object(
+                    minimal_argo.resource_peaks,
+                    "bind",
                     return_value=SimpleNamespace(
                         provenance=provenance,
                         initial_tooling={
@@ -304,7 +306,7 @@ class MinimalArgoTests(unittest.TestCase):
                         },
                     ),
                 ),
-                patch("scripts.minimal_argo.check_failure_events"),
+                patch.object(minimal_argo, "check_failure_events"),
             ):
                 peak = fixture.peak_receipt(history, {**provenance, "incarnation": "foreign"})
                 with self.assertRaisesRegex(ValueError, "peak receipt provenance"):
@@ -325,7 +327,9 @@ class MinimalArgoTests(unittest.TestCase):
             self.assertFalse(result["installedAcceptance"])
 
     def test_peak_receipt_refuses_truncated_cadence_and_inconsistent_native_summary(self):
-        from scripts import minimal_argo_qualification
+        from scripts.providers.local_kind.minimal_demo.argo import (
+            qualification as minimal_argo_qualification,
+        )
 
         with LifecycleFixture() as fixture:
             fixture.started()
@@ -349,7 +353,9 @@ class MinimalArgoTests(unittest.TestCase):
                 minimal_argo_qualification.peak_records(fixture.target, path, {})
 
     def test_peak_receipt_rejects_an_oversized_first_line(self):
-        from scripts import minimal_argo_qualification
+        from scripts.providers.local_kind.minimal_demo.argo import (
+            qualification as minimal_argo_qualification,
+        )
 
         with LifecycleFixture() as fixture:
             path = fixture.target.directory / "large.jsonl"
@@ -412,8 +418,8 @@ class LifecycleFixture(contextlib.ExitStack):
 
     def __init__(self):
         super().__init__()
-        from scripts.consumer_profile import Target
-        from scripts.delegated_argo_config import Delegation
+        from scripts.capabilities.delegated_argo.config import Delegation
+        from scripts.providers.local_kind.profile import Target
 
         root = Path(self.enter_context(tempfile.TemporaryDirectory()))
         (root / ".local").mkdir(mode=0o700)
@@ -433,22 +439,23 @@ class LifecycleFixture(contextlib.ExitStack):
         self.legacy_roles = []
         self.fences_closed = False
         self.enter_context(
-            patch("scripts.minimal_argo.minimal_argo_fence.set_closed", side_effect=self.fence)
+            patch.object(minimal_argo.minimal_argo_fence, "set_closed", side_effect=self.fence)
         )
         self.worker_pods = []
         self.pod_start_times = {}
         self.receipt = root / ".local/qual-argo-local.argo-lifecycle.json"
         self.enter_context(
-            patch("scripts.minimal_argo.bootstrap.network_operation", contextlib.nullcontext)
+            patch.object(minimal_argo.bootstrap, "network_operation", contextlib.nullcontext)
         )
         self.enter_context(
-            patch("scripts.minimal_argo.consumer_lifecycle.owned", return_value=self.owner)
+            patch.object(minimal_argo.consumer_lifecycle, "owned", return_value=self.owner)
         )
-        self.enter_context(patch("scripts.minimal_argo.kube", side_effect=self.command))
-        self.sleep = self.enter_context(patch("scripts.minimal_argo.time.sleep"))
+        self.enter_context(patch.object(minimal_argo, "kube", side_effect=self.command))
+        self.sleep = self.enter_context(patch.object(minimal_argo.time, "sleep"))
         self.enter_context(
-            patch(
-                "scripts.minimal_argo.runtime.read_readiness",
+            patch.object(
+                minimal_argo.runtime,
+                "read_readiness",
                 return_value=[
                     {
                         "role": "worker",
@@ -458,8 +465,9 @@ class LifecycleFixture(contextlib.ExitStack):
             )
         )
         self.enter_context(
-            patch(
-                "scripts.minimal_argo.runtime.node_identity",
+            patch.object(
+                minimal_argo.runtime,
+                "node_identity",
                 return_value={
                     f"{self.target.name}-worker": {
                         "name": f"{self.target.name}-worker",
@@ -469,17 +477,18 @@ class LifecycleFixture(contextlib.ExitStack):
                 },
             )
         )
-        self.enter_context(patch("scripts.minimal_argo.runtime.verify_nodes"))
-        self.enter_context(patch("scripts.minimal_argo.staged_images"))
+        self.enter_context(patch.object(minimal_argo.runtime, "verify_nodes"))
+        self.enter_context(patch.object(minimal_argo, "staged_images"))
         self.enter_context(
-            patch(
-                "scripts.minimal_argo.delegated_argo_runtime.namespaces_delegated", return_value={}
+            patch.object(
+                minimal_argo.delegated_argo_runtime, "namespaces_delegated", return_value={}
             )
         )
-        self.enter_context(patch("scripts.minimal_argo.delegated_argo_runtime.verify_admission"))
+        self.enter_context(patch.object(minimal_argo.delegated_argo_runtime, "verify_admission"))
         self.enter_context(
-            patch(
-                "scripts.minimal_argo.minimal_argo_fence.read_fence",
+            patch.object(
+                minimal_argo.minimal_argo_fence,
+                "read_fence",
                 return_value={"metadata": {"uid": "fence-uid"}},
             )
         )
@@ -503,7 +512,7 @@ class LifecycleFixture(contextlib.ExitStack):
             ("minimal_argo_fence.read_fence", {"return_value": {"metadata": {"uid": "fence-uid"}}}),
         )
         for name, kwargs in mocks:
-            stack.enter_context(patch("scripts.minimal_argo." + name, **kwargs))
+            stack.enter_context(patch(f"{minimal_argo.__name__}.{name}", **kwargs))
         return stack
 
     def fence(self, target, delegation, closed, *, expected_uid, freeze_gitops=False):
@@ -519,8 +528,8 @@ class LifecycleFixture(contextlib.ExitStack):
         return json.loads(self.receipt.read_text())
 
     def started(self, *, initializer=False):
-        from scripts.delegated_argo_config import labels
-        from scripts.host_admission import digest
+        from scripts.capabilities.delegated_argo.config import labels
+        from scripts.capabilities.host_admission.policy import digest
 
         records = {}
         for name, kind in CONTROLLERS.items():
@@ -599,7 +608,7 @@ class LifecycleFixture(contextlib.ExitStack):
         return minimal_argo.operate(self.target, self.delegation, action, 20, **kwargs)
 
     def peak_receipt(self, history, provenance):
-        from scripts import resource_peaks
+        from scripts.providers.local_kind.minimal_demo import resource_peaks
 
         record_id = str(uuid.uuid4())
         second = resource_peaks.SECOND

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import profile_transition_private as private
+from scripts.providers.local_kind.transition import private
 
 OPERATION = "a" * 32
 
