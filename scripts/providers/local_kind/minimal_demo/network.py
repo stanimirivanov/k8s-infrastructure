@@ -13,10 +13,8 @@ from pathlib import Path
 from typing import Literal
 
 from .... import bootstrap_failure as failure
-from .... import (
-    host_admission,
-    host_observation,
-)
+from ....capabilities.host_admission import observation as host_observation
+from ....capabilities.host_admission import policy as host_admission
 from ....capabilities.network import qualification as network_qualification
 from ....capabilities.network import resources
 from ....capabilities.network import runtime as network
