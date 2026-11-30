@@ -258,6 +258,7 @@ AUDIT_FLAGS = {
     f"--audit-policy-file={POLICY_FILE}",
     f"--audit-log-path={AUDIT_FILE}",
     "--audit-log-mode=blocking-strict",
+    "--audit-log-format=json",
     "--audit-log-maxsize=16",
     "--audit-log-maxbackup=4",
     "--audit-log-maxage=1",
