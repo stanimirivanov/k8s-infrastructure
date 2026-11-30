@@ -13,7 +13,8 @@ from .....capabilities.database import runtime as database_runtime
 from .....capabilities.database.assets import MANAGER
 from .....capabilities.database.qualification import cluster
 from .....capabilities.network.qualification import wait_condition
-from .....kubernetes import contains, kube, reference
+from .....kube.objects import contains, reference
+from ...kubernetes import kube
 from ...profile import Target
 from ...runtime import remaining_timeout
 

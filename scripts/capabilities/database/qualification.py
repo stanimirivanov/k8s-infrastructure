@@ -7,7 +7,8 @@ import json
 import time
 import uuid
 
-from ...kubernetes import kube, reference
+from ...kube.objects import reference
+from ...providers.local_kind.kubernetes import kube
 from ...providers.local_kind.profile import LABEL, Target
 from ...providers.local_kind.runtime import command
 from ..network.assets import selection as network_selection

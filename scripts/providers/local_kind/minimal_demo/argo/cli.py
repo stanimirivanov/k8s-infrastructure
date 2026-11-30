@@ -22,9 +22,10 @@ from .....capabilities.delegated_argo.config import Delegation, labels
 from .....capabilities.delegated_argo.render import render
 from .....capabilities.host_admission.policy import digest
 from .....capabilities.network.resources import EXTRA_MEMORY, ROLE, SYSTEM, normalized, pod_bounds
-from .....kubernetes import contains, kube, reference
+from .....kube.objects import contains, reference
 from ... import lifecycle as consumer_lifecycle
 from ... import runtime
+from ...kubernetes import kube
 from ...profile import MINIMAL_PROFILE, Target, identity
 from ...state import read_bounded
 from .. import bootstrap, peak_observation, resource_peaks

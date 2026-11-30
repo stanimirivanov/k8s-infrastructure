@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ...kubernetes import contains, fingerprint, kube, reference
+from ...kube.objects import contains, fingerprint, reference
 from ...providers.local_kind import lifecycle as consumer_lifecycle
 from ...providers.local_kind import runtime as consumer_runtime
+from ...providers.local_kind.kubernetes import kube
 from ...providers.local_kind.profile import MINIMAL_PROFILE, Target
 from ..network.runtime import (
     comparable_spec,

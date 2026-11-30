@@ -8,8 +8,9 @@ import time
 
 from .....capabilities.delegated_argo.config import Delegation
 from .....capabilities.delegated_argo.policy import resource, stamp
-from .....kubernetes import contains, kube, reference
+from .....kube.objects import contains, reference
 from .....local_kind import CommandFailure
+from ...kubernetes import kube
 from ...profile import Target
 
 FENCE_CONFIG = "argo-lifecycle-fence"
