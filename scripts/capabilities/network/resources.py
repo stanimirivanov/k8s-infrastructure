@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from ...kube.quantities import quantity as quantity
-from ...providers.local_kind.capacity.policy import envelope
-from ...providers.local_kind.profile import LABEL, Target, load_profile
+from ...providers.local_kind.profile import LABEL, Target, scheduler_envelopes
 
 ROLE = "k8s-infrastructure.io/role"
 MIB = 1024**2
@@ -162,8 +161,20 @@ def stage_fit(
     next_controller: str | None = None,
     fixtures: dict[str, list[dict]] | None = None,
 ) -> dict:
+    """Apply staged accounting to the kind target's scheduler envelopes."""
+    return stage_fit_with_envelopes(
+        scheduler_envelopes(target), stages, next_controller=next_controller, fixtures=fixtures
+    )
+
+
+def stage_fit_with_envelopes(
+    envelopes: dict[str, dict[str, int]],
+    stages: dict[str, dict],
+    *,
+    next_controller: str | None = None,
+    fixtures: dict[str, list[dict]] | None = None,
+) -> dict:
     """Apply scheduler requests and concurrent memory limits on each fixed node."""
-    budgets = load_profile(name=target.profile)["nodes"]
     results = {}
     for role, reserved in SYSTEM.items():
         cpu, mem_requests, mem_limits = reserved["cpu"], reserved["memory"], reserved["memory"]
@@ -181,14 +192,14 @@ def stage_fit(
             cpu += bounds["effectiveRequests"]["cpu"]
             mem_requests += bounds["effectiveRequests"]["memory"]
             mem_limits += bounds["effectiveLimits"]["memory"]
-        limit = envelope(budgets[role])
+        limit = envelopes[role]
         if cpu > limit["cpuMillicores"] or max(mem_requests, mem_limits) > limit["memoryBytes"]:
             raise ValueError(f"Cilium startup exceeds the {role} ledger envelope")
         results[role] = {
             "cpuRequestedMillicores": cpu,
             "memoryRequestedBytes": mem_requests,
             "activeMemoryLimitBytes": mem_limits,
-            "schedulerEnvelope": limit,
+            "schedulerEnvelope": limit.copy(),
         }
     return results
 
@@ -209,6 +220,13 @@ def controllers(documents: list[dict]) -> dict[str, dict]:
 
 
 def rendered_bounds(target: Target, documents: list[dict]) -> dict:
+    """Validate staged network bounds against the kind target's envelopes."""
+    return rendered_bounds_with_envelopes(scheduler_envelopes(target), documents)
+
+
+def rendered_bounds_with_envelopes(
+    envelopes: dict[str, dict[str, int]], documents: list[dict]
+) -> dict:
     """Validate every initial startup stage and one later replacement without surge."""
     accounted: dict[str, dict] = {}
     stages = {}
@@ -216,12 +234,13 @@ def rendered_bounds(target: Target, documents: list[dict]) -> dict:
     for name in CONTROLLERS:
         pod = workloads[name]["spec"]["template"]["spec"]
         accounted[name] = pod_bounds(pod)
-        stages[name] = stage_fit(target, accounted, next_controller=name)
+        stages[name] = stage_fit_with_envelopes(envelopes, accounted, next_controller=name)
     return {
         "pods": accounted,
         "startupByController": stages,
         "oneReplacementByController": {
-            name: stage_fit(target, accounted, next_controller=name) for name in CONTROLLERS
+            name: stage_fit_with_envelopes(envelopes, accounted, next_controller=name)
+            for name in CONTROLLERS
         },
         "systemReservation": SYSTEM,
         "systemCPULimitMillicores": SYSTEM_CPU_LIMIT,

@@ -2,7 +2,7 @@
 
 from .....capabilities.network import resources as network
 from .....capabilities.network.fixtures import workloads
-from ...profile import Target
+from ...profile import Target, scheduler_envelopes
 
 STARTUP = (
     "cert-manager-webhook",
@@ -52,7 +52,7 @@ def stage_fit(
                 },
             }
         )
-    return network.stage_fit(target, cilium, fixtures=by_role)
+    return network.stage_fit_with_envelopes(scheduler_envelopes(target), cilium, fixtures=by_role)
 
 
 def rendered_bounds(

@@ -9,7 +9,13 @@ from urllib.error import URLError
 
 import yaml
 
-from ...providers.local_kind.profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target, configuration
+from ...providers.local_kind.profile import (
+    MINIMAL_PROFILE,
+    NETWORK_PROFILES,
+    Target,
+    configuration,
+    scheduler_envelopes,
+)
 from ...runtime import diagnostics as bootstrap_failure
 from .assets import download, render, selection
 from .tls import validate_hostname
@@ -52,8 +58,8 @@ def main(argv: list[str] | None = None) -> int:
                                     "minimalDemoRequiredImages": resources.required_images(
                                         resources.controllers(documents), workloads(target)
                                     ),
-                                    "minimalDemoResourceEnvelope": resources.rendered_bounds(
-                                        target, documents
+                                    "minimalDemoResourceEnvelope": resources.rendered_bounds_with_envelopes(
+                                        scheduler_envelopes(target), documents
                                     ),
                                 },
                                 sort_keys=True,
