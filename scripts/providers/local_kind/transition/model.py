@@ -8,7 +8,8 @@ import json
 import re
 import uuid
 
-from ..capacity.policy import envelope, kubelet_configuration, quantity, reservations
+from ....kube.quantities import quantity
+from ..capacity.policy import envelope, kubelet_configuration, reservations
 from ..profile import (
     TRANSITION_TEST_PROFILE,
     Target,

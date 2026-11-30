@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-from .....capabilities.network.resources import quantity
+from .....kube.quantities import quantity
 from ...profile import Target, load_profile
 from .. import resource_peaks
 from ..peak_observation import ATTEMPT_LIMIT

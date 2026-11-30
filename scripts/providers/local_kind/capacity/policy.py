@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import copy
 import re
-from decimal import Decimal, localcontext
 from typing import Any
+
+from ....kube.quantities import quantity as quantity
 
 CPU_HEADROOM_M = 250
 MEMORY_HEADROOM = 512 * 1024**2
@@ -20,49 +21,6 @@ POLICY = "isolated-kind-allocatable.v1"
 
 class AllocatableMismatch(ValueError):
     """Valid observations whose scheduling envelope has not converged."""
-
-
-def quantity(value: object, *, cpu: bool = False, allow_zero: bool = False) -> int:
-    """Parse bounded Kubernetes CPU/memory quantities without float rounding.
-
-    Node status uses cores/millicores and bytes/binary units. Accept exact SI
-    subunits too, but refuse negative, non-finite, fractional base units and
-    unexpected encodings instead of silently rounding an unsafe observation.
-    """
-    if not isinstance(value, str) or len(value) > 40:
-        raise ValueError("Invalid node resource quantity")
-    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([a-zA-Z]*)", value)
-    if match is None:
-        raise ValueError("Invalid node resource quantity")
-    number, suffix = match.groups()
-    units = (
-        {"": 1000, "m": 1, "u": Decimal("0.001"), "n": Decimal("0.000001")}
-        if cpu
-        else {
-            "": 1,
-            "Ki": 1024,
-            "Mi": 1024**2,
-            "Gi": 1024**3,
-            "Ti": 1024**4,
-            "k": 1000,
-            "M": 1000**2,
-            "G": 1000**3,
-            "T": 1000**4,
-        }
-    )
-    if suffix not in units:
-        raise ValueError("Unsupported node resource quantity unit")
-    with localcontext() as context:
-        context.prec = 80  # Bounded 40-character observations and unit scaling stay exact.
-        result = Decimal(number) * units[suffix]
-    if (
-        result != result.to_integral_value()
-        or result < 0
-        or (result == 0 and not allow_zero)
-        or result > 2**63 - 1
-    ):
-        raise ValueError("Invalid or inexact node resource quantity")
-    return int(result)
 
 
 def envelope(budget: dict) -> dict[str, int]:

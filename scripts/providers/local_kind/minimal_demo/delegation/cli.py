@@ -18,8 +18,9 @@ from .....capabilities.database import runtime as database_runtime
 from .....capabilities.delegated_argo.policy import resource
 from .....capabilities.host_admission import observation as host_observation
 from .....capabilities.host_admission import policy as host_admission
-from .....capabilities.network.resources import pod_bounds, quantity
+from .....capabilities.network.resources import pod_bounds
 from .....kube.objects import reference
+from .....kube.quantities import quantity
 from ... import lifecycle as consumer_lifecycle
 from ... import runtime
 from ...capacity.policy import envelope

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...providers.local_kind.capacity.policy import envelope, quantity
+from ...kube.quantities import quantity as quantity
+from ...providers.local_kind.capacity.policy import envelope
 from ...providers.local_kind.profile import LABEL, Target, load_profile
 
 ROLE = "k8s-infrastructure.io/role"
