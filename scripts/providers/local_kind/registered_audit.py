@@ -56,6 +56,7 @@ class AuditScope:
         return f"system:serviceaccount:{self.creator_namespace}:{CREATOR}"
 
     def receipt(self) -> dict:
+        """Describe the exact reviewed audit scope in the evidence."""
         return {
             "namespace": self.namespace,
             "jobCreatorNamespace": self.creator_namespace,
@@ -531,11 +532,10 @@ def _binding(
     ]
 
 
-def _install_fixtures(target: QualificationTarget, scope: AuditScope) -> list[dict]:
+def _install_fixtures(target: QualificationTarget, scope: AuditScope, created: list[dict]) -> None:
     spaces = tuple(dict.fromkeys((scope.namespace, scope.creator_namespace)))
     if any(get(target, name, "namespace", name) for name in spaces):
         raise ValueError("Neutral audit qualification requires vacant approved namespaces")
-    created = []
     for name in spaces:
         result = json.loads(
             kube(
@@ -547,7 +547,12 @@ def _install_fixtures(target: QualificationTarget, scope: AuditScope) -> list[di
             )
         )
         [item] = result.get("items", [result])
-        if item["metadata"]["name"] != name or not _is_uid(item["metadata"].get("uid")):
+        if (
+            item.get("kind") != "Namespace"
+            or item.get("apiVersion") != "v1"
+            or item["metadata"]["name"] != name
+            or not _is_uid(item["metadata"].get("uid"))
+        ):
             raise ValueError("Neutral audit namespace was not created with its approved identity")
         created.append(item)
     kube(
@@ -587,7 +592,6 @@ def _install_fixtures(target: QualificationTarget, scope: AuditScope) -> list[di
             ),
         ],
     )
-    return created
 
 
 def _raw_create(client: RegisteredKindTarget, uri: str, body: dict) -> str:
@@ -762,12 +766,9 @@ def collect(
     _save_capture(destination / NATIVE_CAPTURE, data)
 
 
-def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
-    """Witness native Job admission and two read-only refreshes under the target lock."""
-    scope, digest = approved_scope(approved_policy)
-    node = _control_plane(target)
-    apiserver_uid = _check_apiserver(target, node, digest)
-    fixture_namespaces = _install_fixtures(target, scope)
+def _witness(
+    target: QualificationTarget, scope: AuditScope, digest: str, node: str, apiserver_uid: str
+) -> dict:
     primary = _issued_client(target)
     # The launcher's transient runtime also removes the token clients after a hard stop.
     with TemporaryDirectory(prefix=".audit-clients.") as path:
@@ -791,17 +792,6 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
         ):
             raise ValueError("Native audit completeness could not be established")
     _save_capture(target.directory / NATIVE_CAPTURE, data)
-    for namespace in fixture_namespaces:
-        uid_delete(target, namespace)
-        kube(
-            target,
-            [
-                "wait",
-                "--for=delete",
-                f"namespace/{namespace['metadata']['name']}",
-                "--timeout=120s",
-            ],
-        )
     return {
         **summary,
         "policySha256": digest,
@@ -818,5 +808,30 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
             "rotationDuringCapture": False,
         },
         "scope": scope.receipt(),
-        "fixturesRemoved": True,
     }
+
+
+def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
+    """Witness native Job admission and two read-only refreshes under the target lock."""
+    scope, digest = approved_scope(approved_policy)
+    node = _control_plane(target)
+    apiserver_uid = _check_apiserver(target, node, digest)
+    created: list[dict] = []
+    try:
+        _install_fixtures(target, scope, created)
+        evidence = _witness(target, scope, digest, node, apiserver_uid)
+    finally:
+        if created and runtime.incarnation(target) != target.expected_uid:
+            raise ValueError("Audit fixture cleanup requires the original cluster UID")
+        for namespace in reversed(created):
+            uid_delete(target, namespace)
+            kube(
+                target,
+                [
+                    "wait",
+                    "--for=delete",
+                    f"namespace/{namespace['metadata']['name']}",
+                    "--timeout=120s",
+                ],
+            )
+    return {**evidence, "fixturesRemoved": True}

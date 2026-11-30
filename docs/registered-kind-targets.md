@@ -360,8 +360,9 @@ If bootstrap stops, see the private `qualification.log` in the attempt and
 the `substrate-qualification.json` in the qualification evidence directory.
 Retry `bootstrap` with the same registration, live UID, provider pin and audit
 policy. Completed substrate phases are reused under the target lock. The
-first unfinished phase runs again, and Argo CD gets a new attempt. Inspect
-fixtures from an interrupted phase before retrying. Keep the target locked
+first unfinished phase runs again, and Argo CD gets a new attempt. If the
+native audit witness stops, cleanup uses the namespaces' captured creation
+UIDs. Inspect fixtures that survive an interruption before retrying. Keep the target locked
 during additional authorized diagnosis. A confirmed create that bound its UID
 remains eligible for a separately approved retirement if a capability cannot
 be recovered. The original saved create plan remains the input for resumed

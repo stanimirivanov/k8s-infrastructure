@@ -125,21 +125,49 @@ class NativeAuditEvidenceTest(unittest.TestCase):
             verify_capture(native_capture(), SCOPE, "0d160890-4b54-4fdc-b989-221ae0594d18")
 
 
-class AuditCollectionTest(unittest.TestCase):
+class RegisteredAuditTest(unittest.TestCase):
+    def target(self, state_dir: str) -> qualification.QualificationTarget:
+        return qualification.QualificationTarget(
+            consumer="qual-demo",
+            docker_context="default",
+            state_root=Path(state_dir),
+            profile="isolated-network-local",
+            https_port=18453,
+            registration="qualification/demo",
+            cluster="neutral-qualification",
+            provider_revision="a" * 40,
+            selected_kubeconfig=Path("/fixture/kubeconfig"),
+            expected_uid="7acdeebd-5c0d-4c59-b9d0-06e3a617c2ff",
+        )
+
+    def test_handled_audit_failure_removes_only_the_created_namespace(self):
+        namespace = {
+            "apiVersion": "v1",
+            "kind": "Namespace",
+            "metadata": {"name": NAMESPACE, "uid": UID},
+        }
+        audit = qualification.registered_audit
+        with TemporaryDirectory() as path:
+            target = self.target(path)
+            with (
+                patch.object(audit, "approved_scope", return_value=(SCOPE, "f" * 64)),
+                patch.object(audit, "_control_plane", return_value="a" * 64),
+                patch.object(audit, "_check_apiserver", return_value=UID),
+                patch.object(audit.runtime, "incarnation", return_value=target.expected_uid),
+                patch.object(audit, "get", return_value={}),
+                patch.object(audit, "kube", side_effect=[json.dumps(namespace), "", ""]),
+                patch.object(
+                    audit, "_token_client", side_effect=ValueError("token request failed")
+                ),
+                patch.object(audit, "uid_delete") as delete,
+            ):
+                with self.assertRaisesRegex(ValueError, "token request failed"):
+                    audit.qualify(target, Path("/fixture/audit-policy.json"))
+                delete.assert_called_once_with(target, namespace)
+
     def test_collection_writes_exact_private_snapshot_and_refuses_tampering(self):
         with TemporaryDirectory() as path:
-            target = qualification.QualificationTarget(
-                consumer="qual-demo",
-                docker_context="default",
-                state_root=Path(path),
-                profile="isolated-network-local",
-                https_port=18453,
-                registration="qualification/demo",
-                cluster="neutral-qualification",
-                provider_revision="a" * 40,
-                selected_kubeconfig=Path("/fixture/kubeconfig"),
-                expected_uid="7acdeebd-5c0d-4c59-b9d0-06e3a617c2ff",
-            )
+            target = self.target(path)
             policy_path = target.directory / "policy.json"
             policy = json.dumps(
                 {
