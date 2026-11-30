@@ -10,6 +10,13 @@ from scripts import argocd_status
 
 
 class ArgoCDStatusTests(unittest.TestCase):
+    def test_legacy_status_imports_share_the_capability_module(self) -> None:
+        from scripts import argocd
+        from scripts.capabilities.argo_cd import status
+
+        self.assertIs(argocd_status, status)
+        self.assertIs(argocd.argocd_status, status)
+
     def test_rollout_commands_cover_the_reviewed_non_ha_controllers(self) -> None:
         commands = argocd_status.rollout_commands(["kubectl", "-n", "argocd"])
 
