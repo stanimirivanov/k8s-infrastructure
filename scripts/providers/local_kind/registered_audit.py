@@ -136,6 +136,17 @@ def _completed(stages: dict[str, dict], code: int) -> dict:
     return end
 
 
+def _operation_uri(uri: str) -> str:
+    # kubectl sets its reviewed HTTP client's timeout as a transport query
+    # parameter. Preserve dry-run, the selectors and every other parameter.
+    parsed = urlsplit(uri)
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    if query.get("timeout") != ["5s"]:
+        return uri
+    del query["timeout"]
+    return parsed._replace(query=urlencode(query, doseq=True)).geturl()
+
+
 def _request(events: dict[str, dict[str, dict]], user: str, verb: str, uri: str, code: int) -> dict:
     matches = [
         stages
@@ -143,7 +154,7 @@ def _request(events: dict[str, dict[str, dict]], user: str, verb: str, uri: str,
         if any(
             event["user"]["username"] == user
             and event["verb"] == verb
-            and event["requestURI"] == uri
+            and _operation_uri(event["requestURI"]) == uri
             for event in stages.values()
         )
     ]
@@ -202,7 +213,9 @@ def _verify_window(
             }
             independent["controller" if is_controller else "owner"] += 1
     reader_events.sort(key=lambda event: _timestamp(event["requestReceivedTimestamp"]))
-    observed = tuple((event["verb"], event["requestURI"]) for event in reader_events)
+    observed = tuple(
+        (event["verb"], _operation_uri(event["requestURI"])) for event in reader_events
+    )
     if observed != requests:
         raise ValueError("Native audit refresh had an unexpected request or incomplete reads")
     return {

@@ -99,6 +99,18 @@ class NativeAuditEvidenceTest(unittest.TestCase):
         self.assertNotIn("requestObject", json.dumps(verified))
         self.assertNotIn("responseObject", json.dumps(verified))
 
+    def test_kubectl_transport_timeout_preserves_semantic_audit_matching(self):
+        rows = [json.loads(row) for row in native_capture().splitlines()]
+        for row in rows:
+            uri = row["requestURI"]
+            row["requestURI"] += ("&" if "?" in uri else "?") + "timeout=5s"
+        native = "".join(json.dumps(row) + "\n" for row in rows).encode()
+        self.assertEqual(verify_capture(native, SCOPE, UID)["jobCreate"]["jobUid"], UID)
+        with self.assertRaises(ValueError):
+            verify_capture(native.replace(b"dryRun=All", b"dryRun=Other"), SCOPE, UID)
+        with self.assertRaises(ValueError):
+            verify_capture(native.replace(b"timeout=5s", b"timeout=6s"), SCOPE, UID)
+
     def test_changed_uid_or_incomplete_scoped_windows_refuse_evidence(self):
         for variant in ("missing completion", "unexpected mutation", "metadata body"):
             with self.subTest(variant=variant), self.assertRaises(ValueError) as failure:
