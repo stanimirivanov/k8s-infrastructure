@@ -72,6 +72,7 @@ class ProviderImportCompatibilityTests(unittest.TestCase):
             ("profile_transition_state", "providers.local_kind.transition.state"),
             ("resource_metrics", "capabilities.resource_metrics.cli"),
             ("resource_peaks", "providers.local_kind.minimal_demo.resource_peaks"),
+            ("workflows", "capabilities.argo_workflows.cli"),
         ):
             with self.subTest(legacy=legacy):
                 self.assertIs(
