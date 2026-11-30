@@ -116,13 +116,13 @@ def qualify_network(target: QualificationTarget) -> dict:
     network_probe.create_fixtures(target)
     selected, foreign = network_fixtures.namespaces(target)
     # Workload placement is checked independently of the rendered selectors.
-    for namespace in (selected, foreign):
+    for namespace, role in ((selected, "worker"), (foreign, "control-plane")):
         for name in ("echo", "client"):
             node = kube(
                 target, ["-n", namespace, "get", "pod", name, "-o", "jsonpath={.spec.nodeName}"]
             ).strip()
-            if node != target.name + "-worker":
-                raise ValueError("Neutral network workload was placed outside the reviewed worker")
+            if node != f"{target.name}-{role}":
+                raise ValueError("Neutral network workload was placed outside the reviewed node")
     endpoint = f"http://echo.{selected}.svc.cluster.local:8080/status/200"
     network_probe.expect_probe(target, selected, endpoint, (0, 200))
     address = ipaddress.IPv4Address(
