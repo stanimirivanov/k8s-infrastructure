@@ -15,9 +15,9 @@ from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout, 
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .... import bootstrap_failure as failure
 from ....capabilities.host_admission import observation as host_observation
 from ....capabilities.host_admission.policy import GIB, digest
+from ....runtime import diagnostics as failure
 from .. import lifecycle as consumer_lifecycle
 from .. import runtime, state
 from ..profile import MINIMAL_PROFILE, Target, identity, load_profile

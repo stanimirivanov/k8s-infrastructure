@@ -17,8 +17,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .... import bootstrap_failure as failure
 from ....local_kind import ROOT
+from ....runtime import diagnostics as failure
 from ..profile import MINIMAL_PROFILE, Target, load_profile
 from ..state import read_bounded
 

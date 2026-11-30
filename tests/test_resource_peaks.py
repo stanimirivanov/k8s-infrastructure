@@ -416,6 +416,30 @@ class NativeProcessBoundaryTests(unittest.TestCase):
             )
             self.assertNotIn("private-", str(caught.exception))
 
+    @unittest.skipUnless(sys.platform == "linux", "native Linux descriptor boundary")
+    def test_api_output_above_eight_mib_is_rejected_before_parsing(self):
+        import os
+        from unittest.mock import patch
+
+        from scripts.providers.local_kind.minimal_demo import peak_observation
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kubectl = root / "kubectl"
+            kubectl.write_text("#!/bin/sh\nexec head -c 8388609 /dev/zero\n")
+            kubectl.chmod(0o700)
+            target = Target("qual-peaks", "local", root, MINIMAL_PROFILE)
+            with (
+                patch.dict(os.environ, {"PATH": f"{root}:{os.environ['PATH']}"}),
+                self.assertRaisesRegex(
+                    ValueError, "^Resource API response exceeds collection bound$"
+                ),
+            ):
+                peak_observation.read_api(
+                    target, "synthetic-kubeconfig", "/api/v1/namespaces/kube-system", timeout=3
+                )
+
 
 class CollectionTests(unittest.TestCase):
     def collect_with_mocked_boundaries(self, *, duration=1800, interval=30, outcome="normal"):

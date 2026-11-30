@@ -1,33 +1,11 @@
-"""Bounded termination of only a subprocess tree created by this command adapter."""
+"""Preserve the original subprocess cleanup import."""
 
-from __future__ import annotations
+import sys
 
-import os
-import signal
-import subprocess
+from .runtime import processes as _implementation
+from .runtime.processes import terminate
 
+__all__ = ["terminate"]
 
-def terminate(process: subprocess.Popen[bytes]) -> None:
-    """Close inherited child pipes without waiting forever after killing the parent.
-
-    Callers create a new POSIX session. Never enumerate
-    or kill by executable name, Docker context or infrastructure resource label.
-    """
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    if process.poll() is None:
-        process.kill()
-    try:
-        process.communicate(timeout=5)
-    except subprocess.TimeoutExpired:
-        # Reader threads may still hold the pipe locks if process tree
-        # termination failed. Do not let Popen.__exit__ block closing those
-        # handles; report incomplete cleanup and let process exit reclaim them.
-        process.stdout = None
-        process.stderr = None
-        process.stdin = None
-        raise ValueError(
-            "Owned subprocess output drain timed out; inspect retained child state"
-        ) from None
+# Keep legacy and grouped imports on the same module state.
+sys.modules[__name__] = _implementation

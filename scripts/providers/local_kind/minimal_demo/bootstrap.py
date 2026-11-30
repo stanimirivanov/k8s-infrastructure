@@ -18,11 +18,11 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from .... import bootstrap_failure as failure
 from ....capabilities.host_admission import observation as host
 from ....capabilities.host_admission import policy as admission
 from ....capabilities.network.assets import RELEASE_FILE
 from ....local_kind import ROOT
+from ....runtime import diagnostics as failure
 from .. import runtime, state
 from ..profile import MINIMAL_PROFILE, Target, identity, load_profile
 
@@ -512,7 +512,7 @@ def write_receipt(target: Target, receipt: dict) -> None:
 
 
 def run_kind(target: Target, overlay: dict[str, str], timeout: int) -> None:
-    from ....process_tree import terminate
+    from ....runtime.processes import terminate
 
     args = [
         "kind",
