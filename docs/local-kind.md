@@ -48,7 +48,9 @@ workloads remain environment composition.
 
 The profile is stored at
 `clusters/local-kind/perfeng-local/cluster-config.yaml` and is validated against
-the compatibility identity in `scripts/local_kind.py`.
+the compatibility identity in the [pinned launcher](../scripts/local_kind.py).
+The [local-kind provider](../scripts/providers/local_kind/perfeng.py) uses that
+identity for profile validation and lifecycle operations.
 
 It preserves:
 
