@@ -544,10 +544,8 @@ def gate_policy(target: RegisteredKindTarget, operation: Operation, cutoff: str)
 
 def verified_binding(target: RegisteredKindTarget, binding: dict) -> dict:
     live = inspect(target, [binding])[reference(binding)]
-    annotations = binding["metadata"].get("annotations", {})
-    if any(
-        live["metadata"].get("annotations", {}).get(key) != val for key, val in annotations.items()
-    ):
+    annotations = binding["metadata"].get("annotations")
+    if annotations is not None and live["metadata"].get("annotations") != annotations:
         raise ValueError("Launcher RoleBinding does not match the recorded activation intent")
     return launch_gate.resource_stamp(live)
 
@@ -688,7 +686,7 @@ def configure_launch_gate(
         launch_gate.require_in_window(gate["cutoff"])
     with launch_gate.connection(readiness_fd) as peer:
         if fresh:
-            launch_gate.reserve(path, {**receipt, "lastCompletedPhase": "target-verified"})
+            launch_gate.reserve(path, {**receipt, "lastCompletedPhase": "reserved"})
 
         def checkpoint(phase: str) -> None:
             receipt["lastCompletedPhase"] = phase
@@ -698,6 +696,7 @@ def configure_launch_gate(
             verify_gate_target(target, operation, incarnation)
             ensure_ungranted(target, operation, launcher)
             if fresh:
+                checkpoint("target-verified")
                 configure(target, operation, checkpoint=checkpoint, stage_launch_gate=True)
                 created = probe.create(target, observer, [], dry_run=False)
                 gate["observerBinding"] = launch_gate.resource_stamp(created)
@@ -730,6 +729,7 @@ def configure_launch_gate(
             verify_gate_target(target, operation, incarnation)
             verify_original_observer(target, observer, gate)
             ensure_ungranted(target, operation, launcher)
+            inspect(target, [desired, marker_binding])
             launch_gate.require_in_window(cutoff)
             launch_gate.require_live(peer)
             binding = intended_binding(launcher, readiness)

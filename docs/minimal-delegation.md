@@ -238,6 +238,70 @@ the private configure or withdrawal receipt in the registration's
 the original reviewed operation and keep the retained attempt controls until
 the existing retirement procedure applies.
 
+### Watch-gated launch
+
+For an identity-bound registered attempt, add an approved `observer` and
+`"launchWindowSeconds": 120` to the reviewed operation. Use a whole number
+from 1 through 900. The duration changes the operation digest and the launcher
+identity. The original observer RoleBinding's Kubernetes creation time starts
+the window, including time spent preparing the observer and handing off to the
+second operator.
+
+The approved preparation process starts the observer with its own credentials
+and runs the existing registered configure with one end of an anonymous Unix
+stream socket pair inherited on descriptor 7. The observer holds the other end
+outside the provider's target lock and keeps it connected until handoff. The
+provider sends a single JSON line with the fresh `nonce`, cluster
+`incarnation`, Job `namespace` and `name`, `operationDigest` and approved
+`observer` subject. The launcher and observer use separately authenticated
+credentials in their original custody. The preparation socket carries only
+readiness data.
+
+After receiving the challenge, the observer lists Jobs with field selector
+`metadata.name=<reviewed-job>` in the exact namespace, verifies that `items`
+is empty and saves the list's `metadata.resourceVersion`. It starts the
+bounded streaming list with the same selector, that version as
+`resourceVersion`, and `watch=true`, `sendInitialEvents=true`,
+`resourceVersionMatch=NotOlderThan` and `allowWatchBookmarks=true`. After an
+empty initial snapshot and a `BOOKMARK` event carrying
+`k8s.io/initial-events-end: "true"`, it returns a single JSON line with the
+challenge fields plus `emptyListResourceVersion` and `initialBookmark`. The
+latter is the watch event, including its distinct resource version in
+`object.metadata`. Abort preparation if the initial snapshot contains a Job
+or the stream errors, disconnects, or fails to initialize in time. Keep
+watching the exact Job through submission. [Kubernetes watch semantics](https://kubernetes.io/docs/reference/using-api/api-concepts/#streaming-lists)
+
+Configure stages a closed launcher admission policy and checks that the
+launcher has no effective Job CREATE grant. It records the observer binding
+UID and fixed UTC cutoff in the private
+`<target>.delegation-configure-<launcher>.json` receipt. Once the live
+acknowledgment is verified, configure checks the native cutoff policy and
+records activation intent before creating the launcher RoleBinding. It
+rechecks the target and both bindings and releases the target lock before
+publishing the handoff. The second operator uses the existing handoff with
+`launchGate.handoffReady` set to true for one native CREATE. Kubernetes stamps
+CREATE before validating admission, which closes launch at the cutoff even
+while the launcher credential and its binding remain valid. [Kubernetes v1.35 CREATE storage path](https://github.com/kubernetes/kubernetes/blob/v1.35.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go)
+
+If preparation ends before consuming valid readiness, a fresh preparation
+channel can retry while the original observer binding, staged controls and
+cutoff remain valid. An earlier acknowledgment belongs to its original
+channel and challenge. If activation intent exists, repeat configure for
+read-only reconciliation of that same attempt. An observed launcher binding
+must match the recorded intent. Reconciliation records its UID and any exact
+Job found, preserves the cutoff, and reports `handoffReady` as false. Missing
+or conflicting evidence requires operator inspection of the original receipt.
+
+If the observer disconnects after handoff, stop launcher use and replay the
+exact-name watch from the original `emptyListResourceVersion`. Retain the
+initialization bookmark for evidence. A Job stamped before the cutoff can
+appear later. Keep observation available until the original Job and Pods are
+accounted for under the unused-or-terminal rule, then close the watch and use
+the existing withdrawal. Leave the outcome unresolved when replay cannot
+establish the original Job UID.
+
+### Registered qualification
+
 For the provider's neutral fixture, select a separately authorized fresh
 disposable registration and a `qual-` consumer. The offline `qualify` preview
 prints the single digest-qualified image. Stage that exact image on the
@@ -250,14 +314,17 @@ just kind delegation "$TARGET" "$ENVIRONMENT" qualify "$CONSUMER"
 ```
 
 The fixture creates the neutral namespaces, observer ServiceAccount and
-retained StorageClass, runs the native delegation and quota checks available on
-the baseline, and records the original Job and Pod UIDs and fresh authorization
-denials after withdrawal. It starts the observer's exact-name watch request
-before submitting the Job, using the pre-submit resource version in case the
-API handles the POST first. The baseline gate leaves its terminal fixtures and
-receipt for inspection. Use the separately approved registered destruction
-procedure to retire the disposable target. Use the capped qualification below
-for the predecessor network, CloudNativePG and retained-filesystem evidence.
+retained StorageClass, then runs the existing native delegation and quota
+checks. For the gated attempts it uses separate short-lived TokenRequest
+credentials to prove the observer and launcher identities, and runs a reviewed
+120-second window. The receipt covers pre-readiness denial, in-window launch,
+observation and replay, cutoff denial while the grant and credential are
+still valid, interrupted activation, delayed readiness, and exact withdrawal.
+Withdrawal checks fresh authorization as both original identities. The gate
+leaves its terminal fixtures and receipt for inspection. Use the separately
+approved registered destruction procedure to retire the disposable target.
+Use the capped qualification below for the predecessor network,
+CloudNativePG and retained-filesystem evidence.
 
 ## Disposable qualification and evidence
 
