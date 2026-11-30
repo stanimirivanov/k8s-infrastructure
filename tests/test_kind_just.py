@@ -2887,6 +2887,18 @@ printf 'invoked\n' >> "$0.called"
                 )
         self.assertEqual(json.loads(sidecar.read_text()), {"fixture": "retained lock metadata"})
 
+    def test_baseline_planning_ignores_ambient_qualification_inputs(self):
+        target, environment, candidate = self.prepare_target("ordinary", "ordinary-sandbox")
+        self.env.update(
+            HTTPS_PORT="unrelated environment override",
+            CONSUMER="ambient-consumer",
+            AUDIT_POLICY_PATH="/ambient/audit-policy.json",
+        )
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        variables = json.loads(plan.with_name("target.auto.tfvars.json").read_text())
+        self.assertEqual(set(variables), {"cluster_name", "plan_binding_sha256"})
+        self.assertFalse(plan.with_name("audit-policy.json").exists())
+
     def test_recovery_qualification_registers_only_reviewed_disposable_audit_inputs(self):
         target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")
         declaration = environment / "targets/sandbox.json"

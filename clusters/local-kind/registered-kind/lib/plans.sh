@@ -51,12 +51,13 @@ run_tofu() {
 
 # Produce the reviewed inputs for this attempt's exact OpenTofu plan.
 profile_variables() {
-  jq -n --arg name "$CLUSTER" --arg digest "$BINDING_SHA256" --arg profile "$PROFILE" \
-    --arg path "${AUDIT_POLICY_PATH:-}" --arg consumer "${CONSUMER:-}" --argjson port "${HTTPS_PORT:-null}" '
-    {cluster_name: $name, plan_binding_sha256: $digest}
-    + (if $profile == "kind-recovery-qualification" then
-         {audit_policy_path: $path, consumer: $consumer, https_port: $port}
-       else {} end)
+  local qualification='{}'
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    qualification=$(jq -n --arg path "$AUDIT_POLICY_PATH" --arg consumer "$CONSUMER" \
+      --argjson port "$HTTPS_PORT" '{audit_policy_path: $path, consumer: $consumer, https_port: $port}')
+  fi
+  jq -n --arg name "$CLUSTER" --arg digest "$BINDING_SHA256" --argjson qualification "$qualification" '
+    {cluster_name: $name, plan_binding_sha256: $digest} + $qualification
   '
 }
 
