@@ -265,6 +265,12 @@ loopback. Reserve the consumer placement label, port and audit policy with
 the target. A change to these inputs requires a new reviewed reservation and
 cluster binding.
 
+For a consumer rehearsal, put its existing `approvedTemplates` list in the
+reviewed declaration. The provider includes these names in the Workflows
+admission allowlist alongside its neutral probe. The consumer owns the
+template definitions and owner action review. Reserve the list before create
+so bootstrap and handoff use the same release authority.
+
 Use the same `register`, `plan` and `apply` lifecycle with the exact saved-plan
 approval. Review `REVIEW.md`, `plan.txt` and the generated `audit-policy.json`
 together. The reviewed policy digest determines the private file that mounts

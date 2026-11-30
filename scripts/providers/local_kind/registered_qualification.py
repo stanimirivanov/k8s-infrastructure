@@ -46,6 +46,7 @@ class QualificationTarget(Target):
     selected_kubeconfig: Path = Path()
     expected_uid: str = ""
     docker_host: str = ""
+    approved_templates: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
@@ -212,7 +213,9 @@ def qualify_database(target: QualificationTarget) -> dict:
 def qualify_workflows(target: QualificationTarget) -> dict:
     """Install the existing managed Workflows authority and exercise owner approval."""
     delegation = argo_config.Delegation(
-        target.consumer, (target.consumer + "-database-qual",), (argo_probe.FIXTURE,)
+        target.consumer,
+        (target.consumer + "-database-qual",),
+        (argo_probe.FIXTURE, *target.approved_templates),
     )
     selected = argo_config.selection()["workflows"]
     manifest = argo_config.parse_asset(workflows.download_manifest(selected), selected)
@@ -270,6 +273,7 @@ def qualify_workflows(target: QualificationTarget) -> dict:
         "version": selected["version"],
         "managedNamespace": delegation.managed,
         "approvedTemplate": argo_probe.FIXTURE,
+        "approvedOwnerTemplates": list(target.approved_templates),
         **argo_probe.qualify_owner_workflow(target, delegation),
     }
 
@@ -377,6 +381,7 @@ def main() -> int:
             port,
             consumer,
             policy,
+            templates,
             *output,
         ) = sys.argv[1:]
         if len(output) > 1:
@@ -393,6 +398,7 @@ def main() -> int:
             selected_kubeconfig=Path(config),
             expected_uid=uid,
             docker_host=host,
+            approved_templates=tuple(json.loads(templates)),
         )
         with (
             runtime.registered_operation(9, cancelled),

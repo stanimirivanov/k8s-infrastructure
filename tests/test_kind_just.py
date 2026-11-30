@@ -2947,6 +2947,9 @@ printf 'invoked\n' >> "$0.called"
             {"audit": audit | {"jobCreatorNamespace": "kube-public"}},
             {"consumer": "qual--recovery"},
             {"consumer": "perfeng-local"},
+            {"approvedTemplates": ["arbitrary/name"]},
+            {"approvedTemplates": ["provider-qualification-v1"]},
+            {"approvedTemplates": ["owner-grant", "owner-grant"]},
         ):
             with self.subTest(change=change):
                 self.write_json(declaration, qualification | change)
@@ -2955,12 +2958,16 @@ printf 'invoked\n' >> "$0.called"
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(list(self.registrations.glob("*/*.json")), [])
 
+        qualification["approvedTemplates"] = ["owner-grant", "owner-withdraw"]
         self.write_json(declaration, qualification)
         self.commit(environment)
         result = self.register("native", target, environment, candidate)
         self.assertEqual(result.returncode, 0, result.stderr)
         registration = json.loads(Path(result.stdout.strip()).read_text())
         self.assertEqual(registration["qualification"]["httpsPort"], 18453)
+        self.assertEqual(
+            registration["qualification"]["approvedTemplates"], ["owner-grant", "owner-withdraw"]
+        )
         self.assertRegex(registration["qualification"]["auditPolicySha256"], r"^[a-f0-9]{64}$")
 
         for declaration_update in (baseline, qualification | {"httpsPort": 18454}):

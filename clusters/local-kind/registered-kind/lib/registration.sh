@@ -161,7 +161,8 @@ load_registration() {
       "environment", "kubeconfig", "lock", "schemaVersion", "state", "target"])
     and (if has("kubeSystemUid") then (.kubeSystemUid | strings | test("^[a-zA-Z0-9][a-zA-Z0-9-]*$")) else true end)
     and (if has("qualification") then (.qualification |
-      keys == ["auditPolicySha256", "consumer", "httpsPort"]
+      (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
+      and (if has("approvedTemplates") then (.approvedTemplates | type == "array") else true end)
       and (.consumer | strings | test("^[a-z][a-z0-9-]{0,30}[a-z0-9]$"))
       and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
       and (.auditPolicySha256 | strings | test("^[a-f0-9]{64}$"))) else true end)
@@ -422,6 +423,7 @@ select_profile() {
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=$(jq -r .consumer <<< "$DECLARATION")
+    APPROVED_TEMPLATES=$(jq -c '.approvedTemplates // []' <<< "$DECLARATION")
     AUDIT_POLICY=$(jq -cS '.audit | {
       apiVersion: "audit.k8s.io/v1",
       kind: "Policy",
@@ -438,8 +440,10 @@ select_profile() {
     (( policy_size <= 65536 )) || refuse 'The reviewed qualification audit policy exceeds its byte bound.'
     AUDIT_POLICY_SHA256=$(digest <<< "$AUDIT_POLICY")
     AUDIT_POLICY_PATH="$PLAN_ROOT/audit-policy.$AUDIT_POLICY_SHA256.json"
-    QUALIFICATION=$(jq -cnS --arg digest "$AUDIT_POLICY_SHA256" --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT" \
-      '{auditPolicySha256: $digest, consumer: $consumer, httpsPort: $port}')
+    QUALIFICATION=$(jq -cnS --arg digest "$AUDIT_POLICY_SHA256" --arg consumer "$CONSUMER" \
+      --argjson port "$HTTPS_PORT" --argjson templates "$APPROVED_TEMPLATES" '
+      {auditPolicySha256: $digest, consumer: $consumer, httpsPort: $port}
+      + (if $templates == [] then {} else {approvedTemplates: $templates} end)')
   fi
 }
 
@@ -464,9 +468,13 @@ read_reviewed_inputs() {
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
       elif .profile == "kind-recovery-qualification" then
-        keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"] and .disposable == true
+        (del(.approvedTemplates) | keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"])
+        and .disposable == true
         and (.consumer | consumer)
         and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
+        and (if has("approvedTemplates") then (.approvedTemplates | arrays | length >= 1 and length <= 15
+          and length == (unique | length) and all(.[]; strings
+            | test("^[a-z][a-z0-9-]{0,61}[a-z0-9]$") and . != "provider-qualification-v1")) else true end)
         and (.audit as $audit | $audit | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"]
           and (.namespace | synthetic_namespace) and (.jobCreatorNamespace | synthetic_namespace)
           and (.metadataUsers | arrays | length > 0 and length == (unique | length)
@@ -576,7 +584,7 @@ check_reserved_identity() {
   [[ "$CLUSTER" == "$(jq -r .clusterName <<< "$INPUT")" ]] ||
     refuse 'The declaration changes the reserved cluster name.'
   [[ "$(jq -cS '.qualification // null' <<< "$INPUT")" == "$QUALIFICATION" ]] ||
-    refuse 'The declaration differs from the reserved qualification profile, consumer, HTTPS port, or audit policy.'
+    refuse 'The declaration differs from the reserved qualification profile, consumer, HTTPS port, audit policy, or approved templates.'
   [[ "$DAEMON" == "$(jq -r .daemonId <<< "$INPUT")" ]] ||
     refuse 'Docker daemon ID differs from the registration.'
 }

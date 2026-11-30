@@ -128,7 +128,8 @@ from scripts.providers.local_kind.registered_qualification import main
 raise SystemExit(main())
 " "$@"
       ' qualification "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$QUALIFICATION_DIR" \
-      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "$AUDIT_POLICY_PATH" "$@"
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "$AUDIT_POLICY_PATH" \
+      "$APPROVED_TEMPLATES" "$@"
   )
 }
 
