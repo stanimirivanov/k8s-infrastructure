@@ -58,8 +58,10 @@ check_destroy_plan() {
   ' "$sealed_plan" >/dev/null 2>&1 || refuse 'The saved destroy plan must be an encrypted OpenTofu plan.'
   # Prior state in show JSON contains credentials. Only retain the result of checking the expected delete.
   run_tofu 60s show -json "$sealed_plan" 2>/dev/null |
-    jq -e --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" '
+    jq -e --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
+      --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
       .variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding
+      and ($profile == "kind-baseline" or (.variables | with_entries(.value |= .value)) == $variables)
       and .configuration.provider_config ==
         {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}}
       and (.configuration.root_module | (.module_calls // {}) == {} and (.outputs // {}) == {})

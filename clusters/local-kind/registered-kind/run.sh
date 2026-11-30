@@ -75,13 +75,13 @@ for library in registration plans apply argocd teardown; do
   source "$launcher_dir/lib/$library.sh"
 done
 
-# Stage the reviewed provider modules and registered delegation project data.
+# Stage the reviewed provider modules and selected registered project data.
 # The dependency environment is reused separately from these project inputs.
-stage_delegation_runtime() {
+stage_registered_runtime() {
   local tree="$RUNTIME/delegation-tree" git_dir
   local -a files=(
     .python-version pyproject.toml uv.lock scripts
-    clusters/local-kind/isolated-network-local/database/releases.json
+    clusters/local-kind/isolated-network-local/database/releases.json "$@"
   )
   git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
   awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||
@@ -98,6 +98,40 @@ stage_delegation_runtime() {
       > "$RUNTIME/staged-blobs" &&
     cmp -s -- "$RUNTIME/reviewed-blobs" "$RUNTIME/staged-blobs" ||
     refuse 'The staged delegation files differ from the reviewed Git inputs.'
+}
+
+# Install and qualify pinned substrate capabilities with the registered lock held.
+run_registered_qualification() {
+  check_managed_identity
+  check_audit_policy "$AUDIT_POLICY_PATH"
+  [[ "$(ENVIRONMENT="$PROVIDER" clean_revision)" == "$PROVIDER_REVISION" ]] ||
+    refuse 'Qualification bootstrap requires the clean checkout of the reviewed provider pin.'
+  [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
+  stage_registered_runtime \
+    clusters/local-kind/isolated-network-local/releases.json \
+    clusters/local-kind/isolated-network-local/cilium-values.yaml \
+    clusters/local-kind/perfeng-local/addons/argo-workflows
+  mkdir -- "$RUNTIME/tmp"
+  (
+    cd -- "$RUNTIME/source" || exit
+    timeout --kill-after=5s 1200s env -i PATH="$PATH" HOME="$RUNTIME" TMPDIR="$RUNTIME/tmp" \
+      UV_CACHE_DIR="$RUNTIME/uv" UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
+      KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
+        uv --no-config sync --check --locked --offline || exit
+        exec uv --no-config run --locked --offline --no-sync \
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -I -B -c "
+import os
+import sys
+sys.path.insert(0, os.getcwd())
+from scripts.providers.local_kind.registered_qualification import main
+raise SystemExit(main())
+" "$@"
+      ' qualification "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$PLAN_DIR" \
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "$AUDIT_POLICY_PATH"
+  ) > "$PLAN_DIR/qualification.log" 2>&1 ||
+    refuse "Registered substrate qualification stopped. Inspect the private evidence in $PLAN_DIR."
+  check_managed_identity
+  check_audit_policy "$AUDIT_POLICY_PATH"
 }
 
 # Run the existing provider delegation command inside the registered lock.
@@ -131,7 +165,7 @@ run_delegation() {
   private_dir "$evidence"
   PLAN_DIR=$evidence
   [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
-  stage_delegation_runtime
+  stage_registered_runtime
   if (
     cd -- "$RUNTIME/source" || exit
     timeout --kill-after=5s 620s env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
@@ -190,7 +224,6 @@ case "$OPERATION:$#" in
 esac
 
 select_target_inputs
-MODULE=clusters/local-kind/kind-baseline
 PROFILE_FILES=(main.tf .terraform.lock.hcl)
 PROVIDER_ADDRESS=registry.terraform.io/elioseverojunior/kind
 PLAN_ROOT="$REGISTRY/.plans/$TARGET"

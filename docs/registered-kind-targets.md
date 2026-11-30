@@ -13,8 +13,9 @@
   points accept the same plans and receipts.
 - Reconcile the pinned Argo CD overlay with `bootstrap`. For reviewed disposable
   targets, save and approve a separate encrypted plan before `destroy`.
-- Use the qualification procedure on a fresh, disposable non-Perfeng target
-  to test DNS, storage, repeat bootstrap, and verified teardown.
+- Use the baseline qualification procedure for DNS, storage, repeat bootstrap
+  and verified teardown. Select the disposable recovery profile for Cilium,
+  Gateway, Retain storage, Workflows and scoped native audit evidence.
 - Use the [reviewed legacy revision](https://github.com/stanimirivanov/k8s-infrastructure/tree/86ddee734de4903136459f7c6369d3610c1f7242)
   and its [runbook](https://github.com/stanimirivanov/k8s-infrastructure/blob/86ddee734de4903136459f7c6369d3610c1f7242/docs/local-kind-opentofu.md)
   for existing targets until their individual cutovers are reviewed.
@@ -234,6 +235,110 @@ On watchdog expiry (exit 124 or 137), inspect the private delegation evidence
 path on stderr before retrying. A running child retains the target lock until
 it exits or its own watchdog stops it. An operation refusal retains its
 separate exit status and diagnostic.
+
+## Qualify a disposable recovery target
+
+Use the separately reviewed `kind-recovery-qualification` profile for a
+disposable target that needs Cilium, Gateway, CloudNativePG, Retain storage,
+Argo Workflows and Kubernetes API audit evidence. The environment owns its
+declaration. Example inputs for a provider-owned neutral qualification are:
+
+```json
+{
+  "profile": "kind-recovery-qualification",
+  "clusterName": "recovery-sandbox",
+  "consumer": "qual-recovery",
+  "disposable": true,
+  "providerPin": "deployments/infrastructure.json",
+  "httpsPort": 18453,
+  "audit": {
+    "namespace": "qualification-audit",
+    "jobCreatorNamespace": "qualification-audit",
+    "metadataUsers": ["system:serviceaccount:qualification-audit:neutral-reader"]
+  }
+}
+```
+
+Select a free host port up front. It binds only to `127.0.0.1` and maps to the
+worker's Gateway listener at port 8443. The registered API remains bound to
+loopback. Reserve the consumer placement label, port and audit policy with
+the target. A change to these inputs requires a new reviewed reservation and
+cluster binding.
+
+Use the same `register`, `plan` and `apply` lifecycle with the exact saved-plan
+approval. Review `REVIEW.md`, `plan.txt` and the generated `audit-policy.json`
+together. The reviewed policy digest determines the private file that mounts
+read-only into the control plane. Apply writes the mount file under the target
+lock and records the live UID in `identity-observed.json`. Keep that file
+available through retirement. Both Nodes can remain NotReady until Cilium
+starts.
+
+Authorize `bootstrap` for the reviewed target and provider pin. Run it from
+the clean pinned provider checkout with the locked Python environment from
+`make bootstrap`, the pinned tools, and access to the pinned upstream assets
+and images. The command checks the dedicated endpoint, daemon and live UID
+under the registered target lock. It installs and exercises the pinned
+capabilities, withdraws the neutral Gateway's listener, and runs the existing
+Argo CD bootstrap. Run `verify` with the original saved plan after bootstrap
+to record exact Ready nodes and a zero-change repeat plan.
+
+Retain the private `substrate-qualification.json`, `bootstrapped.json` and
+`verified.json` receipts with the exact reviewed provider revision and
+registration. Provider capability proof covers the neutral workload, storage
+and native operation path. The environment qualifies its installed writer
+fence, OIDC-protected reads, Job recovery and audit correlation separately.
+Use the capability receipt's `target` object as one handoff input containing
+`registration`, `clusterName` and the live `kubeSystemUid`. Provide the context
+and authorized locations of the dedicated kubeconfig and evidence through
+private custody. Replacements need their own verified binding.
+
+### Audit scope and custody
+
+The first audit rule captures request and response bodies for native Batch
+Job CREATEs in the reviewed rehearsal namespace from the exact ServiceAccount
+namespace group. Review who can acquire credentials in that group and who can
+create Jobs in the rehearsal namespace. Use that grant and namespace only
+for synthetic Jobs. Keep credential material out of Job specs, annotations
+and inline environment values. The native policy can select the identity and
+endpoint while Operations constrains the contents through the reviewed launch
+grant and fixture inventory.
+
+The second rule captures metadata for each exact authenticated Kubernetes
+username in `metadataUsers` across verbs, namespaces, resources and non-resource
+endpoints. Include each identity used by the status path. Requests outside
+those rules receive level `None`. Use separately authenticated credentials
+for status, owner and controller operations. The exact identities in the
+evidence distinguish those roles.
+
+The API server writes JSON lines to
+`/var/log/qualification-audit/audit.log` inside the control-plane node, with
+blocking-strict delivery and up to four 16 MiB backups. Keep custody with the
+authorized Operations witness. Hold the registered target lock and check its
+Docker daemon, exact control-plane node ID, dedicated kubeconfig and live
+`kube-system` UID before and after collecting the needed interval. Retain the
+interval and its digests in private mode-`0700` storage with mode-`0600` files.
+Do not place audit bodies or Kubernetes authentication data in routine logs,
+Git, or shared artifacts. Preserve needed evidence before approved destroy
+removes the node and its audit files.
+
+For each bounded refresh, preserve timestamps and known audit events bracketing
+the request window. Account for all log segments spanning the window, validate
+audit IDs and phases, and confirm the API server's audit error counter and
+incarnation stayed stable. A gap, error, missing expected read or restart
+leaves the interval unqualified. Include out-of-scope resources and authorization
+outcomes for the exact status identities when counting requests. A denied or
+dry-run mutation is still an attempt. A separate witness checks a successful
+non-dry-run Job CREATE using its completed HTTP 201 event and assigned UID.
+Keep the raw interval in private custody and use the independent Kubernetes
+audit evidence in the environment's correlation.
+
+If bootstrap stops, see the private `qualification.log` and phase receipt.
+Keep the target locked during additional authorized diagnosis. A confirmed
+create that bound its UID remains eligible for a separately approved retirement
+if a capability cannot be recovered. The original saved create plan remains the
+input for resumed `verify`. If apply stopped after OpenTofu confirmed success
+but before recording the UID, use `verify` to finish binding. It can stop at
+NotReady until the reviewed bootstrap succeeds. Do not replay `apply`.
 
 ## Save and apply a separate destroy plan
 
