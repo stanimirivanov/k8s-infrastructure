@@ -30,9 +30,21 @@ from scripts.local_kind import (
     verify_context,
     verify_local_docker,
 )
+from scripts.providers.local_kind import perfeng
 
 
 class ClusterTests(unittest.TestCase):
+    def test_pinned_imports_share_the_provider_lifecycle_and_failure_type(self):
+        from scripts import local_kind
+        from scripts.providers.local_kind import runtime
+        from scripts.runtime import diagnostics
+
+        self.assertIs(local_kind.execute, perfeng.execute)
+        self.assertIs(local_kind.run, perfeng.run)
+        self.assertIs(local_kind.CommandFailure, perfeng.CommandFailure)
+        self.assertIs(local_kind.CommandFailure, runtime.CommandFailure)
+        self.assertIs(local_kind.CommandFailure, diagnostics.CommandFailure)
+
     def test_state_root_normalization_returns_the_canonical_ordinary_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -50,7 +62,10 @@ class ClusterTests(unittest.TestCase):
         self.assertNotIn("private-password", captured.getvalue())
 
     def test_private_stdin_is_not_resubmitted_after_timeout(self):
-        with patch("scripts.local_kind.subprocess.Popen") as popen, redirect_stdout(io.StringIO()):
+        with (
+            patch.object(perfeng.subprocess, "Popen") as popen,
+            redirect_stdout(io.StringIO()),
+        ):
             process = popen.return_value.__enter__.return_value
             process.returncode = 0
             process.communicate.side_effect = [subprocess.TimeoutExpired("kubectl", 10), (b"", b"")]
@@ -81,7 +96,10 @@ class ClusterTests(unittest.TestCase):
 
     def test_waiting_progress_preserves_private_output(self):
         captured = io.StringIO()
-        with patch("scripts.local_kind.subprocess.Popen") as popen, redirect_stdout(captured):
+        with (
+            patch.object(perfeng.subprocess, "Popen") as popen,
+            redirect_stdout(captured),
+        ):
             process = popen.return_value.__enter__.return_value
             process.returncode = 0
             process.communicate.side_effect = [
@@ -115,8 +133,8 @@ class ClusterTests(unittest.TestCase):
 
     def test_command_timeout_terminates_the_process(self):
         with (
-            patch("scripts.local_kind.subprocess.Popen") as popen,
-            patch("scripts.local_kind.time.monotonic", side_effect=[0.0, 601.0]),
+            patch.object(perfeng.subprocess, "Popen") as popen,
+            patch.object(perfeng.time, "monotonic", side_effect=[0.0, 601.0]),
             patch("scripts.process_tree.terminate") as terminate,
             redirect_stdout(io.StringIO()),
             self.assertRaisesRegex(ValueError, "timed out after 600s"),
@@ -183,16 +201,20 @@ time.sleep(0.2)
     def test_remote_docker_endpoints_rejected(self):
         with (
             patch.dict(os.environ, {"DOCKER_HOST": "tcp://remote:2376"}),
-            patch("scripts.local_kind.run") as run,
+            patch.object(perfeng, "run") as run,
         ):
             with self.assertRaises(ValueError):
                 verify_local_docker()
             run.assert_not_called()
         with patch.dict(os.environ, {}, clear=True):
-            with patch("scripts.local_kind.run", return_value='"ssh://remote"'):
+            with patch.object(perfeng, "run", return_value='"ssh://remote"'):
                 with self.assertRaises(ValueError):
                     verify_local_docker()
-            with patch("scripts.local_kind.run", return_value='"unix:///var/run/docker.sock"'):
+            with patch.object(
+                perfeng,
+                "run",
+                return_value='"unix:///var/run/docker.sock"',
+            ):
                 verify_local_docker()
 
     def test_failed_creation_is_retained_not_deleted(self):
@@ -209,8 +231,8 @@ time.sleep(0.2)
                 return ""
 
             with (
-                patch("scripts.local_kind.verify_local_docker"),
-                patch("scripts.local_kind.run", side_effect=fake_run) as run,
+                patch.object(perfeng, "verify_local_docker"),
+                patch.object(perfeng, "run", side_effect=fake_run) as run,
             ):
                 with self.assertRaises(ValueError):
                     execute("up", root)
@@ -226,9 +248,13 @@ time.sleep(0.2)
             sentinel = root / "keep.txt"
             sentinel.write_text("keep")
             with (
-                patch("scripts.local_kind.verify_context") as verify,
-                patch("scripts.local_kind.verify_local_docker"),
-                patch("scripts.local_kind.run", side_effect=["kind v0.31.0", NAME, ""]) as run,
+                patch.object(perfeng, "verify_context") as verify,
+                patch.object(perfeng, "verify_local_docker"),
+                patch.object(
+                    perfeng,
+                    "run",
+                    side_effect=["kind v0.31.0", NAME, ""],
+                ) as run,
             ):
                 with patch("builtins.print"):
                     execute("down", root, NAME)
@@ -247,19 +273,19 @@ time.sleep(0.2)
         self.assertFalse(any("delete" in command for command in commands("up")))
 
     def test_down_requires_confirmation_before_any_command(self):
-        with patch("scripts.local_kind.run") as run:
+        with patch.object(perfeng, "run") as run:
             with self.assertRaises(ValueError):
                 execute("down")
             run.assert_not_called()
 
     def test_unknown_execution_action_fails_before_any_command(self):
-        with patch("scripts.local_kind.run") as run:
+        with patch.object(perfeng, "run") as run:
             with self.assertRaisesRegex(ValueError, "Unknown executable"):
                 execute("ensure")
             run.assert_not_called()
 
     def test_up_never_recreates_existing_cluster(self):
-        with patch("scripts.local_kind.run", side_effect=["kind v0.31.0", NAME]) as run:
+        with patch.object(perfeng, "run", side_effect=["kind v0.31.0", NAME]) as run:
             with self.assertRaises(ValueError):
                 execute("up")
             self.assertEqual(run.call_count, 2)
@@ -270,8 +296,8 @@ time.sleep(0.2)
             (root / ".local").mkdir()
             (root / ".local/perfeng-local.kubeconfig").write_text("owned")
             with (
-                patch("scripts.local_kind.run", return_value=NAME),
-                patch("scripts.local_kind.execute") as execute,
+                patch.object(perfeng, "run", return_value=NAME),
+                patch.object(perfeng, "execute") as execute,
             ):
                 ensure(root)
             execute.assert_called_once_with("health", root)
@@ -280,8 +306,8 @@ time.sleep(0.2)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             with (
-                patch("scripts.local_kind.run", return_value=""),
-                patch("scripts.local_kind.execute") as execute,
+                patch.object(perfeng, "run", return_value=""),
+                patch.object(perfeng, "execute") as execute,
             ):
                 ensure(root)
             execute.assert_called_once_with("up", root)
@@ -292,16 +318,16 @@ time.sleep(0.2)
             (root / ".local").mkdir()
             config = root / ".local/perfeng-local.kubeconfig"
             config.write_text("orphaned")
-            with patch("scripts.local_kind.run", return_value=""):
+            with patch.object(perfeng, "run", return_value=""):
                 with self.assertRaisesRegex(ValueError, "without the named local cluster"):
                     ensure(root)
             config.unlink()
-            with patch("scripts.local_kind.run", return_value=NAME):
+            with patch.object(perfeng, "run", return_value=NAME):
                 with self.assertRaisesRegex(ValueError, "without its dedicated kubeconfig"):
                     ensure(root)
 
     def test_wrong_kind_version_is_rejected(self):
-        with patch("scripts.local_kind.run", return_value="kind v0.30.0") as run:
+        with patch.object(perfeng, "run", return_value="kind v0.30.0") as run:
             with self.assertRaises(ValueError):
                 execute("up")
             self.assertEqual(run.call_count, 1)
@@ -312,7 +338,7 @@ time.sleep(0.2)
             (root / ".local").mkdir()
             config = root / ".local/perfeng-local.kubeconfig"
             config.write_text("clusters: [{name: production}]")
-            with patch("scripts.local_kind.run", return_value="clusters: [{name: local}]"):
+            with patch.object(perfeng, "run", return_value="clusters: [{name: local}]"):
                 with self.assertRaises(ValueError):
                     verify_context(root)
 
@@ -323,7 +349,7 @@ time.sleep(0.2)
             config = root / ".local/perfeng-local.kubeconfig"
             value = {"clusters": [{"name": CONTEXT}], "users": [], "contexts": []}
             config.write_text(yaml.safe_dump(value))
-            with patch("scripts.local_kind.run", return_value=yaml.safe_dump(value)):
+            with patch.object(perfeng, "run", return_value=yaml.safe_dump(value)):
                 verify_context(root)
 
     def test_node_readiness_and_pressure_fail_closed(self):
@@ -359,7 +385,7 @@ time.sleep(0.2)
                 check_nodes(data)
 
     def test_preview_has_no_execution(self):
-        with patch("scripts.local_kind.run") as run:
+        with patch.object(perfeng, "run") as run:
             for action in ["up", "health", "down"]:
                 self.assertTrue(commands(action))
             run.assert_not_called()
@@ -385,7 +411,7 @@ time.sleep(0.2)
     def test_live_cli_dispatches_the_selected_action_and_state_root(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch("scripts.local_kind.execute") as execute,
+            patch.object(perfeng, "execute") as execute,
         ):
             self.assertEqual(main(["health", "--execute", "--state-root", directory]), 0)
 
@@ -394,8 +420,8 @@ time.sleep(0.2)
     def test_live_ensure_cli_uses_the_idempotent_entry_point(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch("scripts.local_kind.ensure") as ensure,
-            patch("scripts.local_kind.execute") as execute,
+            patch.object(perfeng, "ensure") as ensure,
+            patch.object(perfeng, "execute") as execute,
         ):
             self.assertEqual(main(["ensure", "--execute", "--state-root", directory]), 0)
 
@@ -404,7 +430,7 @@ time.sleep(0.2)
 
     def test_preview_cli_is_offline(self):
         captured = io.StringIO()
-        with patch("scripts.local_kind.run") as run, redirect_stdout(captured):
+        with patch.object(perfeng, "run") as run, redirect_stdout(captured):
             self.assertEqual(main(["up"]), 0)
 
         run.assert_not_called()
@@ -416,7 +442,10 @@ time.sleep(0.2)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             captured = io.StringIO()
-            with patch("scripts.local_kind.run") as run, redirect_stdout(captured):
+            with (
+                patch.object(perfeng, "run") as run,
+                redirect_stdout(captured),
+            ):
                 self.assertEqual(main(["health", "--state-root", str(root)]), 0)
 
         run.assert_not_called()
