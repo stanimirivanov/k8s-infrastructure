@@ -284,7 +284,9 @@ to record exact Ready nodes and a zero-change repeat plan.
 
 Retain the private `substrate-qualification.json`, `bootstrapped.json` and
 `verified.json` receipts with the exact reviewed provider revision and
-registration. Provider capability proof covers the neutral workload, storage
+registration. The substrate receipt identifies its private evidence directory.
+The native witness is retained there as `native-audit.jsonl`, with its SHA-256
+and source byte offsets in the receipt. Provider capability proof covers the neutral workload, storage
 and native operation path. The environment qualifies its installed writer
 fence, OIDC-protected reads, Job recovery and audit correlation separately.
 Use the capability receipt's `target` object as one handoff input containing
@@ -316,11 +318,22 @@ The API server writes JSON lines to
 blocking-strict delivery and up to four 16 MiB backups. Keep custody with the
 authorized Operations witness. Hold the registered target lock and check its
 Docker daemon, exact control-plane node ID, dedicated kubeconfig and live
-`kube-system` UID before and after collecting the needed interval. Retain the
-interval and its digests in private mode-`0700` storage with mode-`0600` files.
-Do not place audit bodies or Kubernetes authentication data in routine logs,
-Git, or shared artifacts. Preserve needed evidence before approved destroy
-removes the node and its audit files.
+`kube-system` UID before and after collecting the needed interval. Bootstrap retains the verified neutral
+interval of up to 1 MiB in private mode-`0700` storage with mode-`0600` files.
+To copy the retained witness while the registered target is still live, run
+one of the equivalent read-only commands from the same reviewed checkout.
+
+```sh
+just kind collect-audit "$TARGET" "$ENVIRONMENT"
+bash "$REGISTERED_KIND" collect-audit "$TARGET" "$ENVIRONMENT"
+```
+
+The command acquires the target lock and checks the registered target, live
+policy and retained snapshot. It prints only the path to the private
+`audit-collection.json` receipt. The verified bytes are held alongside it in
+`native-audit.jsonl`. Operations retains custody of both files. Keep audit
+bodies and Kubernetes authentication data out of routine logs, Git, and
+shared artifacts. Collect the required evidence before approved destroy.
 
 For each bounded refresh, preserve timestamps and known audit events bracketing
 the request window. Account for all log segments spanning the window, validate

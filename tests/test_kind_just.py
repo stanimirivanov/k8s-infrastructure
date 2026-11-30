@@ -42,6 +42,7 @@ REGISTERED_TOOLS = (
     "jq",
     "mkdir",
     "mktemp",
+    "mv",
     "od",
     "python3",
     "realpath",
@@ -1645,6 +1646,7 @@ exec /usr/bin/mv "$@"
                 "Registration and planning": {"register", "plan"},
                 "Provisioning and recovery": {"apply", "verify"},
                 "Argo CD": {"bootstrap"},
+                "Qualification evidence": {"collect-audit"},
                 "Delegation": {"delegation"},
                 "Teardown": {"plan-destroy", "destroy"},
             },
@@ -2886,6 +2888,16 @@ printf 'invoked\n' >> "$0.called"
                     "requires vacant state, kubeconfig and backend sidecar paths", result.stderr
                 )
         self.assertEqual(json.loads(sidecar.read_text()), {"fixture": "retained lock metadata"})
+
+    def test_audit_collection_refuses_an_ordinary_registered_profile(self):
+        target, environment, candidate = self.prepare_target("ordinary", "ordinary-sandbox")
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        applied = self.apply("native", target, plan)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        result = self.operation("native", "collect-audit", target, str(environment))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reviewed recovery qualification profile", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_baseline_planning_ignores_ambient_qualification_inputs(self):
         target, environment, candidate = self.prepare_target("ordinary", "ordinary-sandbox")

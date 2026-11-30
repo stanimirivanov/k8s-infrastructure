@@ -1,10 +1,15 @@
 """Exercise the private native audit evidence contract."""
 
+import hashlib
 import json
 import unittest
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import UUID
 
+from scripts.providers.local_kind import registered_qualification as qualification
 from scripts.providers.local_kind.registered_audit import AuditScope, verify_capture
 
 NAMESPACE = "qualification-audit"
@@ -118,6 +123,95 @@ class NativeAuditEvidenceTest(unittest.TestCase):
             self.assertNotIn("body-must-stay-private", str(failure.exception))
         with self.assertRaises(ValueError):
             verify_capture(native_capture(), SCOPE, "0d160890-4b54-4fdc-b989-221ae0594d18")
+
+
+class AuditCollectionTest(unittest.TestCase):
+    def test_collection_writes_exact_private_snapshot_and_refuses_tampering(self):
+        with TemporaryDirectory() as path:
+            target = qualification.QualificationTarget(
+                consumer="qual-demo",
+                docker_context="default",
+                state_root=Path(path),
+                profile="isolated-network-local",
+                https_port=18453,
+                registration="qualification/demo",
+                cluster="neutral-qualification",
+                provider_revision="a" * 40,
+                selected_kubeconfig=Path("/fixture/kubeconfig"),
+                expected_uid="7acdeebd-5c0d-4c59-b9d0-06e3a617c2ff",
+            )
+            policy_path = target.directory / "policy.json"
+            policy = json.dumps(
+                {
+                    "apiVersion": "audit.k8s.io/v1",
+                    "kind": "Policy",
+                    "omitManagedFields": True,
+                    "rules": [
+                        {"level": "Metadata", "users": [READER]},
+                        {
+                            "level": "RequestResponse",
+                            "verbs": ["create"],
+                            "namespaces": [NAMESPACE],
+                            "userGroups": [GROUP],
+                            "resources": [{"group": "batch", "resources": ["jobs"]}],
+                        },
+                        {"level": "None"},
+                    ],
+                }
+            ).encode()
+            policy_path.write_bytes(policy)
+            policy_path.chmod(0o600)
+            data = native_capture()
+            source = target.directory / "native-audit.jsonl"
+            source.write_bytes(data)
+            source.chmod(0o600)
+            receipt = {
+                **qualification.target_identity(target),
+                "outcome": "qualified",
+                "capabilities": {
+                    "audit": {
+                        **verify_capture(data, SCOPE, UID),
+                        "policySha256": hashlib.sha256(policy).hexdigest(),
+                        "nativeLog": {
+                            "controlPlaneId": "a" * 64,
+                            "startByte": 7,
+                            "endByte": len(data) + 7,
+                            "sliceSha256": hashlib.sha256(data).hexdigest(),
+                        },
+                        "scope": {
+                            "namespace": NAMESPACE,
+                            "jobCreatorNamespace": NAMESPACE,
+                            "metadataUsers": [READER],
+                            "verifiedNeutralReader": READER,
+                        },
+                        "fixturesRemoved": True,
+                    }
+                },
+            }
+            receipt_path = target.directory / "substrate-qualification.json"
+            receipt_path.write_text(json.dumps(receipt))
+            receipt_path.chmod(0o600)
+            destination = target.directory / "collection"
+            destination.mkdir(0o700)
+            with (
+                patch.object(
+                    qualification.runtime, "incarnation", return_value=target.expected_uid
+                ),
+                patch.object(
+                    qualification.registered_audit, "_control_plane", return_value="a" * 64
+                ),
+                patch.object(qualification.registered_audit, "_check_apiserver"),
+            ):
+                result = qualification.collect_audit(target, policy_path, destination)
+                self.assertEqual((destination / "native-audit.jsonl").read_bytes(), data)
+                self.assertEqual((destination / "native-audit.jsonl").stat().st_mode & 0o777, 0o600)
+                self.assertEqual(
+                    result["capabilities"]["audit"]["nativeLog"]["sliceSha256"],
+                    hashlib.sha256(data).hexdigest(),
+                )
+                source.write_bytes(data.replace(b"neutral-audit-job", b"edited-audit-job"))
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    qualification.collect_audit(target, policy_path, destination)
 
 
 class CaptureBoundaryTest(unittest.TestCase):

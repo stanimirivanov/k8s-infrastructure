@@ -22,6 +22,10 @@ verify TARGET ABSOLUTE_PLAN_PATH: (_kind launcher "verify" TARGET ABSOLUTE_PLAN_
 [group: 'Argo CD']
 bootstrap TARGET ENVIRONMENT: (_kind launcher "bootstrap" TARGET ENVIRONMENT)
 
+# Copy bounded native audit evidence for the exact registered qualification
+[group: 'Qualification evidence']
+collect-audit TARGET ENVIRONMENT: (_kind launcher "collect-audit" TARGET ENVIRONMENT)
+
 # Configure, inspect, withdraw or qualify minimal-demo delegation
 [group: 'Delegation']
 delegation TARGET ENVIRONMENT ACTION CONSUMER OPERATION="": (_kind launcher "delegation" TARGET ENVIRONMENT ACTION CONSUMER OPERATION)

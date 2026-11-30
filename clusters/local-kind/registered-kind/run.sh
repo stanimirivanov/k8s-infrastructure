@@ -27,6 +27,7 @@ Commands
   apply TARGET PLAN SHA256 APPROVER APPROVAL_UTC
   verify TARGET PLAN
   bootstrap TARGET ENVIRONMENT
+  collect-audit TARGET ENVIRONMENT
   delegation TARGET ENVIRONMENT configure|health|withdraw|qualify CONSUMER [OPERATION]
   plan-destroy TARGET ENVIRONMENT
   destroy TARGET PLAN SHA256 APPROVER APPROVAL_UTC
@@ -100,10 +101,10 @@ stage_registered_runtime() {
     refuse 'The staged delegation files differ from the reviewed Git inputs.'
 }
 
-# Install and qualify pinned substrate capabilities with the registered lock held.
-run_registered_qualification() {
-  check_managed_identity
-  check_audit_policy "$AUDIT_POLICY_PATH"
+# Run the pinned qualification module under the verified registered lock.
+qualification_runtime() {
+  local watchdog=$1
+  shift
   [[ "$(ENVIRONMENT="$PROVIDER" clean_revision)" == "$PROVIDER_REVISION" ]] ||
     refuse 'Qualification bootstrap requires the clean checkout of the reviewed provider pin.'
   [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
@@ -114,7 +115,7 @@ run_registered_qualification() {
   mkdir -- "$RUNTIME/tmp"
   (
     cd -- "$RUNTIME/source" || exit
-    timeout --kill-after=5s 1200s env -i PATH="$PATH" HOME="$RUNTIME" TMPDIR="$RUNTIME/tmp" \
+    timeout --kill-after=5s "$watchdog" env -i PATH="$PATH" HOME="$RUNTIME" TMPDIR="$RUNTIME/tmp" \
       UV_CACHE_DIR="$RUNTIME/uv" UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
       KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
         uv --no-config sync --check --locked --offline || exit
@@ -126,12 +127,49 @@ sys.path.insert(0, os.getcwd())
 from scripts.providers.local_kind.registered_qualification import main
 raise SystemExit(main())
 " "$@"
-      ' qualification "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$PLAN_DIR" \
-      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "$AUDIT_POLICY_PATH"
-  ) > "$PLAN_DIR/qualification.log" 2>&1 ||
-    refuse "Registered substrate qualification stopped. Inspect the private evidence in $PLAN_DIR."
+      ' qualification "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$QUALIFICATION_DIR" \
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "$AUDIT_POLICY_PATH" "$@"
+  )
+}
+
+# Select the private journal for the exact provider revision and live UID.
+qualification_directory() {
+  QUALIFICATION_DIR="$PLAN_ROOT/qualification.$EXPECTED_UID.$PROVIDER_REVISION"
+}
+
+# Install and qualify pinned substrate capabilities with the registered lock held.
+run_registered_qualification() {
   check_managed_identity
   check_audit_policy "$AUDIT_POLICY_PATH"
+  qualification_directory
+  mkdir -p -- "$QUALIFICATION_DIR"
+  private_dir "$QUALIFICATION_DIR"
+  qualification_runtime 1200s > "$PLAN_DIR/qualification.log" 2>&1 ||
+    refuse "Registered substrate qualification stopped. Inspect the private phase receipt in $QUALIFICATION_DIR."
+  check_managed_identity
+  check_audit_policy "$AUDIT_POLICY_PATH"
+  cp -- "$QUALIFICATION_DIR/substrate-qualification.json" "$PLAN_DIR/substrate-qualification.json"
+}
+
+# Verify and copy the retained native slice without mutating Kubernetes.
+collect_registered_audit() {
+  [[ "$PROFILE" == kind-recovery-qualification ]] ||
+    refuse 'Audit collection requires the reviewed recovery qualification profile.'
+  check_no_pending_apply
+  check_managed_identity
+  check_audit_policy "$AUDIT_POLICY_PATH"
+  qualification_directory
+  private_dir "$QUALIFICATION_DIR"
+  PLAN_DIR=$(mktemp -d "$PLAN_ROOT/audit-collection.XXXXXX")
+  RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")
+  arm_runtime_cleanup
+  mkdir -- "$RUNTIME/collection"
+  qualification_runtime 90s "$RUNTIME/collection" > "$PLAN_DIR/collection.log" 2>&1 ||
+    refuse 'Registered audit collection stopped. Inspect the private collection log.'
+  check_managed_identity
+  check_audit_policy "$AUDIT_POLICY_PATH"
+  mv -- "$RUNTIME/collection" "$PLAN_DIR/evidence"
+  printf '%s\n' "$PLAN_DIR/evidence/audit-collection.json"
 }
 
 # Run the existing provider delegation command inside the registered lock.
@@ -203,7 +241,7 @@ raise SystemExit(registered_main())
   cat -- "$RUNTIME/delegation.json"
 }
 
-USAGE='Select register, plan, apply, verify, bootstrap, delegation, plan-destroy or destroy. See --help for arguments.'
+USAGE='Select register, plan, apply, verify, bootstrap, collect-audit, delegation, plan-destroy or destroy. See --help for arguments.'
 [[ $# -ge 3 ]] || refuse "$USAGE"
 [[ "$(git_at "$PROVIDER" rev-parse --show-toplevel)" == "$PROVIDER" ]] ||
   refuse 'Select the provider checkout root.'
@@ -219,7 +257,7 @@ OWNER=${TARGET%/*}
 REGISTRATION="$REGISTRY/$TARGET.json"
 case "$OPERATION:$#" in
   register:4) load_candidate "$3" "$4" ;;
-  plan:3|apply:6|verify:3|bootstrap:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
+  plan:3|apply:6|verify:3|bootstrap:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
   *) refuse "$USAGE" ;;
 esac
 
@@ -246,6 +284,7 @@ if [[ "$OPERATION" != destroy ]]; then check_no_pending_destroy; fi
 
 case "$OPERATION" in
   bootstrap) bootstrap_target ;;
+  collect-audit) collect_registered_audit ;;
   delegation) run_delegation "${@:4}" ;;
   apply|verify)
     prepare_saved_operation

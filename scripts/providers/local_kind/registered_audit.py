@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkstemp
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
     from .registered_qualification import QualificationTarget
 
 MAX_SLICE_BYTES = 1024**2
+NATIVE_CAPTURE = "native-audit.jsonl"
 JOB = "neutral-audit-job"
 DENIED = "/api/v1/namespaces/default/configmaps"
 CASES = ("normal", "recovery")
@@ -51,6 +54,14 @@ class AuditScope:
     @property
     def creator(self) -> str:
         return f"system:serviceaccount:{self.creator_namespace}:{CREATOR}"
+
+    def receipt(self) -> dict:
+        return {
+            "namespace": self.namespace,
+            "jobCreatorNamespace": self.creator_namespace,
+            "metadataUsers": sorted(self.users),
+            "verifiedNeutralReader": self.reader,
+        }
 
     @property
     def creator_group(self) -> str:
@@ -233,16 +244,13 @@ def verify_capture(data: bytes, scope: AuditScope, live_uid: str) -> dict:
     """Project a complete, scoped audit slice without including any bodies."""
     events = _read_capture(data, scope)
     captured = _request(events, scope.creator, "create", scope.jobs, 201)
-    successes = []
-    for stages in events.values():
-        event = stages.get("ResponseComplete", {})
-        if event.get("level") != "RequestResponse":
-            continue
-        if event["responseStatus"]["code"] == 201 and "dryRun" not in parse_qs(
-            urlsplit(event["requestURI"]).query, keep_blank_values=True
-        ):
-            successes.append(event["auditID"])
-    if successes != [captured["auditID"]] or _job_uid(captured, scope) != live_uid:
+    body_ids = {
+        event["auditID"]
+        for stages in events.values()
+        for event in stages.values()
+        if event["level"] == "RequestResponse"
+    }
+    if body_ids != {captured["auditID"]} or _job_uid(captured, scope) != live_uid:
         raise ValueError("Native audit create count or live Job UID differed")
     controls = {
         "deniedWrite": _request(events, scope.reader, "create", DENIED, 403),
@@ -659,7 +667,7 @@ def _refresh(reader: RegisteredKindTarget, scope: AuditScope, case: str, uid: st
 
 def _capture_evidence(
     target: QualificationTarget, node: str, start: LogSnapshot, scope: AuditScope, uid: str
-) -> tuple[dict, str, int]:
+) -> tuple[dict, bytes, int]:
     # ResponseComplete may follow the receipt of the final byte by kubectl.
     deadline = time.monotonic() + 5
     while True:
@@ -668,26 +676,87 @@ def _capture_evidence(
         data = _read_range(target, node, start.size, end.size - start.size)
         _log_snapshot(target, node).unchanged_from(end)
         try:
-            return verify_capture(data, scope, uid), hashlib.sha256(data).hexdigest(), end.size
+            return verify_capture(data, scope, uid), data, end.size
         except ValueError:
             if time.monotonic() >= deadline:
                 raise
             time.sleep(0.1)
 
 
+def read_private(path: Path, limit: int) -> bytes:
+    """Read one bounded, dedicated Operations-owned file without redirection."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+        ):
+            raise ValueError("Audit evidence requires a dedicated private file")
+        data = stream.read(limit + 1)
+    if not 0 < len(data) <= limit:
+        raise ValueError("Private audit evidence is empty or exceeds its bound")
+    return data
+
+
+def _save_capture(path: Path, data: bytes) -> None:
+    descriptor, temporary = mkstemp(prefix=".native-audit.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def approved_scope(approved_policy: Path) -> tuple[AuditScope, str]:
+    """Resolve the approved native audit scope and hash its exact bytes."""
+    policy = read_private(approved_policy, 65536)
+    return audit_scope(json.loads(policy)), hashlib.sha256(policy).hexdigest()
+
+
+def collect(
+    target: QualificationTarget, approved_policy: Path, audit: dict, destination: Path
+) -> None:
+    """Copy the exact native witness after verifying the private receipt."""
+    scope, digest = approved_scope(approved_policy)
+    if (
+        audit["policySha256"] != digest
+        or audit["scope"] != scope.receipt()
+        or audit["fixturesRemoved"] is not True
+    ):
+        raise ValueError("Retained audit scope differs from the reviewed policy")
+    native_log = audit["nativeLog"]
+    node = _control_plane(target)
+    if native_log["controlPlaneId"] != node:
+        raise ValueError("Retained audit control plane identity differs")
+    _check_apiserver(target, node, digest)
+    data = read_private(target.directory / NATIVE_CAPTURE, MAX_SLICE_BYTES)
+    if (
+        hashlib.sha256(data).hexdigest() != native_log["sliceSha256"]
+        or len(data) != native_log["endByte"] - native_log["startByte"]
+    ):
+        raise ValueError("Retained native audit size or digest differs")
+    summary = verify_capture(data, scope, audit["jobCreate"]["jobUid"])
+    if any(audit.get(key) != value for key, value in summary.items()):
+        raise ValueError("Retained native audit proof differs from its summary")
+    _check_apiserver(target, node, digest)
+    _save_capture(destination / NATIVE_CAPTURE, data)
+
+
 def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
     """Witness native Job admission and two read-only refreshes under the target lock."""
-    with approved_policy.open("rb") as stream:
-        policy = stream.read(65537)
-    if not policy or len(policy) > 65536:
-        raise ValueError("Approved native audit policy is empty or oversized")
-    scope = audit_scope(json.loads(policy))
-    digest = hashlib.sha256(policy).hexdigest()
+    scope, digest = approved_scope(approved_policy)
     node = _control_plane(target)
     apiserver_uid = _check_apiserver(target, node, digest)
     fixture_namespaces = _install_fixtures(target, scope)
     primary = _issued_client(target)
-    with TemporaryDirectory(prefix=".audit-clients.", dir=target.directory) as path:
+    # The launcher's transient runtime also removes the token clients after a hard stop.
+    with TemporaryDirectory(prefix=".audit-clients.") as path:
         creator = _token_client(primary, scope.creator_namespace, CREATOR, Path(path) / CREATOR)
         reader = _token_client(primary, scope.namespace, READER, Path(path) / READER)
         before, process_identity = audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
@@ -698,7 +767,7 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
         _denied_controls(reader)
         for case in CASES:
             _refresh(reader, scope, case, uid)
-        summary, slice_sha, end_offset = _capture_evidence(target, node, start, scope, uid)
+        summary, data, end_offset = _capture_evidence(target, node, start, scope, uid)
         after, final_process = audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
         _log_snapshot(target, node).unchanged_from(start)
         if (
@@ -707,6 +776,7 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
             or after <= before
         ):
             raise ValueError("Native audit completeness could not be established")
+    _save_capture(target.directory / NATIVE_CAPTURE, data)
     for namespace in fixture_namespaces:
         uid_delete(target, namespace)
         kube(
@@ -722,22 +792,17 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
         **summary,
         "policySha256": digest,
         "nativeLog": {
-            "custody": "private Operations access to the exact registered control-plane node",
+            "privateSlice": NATIVE_CAPTURE,
             "controlPlaneId": node,
             "apiServerUid": apiserver_uid,
             "path": AUDIT_FILE,
             "fileIdentity": start.identity,
             "startByte": start.size,
             "endByte": end_offset,
-            "sliceSha256": slice_sha,
+            "sliceSha256": hashlib.sha256(data).hexdigest(),
             "auditFailuresObserved": 0,
             "rotationDuringCapture": False,
         },
-        "scope": {
-            "namespace": scope.namespace,
-            "jobCreatorNamespace": scope.creator_namespace,
-            "metadataUsers": sorted(scope.users),
-            "verifiedNeutralReader": scope.reader,
-        },
+        "scope": scope.receipt(),
         "fixturesRemoved": True,
     }

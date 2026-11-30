@@ -312,13 +312,44 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
     return evidence
 
 
+def collect_audit(target: QualificationTarget, approved_policy: Path, destination: Path) -> dict:
+    """Copy a qualified target's bounded native witness into private custody."""
+    verify_incarnation(target)
+    receipt = json.loads(
+        registered_audit.read_private(target.directory / "substrate-qualification.json", 65536)
+    )
+    identity = target_identity(target)
+    if any(receipt.get(key) != value for key, value in identity.items()) or (
+        receipt.get("outcome") != "qualified"
+    ):
+        raise ValueError("Audit collection requires the exact qualified target receipt")
+    audit = receipt["capabilities"]["audit"]
+    registered_audit.collect(target, approved_policy, audit, destination)
+    verify_incarnation(target)
+    evidence = {**identity, "capabilities": {"audit": audit}}
+    private_evidence.save_receipt(destination / "audit-collection.json", evidence)
+    return evidence
+
+
 def main() -> int:
     """Run after the registered launcher verifies plan, identity and lock."""
     cancelled = Event()
     try:
-        cluster, registration, revision, evidence, config, uid, host, port, consumer, policy = (
-            sys.argv[1:]
-        )
+        (
+            cluster,
+            registration,
+            revision,
+            evidence,
+            config,
+            uid,
+            host,
+            port,
+            consumer,
+            policy,
+            *output,
+        ) = sys.argv[1:]
+        if len(output) > 1:
+            raise ValueError("Select one private audit collection destination")
         target = QualificationTarget(
             consumer=consumer,
             docker_context="default",
@@ -334,12 +365,15 @@ def main() -> int:
         )
         with (
             runtime.registered_operation(9, cancelled),
-            runtime.deadline(900),
+            runtime.deadline(75 if output else 900),
             redirect_stdout(sys.stderr),
         ):
-            result = qualify(target, Path(policy))
+            if output:
+                collect_audit(target, Path(policy), Path(output[0]))
+            else:
+                result = qualify(target, Path(policy))
+                print(json.dumps(result, indent=2))
         if not cancelled.is_set():
-            print(json.dumps(result, indent=2))
             return 0
     except failure.Failure as error:
         print(json.dumps({"failure": error.evidence}), file=sys.stderr)
