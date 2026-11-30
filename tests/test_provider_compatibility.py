@@ -9,6 +9,7 @@ class ProviderImportCompatibilityTests(unittest.TestCase):
         for legacy, canonical in (
             ("bounded_docker", "providers.local_kind.minimal_demo.docker"),
             ("capacity_qualification", "providers.local_kind.capacity.qualification"),
+            ("configuration_check", "verification.configuration"),
             ("consumer_capacity", "providers.local_kind.capacity.cli"),
             ("consumer_kind", "providers.local_kind.cli"),
             ("consumer_lifecycle", "providers.local_kind.lifecycle"),
