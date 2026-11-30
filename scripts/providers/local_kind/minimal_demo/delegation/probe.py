@@ -30,6 +30,7 @@ from ...kubernetes import kube
 from ...profile import DelegationTarget, RegisteredKindTarget, Target
 from ...state import read_bounded
 from ..network import owner_uid
+from .launch_gate import UnresolvedSubmission
 from .policy import (
     ATTEMPT_LABEL,
     RECONCILER,
@@ -1273,15 +1274,20 @@ def _exercise_interrupted_activation(
         or recovered["launcherBinding"]["uid"] != binding["uid"]
     ):
         raise ValueError("Reentry failed to reconcile the original binding without launch")
+    try:
+        withdraw(target, operation, target.kube_system_uid)
+    except UnresolvedSubmission:
+        pass
+    else:
+        raise ValueError("Interrupted qualification unexpectedly withdrew observation")
     _empty_job_version(observer, operation, [])
-    if withdraw(target, operation, target.kube_system_uid)["jobUID"] is not None:
-        raise ValueError("Interrupted qualification unexpectedly created a Job")
-    _withdrawal_reads(target, operation, launcher, observer)
+    denied(launcher, operation.job(), [], ("authorization", "forbidden"))
     return {
         "cutoff": first["cutoff"],
         "bindingUID": binding["uid"],
         "readOnlyRecovery": True,
         "staleReadinessRejected": True,
+        "unresolvedSubmissionRetainsObservation": True,
     }
 
 
@@ -1342,10 +1348,10 @@ def prove_launch_gate(
             "normal": _exercise_admitted_launch(
                 target, operation, observer, directory, configure, withdraw
             ),
-            "interruption": _exercise_interrupted_activation(
-                target, other_attempts[0], observer, directory, configure, withdraw
-            ),
             "delayedReadiness": _exercise_delayed_readiness(
                 target, other_attempts[1], observer, directory, configure, withdraw
+            ),
+            "interruption": _exercise_interrupted_activation(
+                target, other_attempts[0], observer, directory, configure, withdraw
             ),
         }

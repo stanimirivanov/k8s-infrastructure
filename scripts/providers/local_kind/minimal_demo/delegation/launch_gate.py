@@ -25,6 +25,10 @@ MAX_ACKNOWLEDGMENT = 8192
 UTC_TIMESTAMP = re.compile(r"[0-9]{4}(?:-[0-9]{2}){2}T[0-9]{2}(?::[0-9]{2}){2}Z")
 
 
+class UnresolvedSubmission(ValueError):
+    """Activation may have admitted a CREATE whose Job is not visible yet."""
+
+
 def receipt_path(target: RegisteredKindTarget, operation: Operation) -> Path:
     return target.directory / f"{target.name}.delegation-configure-{operation.launcher}.json"
 

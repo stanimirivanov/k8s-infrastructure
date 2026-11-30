@@ -295,10 +295,12 @@ or conflicting evidence requires operator inspection of the original receipt.
 If the observer disconnects after handoff, stop launcher use and replay the
 exact-name watch from the original `emptyListResourceVersion`. Retain the
 initialization bookmark for evidence. A Job stamped before the cutoff can
-appear later. Keep observation available until the original Job and Pods are
-accounted for under the unused-or-terminal rule, then close the watch and use
-the existing withdrawal. Leave the outcome unresolved when replay cannot
-establish the original Job UID.
+appear later. If activation intent exists and no Job is visible, withdrawal
+revokes launcher CREATE and retains exact-name observation, even after the
+cutoff. Treat the outcome as unresolved until the original Job appears and its
+Pods are accounted for. Close the watch and repeat the same withdrawal once
+the Job is terminal. An attempt that never recorded activation intent can be
+withdrawn as unused.
 
 ### Registered qualification
 
@@ -319,9 +321,11 @@ checks. For the gated attempts it uses separate short-lived TokenRequest
 credentials to prove the observer and launcher identities, and runs a reviewed
 120-second window. The receipt covers pre-readiness denial, in-window launch,
 observation and replay, cutoff denial while the grant and credential are
-still valid, interrupted activation, delayed readiness, and exact withdrawal.
-Withdrawal checks fresh authorization as both original identities. The gate
-leaves its terminal fixtures and receipt for inspection. Use the separately
+still valid, delayed readiness, interrupted activation, and exact withdrawal.
+Withdrawal checks fresh authorization as both original identities. The
+interrupted case confirms that reentry preserves the cutoff and that
+withdrawal revokes CREATE while retaining observation of the unresolved
+attempt. The gate leaves its fixtures and receipt for inspection. Use the separately
 approved registered destruction procedure to retire the disposable target.
 Use the capped qualification below for the predecessor network,
 CloudNativePG and retained-filesystem evidence.

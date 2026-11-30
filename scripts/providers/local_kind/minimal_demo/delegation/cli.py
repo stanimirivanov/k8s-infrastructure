@@ -542,16 +542,9 @@ def gate_policy(target: RegisteredKindTarget, operation: Operation, cutoff: str)
     )
 
 
-def verified_binding(target: RegisteredKindTarget, binding: dict) -> dict:
-    live = inspect(target, [binding])[reference(binding)]
-    annotations = binding["metadata"].get("annotations")
-    if annotations is not None and live["metadata"].get("annotations") != annotations:
-        raise ValueError("Launcher RoleBinding does not match the recorded activation intent")
-    return launch_gate.resource_stamp(live)
-
-
 def verify_original_observer(target: RegisteredKindTarget, observer: dict, gate: dict) -> None:
-    if verified_binding(target, observer) != gate["observerBinding"] or (
+    live = inspect(target, [observer])[reference(observer)]
+    if launch_gate.resource_stamp(live) != gate["observerBinding"] or (
         launch_gate.cutoff(gate["observerBinding"], gate["durationSeconds"]) != gate["cutoff"]
     ):
         raise ValueError("Launch gate requires the original observer RoleBinding and cutoff")
@@ -570,6 +563,21 @@ def intended_binding(binding: dict, readiness: dict) -> dict:
         launch_gate.ACTIVATION_ANNOTATION: host_admission.digest(readiness)
     }
     return binding
+
+
+def verify_launcher_binding(live: dict, intended: dict, gate: dict) -> dict:
+    if live["metadata"].get("annotations") != intended["metadata"]["annotations"]:
+        raise ValueError("Launcher RoleBinding does not match the recorded activation intent")
+    stamp = launch_gate.resource_stamp(live)
+    if launch_gate.timestamp(stamp["creationTimestamp"]) < launch_gate.timestamp(
+        gate["activationIntent"]["verifiedAt"]
+    ):
+        raise ValueError("Launcher RoleBinding predates the recorded activation intent")
+    if "activation" in gate and any(
+        gate["activation"].get(key) != value for key, value in stamp.items()
+    ):
+        raise ValueError("The original launcher RoleBinding was replaced")
+    return stamp
 
 
 def verify_activation(
@@ -592,16 +600,8 @@ def verify_activation(
             and item["metadata"]["labels"][OWNER_LABEL] == operation.launcher
         ],
     )
-    live = verified_binding(target, binding)
-    if launch_gate.timestamp(live["creationTimestamp"]) < launch_gate.timestamp(
-        gate["activationIntent"]["verifiedAt"]
-    ):
-        raise ValueError("Launcher RoleBinding predates the recorded activation intent")
-    if "activation" in gate and any(
-        gate["activation"].get(key) != value for key, value in live.items()
-    ):
-        raise ValueError("The original launcher RoleBinding was replaced")
-    return live
+    live = inspect(target, [binding])[reference(binding)]
+    return verify_launcher_binding(live, binding, gate)
 
 
 def gate_identity(target: RegisteredKindTarget, operation: Operation, incarnation: str) -> dict:
@@ -937,10 +937,10 @@ def read_withdrawal(path: Path, own: dict, binding_names: set[str]) -> dict | No
 
 def verify_gated_withdrawal(
     target: RegisteredKindTarget, operation: Operation, incarnation: str, present: dict
-) -> None:
+) -> bool:
     duration = operation.launch_window_seconds
     if duration is None:
-        return
+        return False
     receipt = launch_gate.read(
         launch_gate.receipt_path(target, operation),
         gate_identity(target, operation, incarnation),
@@ -962,18 +962,8 @@ def verify_gated_withdrawal(
             raise ValueError("Launcher RoleBinding has no recorded activation intent")
         _, launcher, _ = gate_objects(target, operation)
         intended = verify_gate_intent(operation, incarnation, launcher, gate)
-        current = present[launcher_key]
-        stamp = launch_gate.resource_stamp(current)
-        if (
-            current["metadata"].get("annotations") != intended["metadata"]["annotations"]
-            or launch_gate.timestamp(stamp["creationTimestamp"])
-            < launch_gate.timestamp(gate["activationIntent"]["verifiedAt"])
-            or (
-                "activation" in gate
-                and any(gate["activation"].get(key) != value for key, value in stamp.items())
-            )
-        ):
-            raise ValueError("Launcher RoleBinding differs from the original activation")
+        verify_launcher_binding(present[launcher_key], intended, gate)
+    return "activationIntent" in gate
 
 
 def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -> dict:
@@ -995,8 +985,9 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
         actual = present.get(reference(item))
         if actual is not None:
             check_document(item, actual, type_checked=False)
-    if isinstance(target, RegisteredKindTarget) and operation.launch_window_seconds:
-        verify_gated_withdrawal(target, operation, incarnation, present)
+    activation_intended = isinstance(target, RegisteredKindTarget) and verify_gated_withdrawal(
+        target, operation, incarnation, present
+    )
     uids = {binding_names[key]: item["metadata"]["uid"] for key, item in present.items()}
     if receipt is not None and any(
         receipt["resourceUIDs"].get(key) != uid for key, uid in uids.items()
@@ -1005,6 +996,8 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
     if receipt is not None and receipt["outcome"] == "withdrawn":
         if present:
             raise ValueError("Withdrawn attempt bindings reappeared")
+        if activation_intended and receipt["jobUID"] is None:
+            raise launch_gate.UnresolvedSubmission("Gated Job submission remains unresolved")
         return receipt
     if receipt is None:
         if not present:
@@ -1034,18 +1027,28 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
         while probe.allowed(target, launcher, "create", "jobs.batch", operation.namespace):
             time.sleep(1)
     checkpoint("launcher-revoked")
-    if receipt["lastCompletedPhase"] == "launcher-revoked" and receipt["jobUID"] is None:
+    if receipt["jobUID"] is None and (
+        activation_intended or receipt["lastCompletedPhase"] == "launcher-revoked"
+    ):
         # An already-authorized create can finish after revocation. Pin its UID
         # before checking whether it is terminal, so a retry refuses a replacement.
         late_job = attempt_job(target, operation)
         if late_job is not None:
-            receipt.update(jobUID=late_job["metadata"]["uid"], podUIDs=None)
+            receipt.update(
+                jobUID=late_job["metadata"]["uid"],
+                podUIDs=None,
+                lastCompletedPhase="launcher-revoked",
+            )
             minimal_network.save_receipt(path, receipt)
     observed = withdrawal_job(target, operation)
     if receipt["jobUID"] != observed["jobUID"] or (
         receipt["podUIDs"] is not None and receipt["podUIDs"] != observed["podUIDs"]
     ):
         raise ValueError("Reviewed Job or Pod identity changed after withdrawal began")
+    if activation_intended and observed["jobUID"] is None:
+        raise launch_gate.UnresolvedSubmission(
+            "Gated Job submission remains unresolved; retain exact-name observation"
+        )
     receipt.update(observed)
     checkpoint("execution-rechecked")
     observer_key = "RoleBinding", operation.observer_binding, operation.namespace

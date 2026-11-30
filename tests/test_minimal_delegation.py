@@ -896,6 +896,83 @@ raise SystemExit(delegation.registered_main())
                 with self.assertRaisesRegex(ValueError, "withdrawal"):
                     minimal_delegation.configure(target, operation)
 
+    def test_gated_withdrawal_retains_observation_until_the_late_job_is_accounted_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = RegisteredKindTarget(
+                "qual-demo",
+                "provider-sandbox",
+                registration="qual-demo/sandbox",
+                kube_system_uid="cluster-uid",
+                evidence=Path(directory),
+            )
+            operation = minimal_delegation.qualification_operation(
+                target,
+                "probe@sha256:" + "1" * 64,
+                observer={"kind": "User", "name": "deployment-observer"},
+                launch_window_seconds=120,
+            )
+            bindings = minimal_delegation.attempt_bindings(target, operation)
+            observer = next(
+                item for item in bindings if item["metadata"]["name"] == operation.observer_binding
+            )
+            stamp = {"uid": "observer-uid", "creationTimestamp": "2026-03-10T12:00:00Z"}
+            observer["metadata"].update(stamp, resourceVersion="99")
+            key = minimal_delegation.reference(observer)
+            present = {key: observer}
+            gate = minimal_delegation.launch_gate
+            gate.record(
+                gate.receipt_path(target, operation),
+                {
+                    **minimal_delegation.gate_identity(target, operation, "cluster-uid"),
+                    "launchGate": {
+                        "durationSeconds": 120,
+                        "observerBinding": stamp,
+                        "cutoff": "2026-03-10T12:02:00Z",
+                        "activationIntent": {"verifiedAt": "2026-03-10T12:00:02Z"},
+                    },
+                },
+            )
+            late_uid = None
+
+            def read_job(*_):
+                return {"metadata": {"uid": late_uid}} if late_uid is not None else None
+
+            def execution(*_):
+                return {"jobUID": late_uid, "podUIDs": ["pod-uid"] if late_uid else []}
+
+            def inventory(_, items):
+                keys = map(minimal_delegation.reference, items)
+                return {item: present[item] for item in keys if item in present}
+
+            def delete(_, item):
+                del present[minimal_delegation.reference(item)]
+
+            with (
+                patch.object(minimal_delegation.database_runtime, "inventory", inventory),
+                patch.object(minimal_delegation, "attempt_job", read_job),
+                patch.object(minimal_delegation, "withdrawal_job", execution),
+                patch.object(minimal_delegation, "delete_attempt_binding", side_effect=delete),
+                patch.object(minimal_delegation.probe, "allowed", return_value=False),
+            ):
+                with self.assertRaisesRegex(ValueError, "submission remains unresolved"):
+                    minimal_delegation.withdraw(target, operation, "cluster-uid")
+                self.assertIn(key, present)
+                path = minimal_delegation.withdrawal_path(target, operation)
+                partial = json.loads(path.read_text())
+                self.assertEqual(partial["lastCompletedPhase"], "launcher-revoked")
+                partial["lastCompletedPhase"] = "execution-rechecked"
+                path.write_text(json.dumps(partial))
+
+                with self.assertRaisesRegex(ValueError, "submission remains unresolved"):
+                    minimal_delegation.withdraw(target, operation, "cluster-uid")
+                self.assertIn(key, present)
+
+                late_uid = "terminal-job-uid"
+                receipt = minimal_delegation.withdraw(target, operation, "cluster-uid")
+                self.assertEqual(receipt["jobUID"], late_uid)
+                self.assertEqual(receipt["podUIDs"], ["pod-uid"])
+                self.assertNotIn(key, present)
+
     def test_observer_is_opt_in_and_exact_job_authority_is_bound_to_the_review(self):
         target = Target("qual-demo", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
         reviewed = {
