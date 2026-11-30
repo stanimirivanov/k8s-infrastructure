@@ -277,8 +277,8 @@ UID and fixed UTC cutoff in the private
 `<target>.delegation-configure-<launcher>.json` receipt. Once the live
 acknowledgment is verified, configure checks the native cutoff policy and
 records activation intent before creating the launcher RoleBinding. It
-rechecks the target and both bindings and releases the target lock before
-publishing the handoff. The second operator uses the existing handoff with
+rechecks the target and both bindings, confirms effective launcher CREATE
+authorization, and releases the target lock before publishing the handoff. The second operator uses the existing handoff with
 `launchGate.handoffReady` set to true for one native CREATE. Kubernetes stamps
 CREATE before validating admission, which closes launch at the cutoff even
 while the launcher credential and its binding remain valid. [Kubernetes v1.35 CREATE storage path](https://github.com/kubernetes/kubernetes/blob/v1.35.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go)

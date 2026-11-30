@@ -138,6 +138,20 @@ class LaunchGateReconciliationTests(unittest.TestCase):
             self.assertEqual(handoff["launchGate"]["initialBookmarkResourceVersion"], "301")
             self.assertNotIn("nonce", handoff["launchGate"])
             saved = journal.read_bytes()
+            for rejected in ("2026-03-10T12:00:19Z", close_at):
+                with (
+                    self.subTest(rejected=rejected),
+                    patch.object(
+                        cli,
+                        "attempt_job",
+                        return_value={
+                            "metadata": {"uid": "job-uid", "creationTimestamp": rejected}
+                        },
+                    ),
+                    self.assertRaisesRegex(ValueError, "outside the reviewed launch window"),
+                ):
+                    cli.configure_recorded(target, operation, "cluster-uid")
+            self.assertEqual(journal.read_bytes(), saved)
             policy_document = desired.pop(policy_key)
             with self.assertRaisesRegex(ValueError, "capability object is missing"):
                 cli.configure_recorded(target, operation, "cluster-uid")
@@ -146,3 +160,17 @@ class LaunchGateReconciliationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "original launcher RoleBinding was replaced"):
                 cli.configure_recorded(target, operation, "cluster-uid")
             self.assertEqual(journal.read_bytes(), saved)
+
+            active["metadata"].update(launcher)
+            with patch.object(
+                cli,
+                "attempt_job",
+                return_value={
+                    "metadata": {
+                        "uid": "job-uid",
+                        "creationTimestamp": launcher["creationTimestamp"],
+                    }
+                },
+            ):
+                handoff = cli.configure_recorded(target, operation, "cluster-uid")
+            self.assertEqual(handoff["launchGate"]["jobUID"], "job-uid")

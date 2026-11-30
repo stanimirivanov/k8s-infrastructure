@@ -1127,7 +1127,7 @@ def _exercise_admitted_launch(
             bookmark,
         ):
             channel.sendall(_watch_acknowledgment(challenge, version, bookmark))
-            handoff = pending.result(timeout=runtime.remaining_timeout(25))["launchGate"]
+            handoff = pending.result(timeout=runtime.remaining_timeout(80))["launchGate"]
             require_live()
             if not handoff["handoffReady"]:
                 raise ValueError("Launcher handoff arrived without a verified live watch")

@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -557,6 +558,19 @@ def ensure_ungranted(target: RegisteredKindTarget, operation: Operation, binding
     probe.decision(target, launcher, "create", "jobs.batch", operation.namespace, yes=False)
 
 
+def wait_for_launcher_create(
+    target: RegisteredKindTarget, operation: Operation, peer: socket.socket, cutoff: str
+) -> None:
+    launcher = probe.as_account(operations_namespace(target), operation.launcher)
+    with runtime.deadline(15):
+        while True:
+            launch_gate.require_in_window(cutoff)
+            launch_gate.require_live(peer)
+            if probe.allowed(target, launcher, "create", "jobs.batch", operation.namespace):
+                return
+            time.sleep(0.25)
+
+
 def intended_binding(binding: dict, readiness: dict) -> dict:
     binding = deepcopy(binding)
     binding["metadata"]["annotations"] = {
@@ -645,7 +659,11 @@ def reconcile_gate(
     current_job = attempt_job(target, operation)
     if current_job is not None:
         job = launch_gate.resource_stamp(current_job)
-        if launch_gate.timestamp(job["creationTimestamp"]) >= launch_gate.timestamp(gate["cutoff"]):
+        if not (
+            launch_gate.timestamp(live["creationTimestamp"])
+            <= launch_gate.timestamp(job["creationTimestamp"])
+            < launch_gate.timestamp(gate["cutoff"])
+        ):
             raise ValueError("Observed Job was stamped outside the reviewed launch window")
         if gate.get("jobUID", job["uid"]) != job["uid"]:
             raise ValueError("Observed Job UID changed after activation")
@@ -747,12 +765,15 @@ def configure_launch_gate(
             live = verify_activation(target, operation, incarnation, observer, binding, gate)
             if live != launch_gate.resource_stamp(created):
                 raise ValueError("Launcher RoleBinding changed after creation")
+            wait_for_launcher_create(target, operation, peer, cutoff)
             launch_gate.require_in_window(cutoff)
             launch_gate.require_live(peer)
             gate["activation"] = {**live, "verifiedAt": launch_gate.utc_now()}
             receipt.pop("failure", None)
             receipt["outcome"] = "configured"
             checkpoint("activation-verified")
+            launch_gate.require_in_window(cutoff)
+            launch_gate.require_live(peer)
         except (Exception, KeyboardInterrupt) as error:
             safe = failure.evidence(error, "delegation-launch-gate", "dependency-failure")
             receipt.update(outcome="failed", failure=safe)
