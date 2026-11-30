@@ -6,6 +6,85 @@ from scripts.capabilities.network import resources as network_resources
 
 
 class MinimalNetworkTests(unittest.TestCase):
+    def test_explicit_stage_accounting_enforces_role_limits_for_fixtures(self):
+        mib = 1024**2
+        envelopes = {
+            "control-plane": {"cpuMillicores": 700, "memoryBytes": 2048 * mib},
+            "worker": {"cpuMillicores": 125, "memoryBytes": 320 * mib},
+        }
+        fixture = network_resources.pod_bounds(
+            {
+                "containers": [
+                    {"name": "probe", "resources": network_resources.resources(25, 50, 32, 64)}
+                ]
+            }
+        )
+        fixtures = {"worker": [fixture]}
+        report = network_resources.stage_fit_with_envelopes(envelopes, {}, fixtures=fixtures)
+        self.assertEqual(
+            report["worker"],
+            {
+                "cpuRequestedMillicores": 125,
+                "memoryRequestedBytes": 288 * mib,
+                "activeMemoryLimitBytes": 320 * mib,
+                "schedulerEnvelope": {"cpuMillicores": 125, "memoryBytes": 320 * mib},
+            },
+        )
+        self.assertEqual(report["control-plane"]["activeMemoryLimitBytes"], 2048 * mib)
+        for field in ("cpuMillicores", "memoryBytes"):
+            too_small = {
+                **envelopes,
+                "worker": {**envelopes["worker"], field: envelopes["worker"][field] - 1},
+            }
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(
+                    ValueError, "Cilium startup exceeds the worker ledger envelope"
+                ),
+            ):
+                network_resources.stage_fit_with_envelopes(too_small, {}, fixtures=fixtures)
+
+    def test_rendered_startup_and_replacement_match_the_legacy_target_report(self):
+        from pathlib import Path
+
+        from scripts import network_resources as legacy
+        from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
+
+        mib = 1024**2
+        target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
+        envelopes = {
+            "control-plane": {"cpuMillicores": 1750, "memoryBytes": 3484 * mib},
+            "worker": {"cpuMillicores": 1750, "memoryBytes": 7580 * mib},
+        }
+        selection = network_resources.selection()
+        documents = []
+        for name in ("cilium", "cilium-envoy", "cilium-operator"):
+            pod = {"containers": [{"name": name, "resources": selection["main"][name]}]}
+            if name == "cilium":
+                pod["initContainers"] = [
+                    {"name": init, "resources": resources}
+                    for init, resources in selection["init"].items()
+                ]
+            documents.append(
+                {
+                    "kind": "Deployment" if name == "cilium-operator" else "DaemonSet",
+                    "metadata": {"name": name},
+                    "spec": {"template": {"spec": pod}},
+                }
+            )
+        report = network_resources.rendered_bounds_with_envelopes(envelopes, documents)
+        self.assertEqual(legacy.rendered_bounds(target, documents), report)
+        startup = report["startupByController"]["cilium"]["control-plane"]
+        self.assertEqual(startup["schedulerEnvelope"], envelopes["control-plane"])
+        self.assertEqual(startup["activeMemoryLimitBytes"], 3072 * mib)
+        replacement = report["oneReplacementByController"]["cilium"]
+        self.assertEqual(replacement["control-plane"]["activeMemoryLimitBytes"], 3200 * mib)
+        self.assertEqual(replacement["worker"]["schedulerEnvelope"], envelopes["worker"])
+        self.assertEqual(replacement["worker"]["activeMemoryLimitBytes"], 1664 * mib)
+        self.assertEqual(
+            legacy.stage_fit(target, report["pods"], next_controller="cilium"), replacement
+        )
+
     def test_effective_resources_include_overlapping_sidecars_and_overhead(self):
         def container(name, cpu, memory, **fields):
             resources = {"cpu": cpu, "memory": memory}

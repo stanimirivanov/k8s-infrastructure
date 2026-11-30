@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from ...local_kind import NODE_IMAGE, ROOT, normalize_state_root
+from .capacity.policy import envelope
 
 PROFILE = ROOT / "clusters/local-kind/isolated-local/profile.yaml"
 # Network profiles share the CNI release and a loopback listener.
@@ -134,6 +135,12 @@ class Target:
             if candidate.exists() and candidate.resolve() != candidate:
                 raise ValueError("Redirected consumer state refused")
         return path
+
+
+def scheduler_envelopes(target: Target) -> dict[str, dict[str, int]]:
+    """Resolve each role's Pod capacity in CPU millicores and memory bytes."""
+    budgets = load_profile(name=target.profile)["nodes"]
+    return {role: envelope(budget) for role, budget in budgets.items()}
 
 
 def configuration(target: Target) -> dict[str, Any]:

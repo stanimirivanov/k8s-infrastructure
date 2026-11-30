@@ -18,7 +18,7 @@ from urllib.request import urlopen
 import yaml
 
 from ...local_kind import ROOT
-from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
+from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target, scheduler_envelopes
 from . import resources as network_resources
 
 DIRECTORY = ROOT / "clusters/local-kind/isolated-network-local"
@@ -281,7 +281,7 @@ def render(
         network_resources.configure(target, network_resources.controllers(documents))
     validate_rendered(documents, images, minimal=target.profile == MINIMAL_PROFILE)
     if target.profile == MINIMAL_PROFILE:
-        network_resources.rendered_bounds(target, documents)
+        network_resources.rendered_bounds_with_envelopes(scheduler_envelopes(target), documents)
     return shared, documents
 
 

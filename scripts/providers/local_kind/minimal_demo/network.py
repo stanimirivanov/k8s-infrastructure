@@ -30,7 +30,7 @@ from ....capabilities.network.fixtures import workloads
 from ....kube.objects import contains, reference
 from .. import runtime
 from ..kubernetes import kube
-from ..profile import MINIMAL_PROFILE, Target, identity, load_profile
+from ..profile import MINIMAL_PROFILE, Target, identity, load_profile, scheduler_envelopes
 from . import bootstrap as minimal_bootstrap
 from . import foundation as minimal_foundation
 
@@ -533,7 +533,8 @@ def install(
             target, chart, crds, release=pins, timeout=runtime.remaining_timeout(60)
         )
         fixtures = workloads(target, images=pins["probes"])
-        bounds = resources.rendered_bounds(target, documents)
+        envelopes = scheduler_envelopes(target)
+        bounds = resources.rendered_bounds_with_envelopes(envelopes, documents)
         controllers = resources.controllers(documents)
         receipt["networkSelection"] = controllers["cilium"]["metadata"]["labels"][SELECTION_LABEL]
         receipt["artifactPins"] = pins
@@ -545,7 +546,13 @@ def install(
     with failure.phase("foundation-admission", "resource-admission-refused"):
         network.require_fresh_cni(target)
         guarded_foundation(target, receipt, set(), set())
-        record_peaks(target, journals, receipt, "pre-cilium", resources.stage_fit(target, {}))
+        record_peaks(
+            target,
+            journals,
+            receipt,
+            "pre-cilium",
+            resources.stage_fit_with_envelopes(envelopes, {}),
+        )
         save_receipt(path, receipt)
     with failure.phase("network-apis", "dependency-failure"):
         headroom()
@@ -716,11 +723,14 @@ def run_qualification(
                 fixture_bounds[spec["nodeSelector"][resources.ROLE]].append(
                     resources.pod_bounds(spec)
                 )
+        envelopes = scheduler_envelopes(target)
         receipt["fixtureResourceEnvelope"] = {
-            "steady": resources.stage_fit(target, accounted, fixtures=fixture_bounds),
+            "steady": resources.stage_fit_with_envelopes(
+                envelopes, accounted, fixtures=fixture_bounds
+            ),
             "oneReplacementByController": {
-                name: resources.stage_fit(
-                    target, accounted, next_controller=name, fixtures=fixture_bounds
+                name: resources.stage_fit_with_envelopes(
+                    envelopes, accounted, next_controller=name, fixtures=fixture_bounds
                 )
                 for name in resources.CONTROLLERS
             },

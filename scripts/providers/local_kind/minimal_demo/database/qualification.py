@@ -21,7 +21,7 @@ from .....capabilities.network.runtime import comparable_spec, verify_pod_templa
 from .....kube.objects import contains, reference
 from ... import runtime
 from ...kubernetes import kube
-from ...profile import MINIMAL_PROFILE, Target, identity
+from ...profile import MINIMAL_PROFILE, Target, identity, scheduler_envelopes
 from ...state import read_bounded
 from .. import bootstrap as minimal_bootstrap
 from .. import network
@@ -383,7 +383,10 @@ class Qualification:
             )
             self.cilium = pod_resources.controllers(documents)
             self.fixtures = network_fixtures.workloads(target, images=network_release["probes"])
-            if pod_resources.rendered_bounds(target, documents) != prior["resourceEnvelope"]:
+            network_bounds = pod_resources.rendered_bounds_with_envelopes(
+                scheduler_envelopes(target), documents
+            )
+            if network_bounds != prior["resourceEnvelope"]:
                 raise ValueError("Network qualification resource selection changed")
             groups = database_assets.render(target, assets, release=release)
             custom = {
