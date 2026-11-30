@@ -118,6 +118,7 @@ class LaunchGateReconciliationTests(unittest.TestCase):
             if command[:5] == ["-n", namespace, "get", "job", operation.name]:
                 return ""
             self.assertEqual(command[:3], ["get", "-f", "-"], "Reentry mutated Kubernetes")
+            assert input_data is not None
             requested = json.loads(input_data)["items"]
             return json.dumps(
                 {
