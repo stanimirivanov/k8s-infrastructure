@@ -195,6 +195,24 @@ uv run --locked --offline python -m scripts.minimal_delegation job \
   --registered-cluster "$CLUSTER" --consumer "$CONSUMER" --operation "$OPERATION"
 ```
 
+For a registered Job, include this object in the same reviewed operation
+document. Use the identity from the existing registered target handoff.
+
+```json
+{
+  "target": {
+    "registration": "example/demo",
+    "clusterName": "example-demo",
+    "kubeSystemUid": "8e0bc4e9-7822-45c1-906f-608952bfb612"
+  }
+}
+```
+
+The offline preview includes these fields in the attempt digest. The registered
+launcher verifies them against the selected registration and its live UID
+before applying any grant. A replacement cluster requires a reviewed operation
+for its new identity. The existing isolated profile keeps its input format.
+
 Bootstrap the provider's locked Python environment with `make bootstrap`.
 For regular delegation, prepare the same three consumer-owned namespaces and
 provider `local-retained` StorageClass described above. The operation input is
@@ -325,10 +343,11 @@ the observer binding when present. The private
 the last completed phase and the observed Job and Pod identities. If
 interrupted, inspect the Job and receipt and repeat withdrawal with the same
 operation. A retry refuses replacement bindings. If a Job appears after an
-unused snapshot, withdrawal stops and preserves the observer binding if it
-is still present. The provider and deployment operator must reconcile the
-late Job, collect its terminal evidence and complete UID-scoped cleanup
-before retrying the original withdrawal. Keep the original receipt.
+unused snapshot, withdrawal records the late Job's exact UID and retains its
+observer binding while the Job or its Pods are active. Retry the same withdrawal
+once the Job is terminal. The provider verifies the recorded UID and owned Pods,
+then revokes observation and retains the Job and evidence. A replacement Job
+still requires reconciliation. Keep the original receipt.
 
 An already-authorized CREATE can still complete after the launcher binding
 is withdrawn. The attempt admission policies, PodTemplate and tokenless

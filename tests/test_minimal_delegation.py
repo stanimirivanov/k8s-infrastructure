@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -35,9 +36,42 @@ from scripts.providers.local_kind.profile import (
 
 
 class MinimalDelegationTests(unittest.TestCase):
+    def test_ordinary_delegation_matches_the_previous_provider_release(self):
+        target = Target("qual-comparison", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
+        operation = minimal_delegation.qualification_operation(target, "probe@sha256:" + "1" * 64)
+        # Reviewed fixture digests from main at b53d522, before registered delegation.
+        for name, output, expected in (
+            (
+                "base",
+                render(target),
+                "d0d1e55c43b158d15dbb92364f5b7661978ba2e02d37ee19c780cc43a9c6632b",
+            ),
+            (
+                "attempt",
+                render(target, operation),
+                "6850f70fcc49cd3cd477aa815f560c38d5fa6cb9b2a8b4122ac983700b8ba771",
+            ),
+            (
+                "job",
+                operation.job(),
+                "a70d8d0d200094c0996bd60b0dfb49e12b51a1db9a3f25abfaf1e9afafe0aaf4",
+            ),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    hashlib.sha256(json.dumps(output, sort_keys=True).encode()).hexdigest(),
+                    expected,
+                )
+
     def test_configure_waits_for_the_reviewed_parameter_before_publishing_grants(self):
         with tempfile.TemporaryDirectory() as directory:
-            target = RegisteredKindTarget("qual-demo", "provider-sandbox", evidence=Path(directory))
+            target = RegisteredKindTarget(
+                "qual-demo",
+                "provider-sandbox",
+                registration="qual-demo/sandbox",
+                kube_system_uid="fixture-uid",
+                evidence=Path(directory),
+            )
             operation = minimal_delegation.qualification_operation(
                 target, "probe@sha256:" + "1" * 64
             )
@@ -112,6 +146,11 @@ class MinimalDelegationTests(unittest.TestCase):
 
     def test_offline_registered_job_uses_the_exact_kind_worker(self):
         reviewed = {
+            "target": {
+                "registration": "qual-demo/sandbox",
+                "clusterName": "provider-sandbox",
+                "kubeSystemUid": "original-uid",
+            },
             "namespace": "qual-demo-apps",
             "name": "neutral-attempt",
             "deadlineSeconds": 60,
@@ -153,6 +192,62 @@ class MinimalDelegationTests(unittest.TestCase):
             )
             self.assertIs(job["spec"]["template"]["spec"]["automountServiceAccountToken"], False)
             self.assertEqual(job["metadata"]["namespace"], "qual-demo-apps")
+
+    def test_registered_attempt_refuses_another_registration_or_replacement_cluster(self):
+        reviewed = {
+            "target": {
+                "registration": "qual-demo/sandbox",
+                "clusterName": "provider-sandbox",
+                "kubeSystemUid": "original-uid",
+            },
+            "namespace": "qual-demo-apps",
+            "name": "neutral-attempt",
+            "deadlineSeconds": 60,
+            "podSpec": {
+                "containers": [
+                    {
+                        "name": "operation",
+                        "image": "probe@sha256:" + "1" * 64,
+                        "resources": {
+                            "requests": {"cpu": "50m", "memory": "64Mi"},
+                            "limits": {"cpu": "100m", "memory": "64Mi"},
+                        },
+                    }
+                ],
+            },
+        }
+
+        def select(registration, uid, name="provider-sandbox"):
+            return RegisteredKindTarget(
+                "qual-demo", name, registration=registration, kube_system_uid=uid
+            )
+
+        selected = select("qual-demo/sandbox", "original-uid")
+        accepted = load_operation(selected, reviewed)
+        preview = minimal_delegation.preview(selected, "configure", accepted)
+        self.assertEqual(preview["operation"]["target"], reviewed["target"])
+        self.assertEqual(
+            load_operation(RegisteredKindTarget("qual-demo", selected.name), reviewed).digest,
+            accepted.digest,
+        )
+        for replacement in (
+            select("another/sandbox", "original-uid"),
+            select("qual-demo/sandbox", "replacement-uid"),
+            select("qual-demo/sandbox", "original-uid", name="another-sandbox"),
+        ):
+            with self.subTest(replacement=replacement):
+                with self.assertRaisesRegex(ValueError, "reviewed Job target"):
+                    load_operation(replacement, reviewed)
+        separately_reviewed = {
+            **reviewed,
+            "target": {**reviewed["target"], "kubeSystemUid": "replacement-uid"},
+        }
+        self.assertNotEqual(
+            load_operation(
+                select("qual-demo/sandbox", "replacement-uid"), separately_reviewed
+            ).digest,
+            accepted.digest,
+        )
 
     def test_registered_observer_keeps_the_target_locked_after_the_controller_stops(self):
         for stop in (signal.SIGTERM, signal.SIGKILL):
@@ -508,25 +603,21 @@ raise SystemExit(delegation.registered_main())
                 job_raw = ""
                 with self.assertRaisesRegex(ValueError, "unused or terminal"):
                     minimal_delegation.withdraw(target, operation, "incarnation")
-                self.assertEqual(
-                    json.loads(path.read_text())["lastCompletedPhase"], "launcher-revoked"
-                )
+                partial = json.loads(path.read_text())
+                self.assertEqual(partial["lastCompletedPhase"], "launcher-revoked")
+                self.assertEqual(partial["jobUID"], uid)
                 with self.assertRaisesRegex(ValueError, "withdrawal"):
                     minimal_delegation.configure(target, operation)
 
                 job["status"] = {"conditions": [{"type": "Complete", "status": "True"}]}
-                job_raw = json.dumps(job)
+                replacement_uid = "terminal-replacement-uid"
+                job_raw = json.dumps(job).replace(uid, replacement_uid)
                 with self.assertRaisesRegex(ValueError, "identity changed"):
                     minimal_delegation.withdraw(target, operation, "incarnation")
-                partial = json.loads(path.read_text())
-                self.assertEqual(partial["lastCompletedPhase"], "launcher-revoked")
-                self.assertIsNone(partial["jobUID"])
                 key = "RoleBinding", operation.observer_binding, operation.namespace
                 original_binding = objects[key]
 
-                # Model the provider accounting for the late Job and the operator
-                # removing it with UID-scoped cleanup before resuming withdrawal.
-                job_raw = ""
+                job_raw = json.dumps(job)
                 with self.assertRaisesRegex(OSError, "interrupted after observer binding deletion"):
                     minimal_delegation.withdraw(target, operation, "incarnation")
                 self.assertNotIn(key, objects)
@@ -547,7 +638,7 @@ raise SystemExit(delegation.registered_main())
                 receipt = minimal_delegation.withdraw(target, operation, "incarnation")
                 self.assertEqual(receipt["outcome"], "withdrawn")
                 self.assertEqual(receipt["lastCompletedPhase"], "completion")
-                self.assertIsNone(receipt["jobUID"])
+                self.assertEqual(receipt["jobUID"], uid)
                 self.assertEqual(
                     deleted,
                     [

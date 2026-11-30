@@ -78,22 +78,26 @@ done
 # Stage the reviewed provider modules and registered delegation project data.
 # The dependency environment is reused separately from these project inputs.
 stage_delegation_runtime() {
-  local path
+  local tree="$RUNTIME/delegation-tree" git_dir
   local -a files=(
-    .python-version pyproject.toml uv.lock
+    .python-version pyproject.toml uv.lock scripts
     clusters/local-kind/isolated-network-local/database/releases.json
   )
-  git_at "$PROVIDER" ls-tree -rz --name-only "$PROVIDER_REVISION" -- scripts \
-    > "$RUNTIME/delegation-sources"
-  [[ -s "$RUNTIME/delegation-sources" ]] || refuse 'The reviewed pin has no provider modules.'
-  while IFS= read -r -d '' path; do
-    files+=("$path")
-  done < "$RUNTIME/delegation-sources"
+  git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
+  awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||
+    refuse 'The reviewed delegation inputs must be regular Git files.'
   mkdir -- "$RUNTIME/source"
-  for path in "${files[@]}"; do
-    if [[ "$path" == */* ]]; then mkdir -p -- "$RUNTIME/source/${path%/*}"; fi
-    stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$path" > "$RUNTIME/source/$path"
-  done
+  git_at "$PROVIDER" archive --format=tar "$PROVIDER_REVISION" -- "${files[@]}" |
+    timeout --kill-after=5s 30s tar -xf - --no-same-owner --no-same-permissions -C "$RUNTIME/source"
+  # Archive attributes can omit or rewrite files. Check the staged bytes in
+  # bulk against the reviewed tree before importing Python.
+  git_dir=$(git_at "$PROVIDER" rev-parse --absolute-git-dir)
+  awk '{print $3}' "$tree" > "$RUNTIME/reviewed-blobs"
+  cut -f 2- "$tree" |
+    git_at "$RUNTIME/source" --git-dir "$git_dir" hash-object --no-filters --stdin-paths \
+      > "$RUNTIME/staged-blobs" &&
+    cmp -s -- "$RUNTIME/reviewed-blobs" "$RUNTIME/staged-blobs" ||
+    refuse 'The staged delegation files differ from the reviewed Git inputs.'
 }
 
 # Run the existing provider delegation command inside the registered lock.
@@ -133,7 +137,7 @@ run_delegation() {
     timeout --kill-after=5s 620s env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
       UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
       KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
-        uv --no-config lock --check --offline || exit
+        uv --no-config sync --check --locked --offline || exit
         exec uv --no-config run --locked --offline --no-sync \
           "$UV_PROJECT_ENVIRONMENT/bin/python" -I -B -c "
 import os

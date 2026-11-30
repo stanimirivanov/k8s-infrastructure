@@ -216,7 +216,8 @@ def inspect_existing_job(operation: Operation, actual: dict) -> None:
     meta, expected_meta = actual["metadata"], wanted["metadata"]
     uid = meta.get("uid")
     if (
-        not uid
+        not isinstance(uid, str)
+        or not uid
         or meta.get("deletionTimestamp")
         or any(
             meta.get(key)
@@ -595,6 +596,7 @@ def read_withdrawal(path: Path, own: dict, binding_names: set[str]) -> dict | No
     uids = receipt.get("resourceUIDs")
     job_uid = receipt.get("jobUID")
     pod_uids = receipt.get("podUIDs")
+    pods_pending = phase == "launcher-revoked" and job_uid is not None and pod_uids is None
     if (
         receipt.keys()
         != own.keys() | {"lastCompletedPhase", "outcome", "resourceUIDs", "jobUID", "podUIDs"}
@@ -606,8 +608,13 @@ def read_withdrawal(path: Path, own: dict, binding_names: set[str]) -> dict | No
         or not uids.keys() <= binding_names
         or any(not isinstance(uid, str) or not uid for uid in uids.values())
         or (job_uid is not None and (not isinstance(job_uid, str) or not job_uid))
-        or not isinstance(pod_uids, list)
-        or any(not isinstance(uid, str) or not uid for uid in pod_uids)
+        or (
+            not pods_pending
+            and (
+                not isinstance(pod_uids, list)
+                or any(not isinstance(uid, str) or not uid for uid in pod_uids)
+            )
+        )
         or (job_uid is None and pod_uids)
     ):
         raise ValueError("Withdrawal receipt does not match the reviewed attempt and target")
@@ -670,9 +677,19 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
         while probe.allowed(target, launcher, "create", "jobs.batch", operation.namespace):
             time.sleep(1)
     checkpoint("launcher-revoked")
+    if receipt["lastCompletedPhase"] == "launcher-revoked" and receipt["jobUID"] is None:
+        # An already-authorized create can finish after revocation. Pin its UID
+        # before checking whether it is terminal, so a retry refuses a replacement.
+        late_job = attempt_job(target, operation)
+        if late_job is not None:
+            receipt.update(jobUID=late_job["metadata"]["uid"], podUIDs=None)
+            minimal_network.save_receipt(path, receipt)
     observed = withdrawal_job(target, operation)
-    if any(receipt[key] != value for key, value in observed.items()):
+    if receipt["jobUID"] != observed["jobUID"] or (
+        receipt["podUIDs"] is not None and receipt["podUIDs"] != observed["podUIDs"]
+    ):
         raise ValueError("Reviewed Job or Pod identity changed after withdrawal began")
+    receipt.update(observed)
     checkpoint("execution-rechecked")
     observer_key = "RoleBinding", operation.observer_binding, operation.namespace
     if observer_key in present:
@@ -698,6 +715,11 @@ def qualification_operation(
             "namespace": namespaces(target)[0],
             "name": "delegation-job-probe",
             "deadlineSeconds": 90,
+            **(
+                {"target": target.reviewed_identity()}
+                if isinstance(target, RegisteredKindTarget)
+                else {}
+            ),
             **({"observer": observer} if observer else {}),
             "podSpec": {
                 "securityContext": {"runAsUser": 65532, "runAsGroup": 65532},
@@ -816,6 +838,35 @@ def verify_storage_helper(target: DelegationTarget, database: dict) -> None:
         raise ValueError("The qualified local-path helper configuration changed")
 
 
+def verify_attempt_observer(
+    target: DelegationTarget,
+    operation: Operation,
+    foreign: str,
+    incarnation: str,
+    receipt: dict,
+    publish: Callable[[str], None],
+) -> None:
+    """Prove native observation and withdrawal using the same Job and UID."""
+    with failure.phase("authorization-and-admission", "dependency-failure"):
+        controls = probe.prove(target, operation, foreign)
+        receipt["nativeControls"] = controls
+        probe.prove_observer_scope(target, operation, foreign)
+        proof = probe.run_job(target, operation)
+        controls["neutralJob"] = proof
+        publish("authorization-and-admission")
+    with failure.phase("attempt-withdrawal", "dependency-failure"):
+        withdrawal = withdraw(target, operation, incarnation)
+        probe.prove_observer_revoked(target, operation)
+        if withdrawal["jobUID"] != proof["jobUID"]:
+            raise ValueError("Withdrawal did not retain the observer's exact Job identity")
+        controls["attemptWithdrawal"] = {
+            "jobUID": proof["jobUID"],
+            "launcherCreateRevoked": True,
+            "observerAccessRevoked": True,
+        }
+        publish("attempt-withdrawal")
+
+
 def qualify(target: Target, request: dict, host_id: str) -> dict:
     from .storage import qualify_storage
 
@@ -902,22 +953,7 @@ def qualify(target: Target, request: dict, host_id: str) -> dict:
                 )
                 configure(target, operation)
                 publish("delegation")
-            with failure.phase("authorization-and-admission", "dependency-failure"):
-                receipt["nativeControls"] = probe.prove(target, operation, foreign)
-                probe.prove_observer_scope(target, operation, foreign)
-                receipt["nativeControls"]["neutralJob"] = probe.run_job(target, operation)
-                publish("authorization-and-admission")
-            with failure.phase("attempt-withdrawal", "dependency-failure"):
-                withdrawal = withdraw(target, operation, incarnation)
-                probe.prove_observer_revoked(target, operation)
-                receipt["nativeControls"]["attemptWithdrawal"] = {
-                    "jobUID": withdrawal["jobUID"],
-                    "launcherCreateRevoked": True,
-                    "observerAccessRevoked": True,
-                }
-                if withdrawal["jobUID"] != receipt["nativeControls"]["neutralJob"]["jobUID"]:
-                    raise ValueError("Withdrawal did not retain the observer's exact Job identity")
-                publish("attempt-withdrawal")
+            verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
             with failure.phase("retained-filesystem", "dependency-failure"):
                 minimal_network.disk_floor(request, host_id, cold["networkAdmission"])
                 verify_storage_helper(target, database)
@@ -970,6 +1006,7 @@ def preview(target: DelegationTarget, action: str, operation: Operation | None) 
             "digest": operation.digest,
             "namespace": operation.namespace,
             "launcher": operation.launcher,
+            **({"target": operation.target} if operation.target is not None else {}),
             **observer_handoff(operation),
         }
         if operation
@@ -1056,22 +1093,7 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
                 probe.create(target, observer_account, [], dry_run=False)
                 configure_recorded(target, operation, incarnation)
                 publish("delegation")
-            with failure.phase("authorization-and-admission", "dependency-failure"):
-                receipt["nativeControls"] = probe.prove(target, operation, foreign)
-                probe.prove_observer_scope(target, operation, foreign)
-                receipt["nativeControls"]["neutralJob"] = probe.run_job(target, operation)
-                publish("authorization-and-admission")
-            with failure.phase("attempt-withdrawal", "dependency-failure"):
-                withdrawal = withdraw(target, operation, incarnation)
-                probe.prove_observer_revoked(target, operation)
-                if withdrawal["jobUID"] != receipt["nativeControls"]["neutralJob"]["jobUID"]:
-                    raise ValueError("Withdrawal did not retain the observer's exact Job identity")
-                receipt["nativeControls"]["attemptWithdrawal"] = {
-                    "jobUID": withdrawal["jobUID"],
-                    "launcherCreateRevoked": True,
-                    "observerAccessRevoked": True,
-                }
-                publish("attempt-withdrawal")
+            verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
             with failure.phase("completion", "identity-mismatch"):
                 inspect(target, render(target))
                 live = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
@@ -1098,6 +1120,7 @@ def registered_main() -> int:
             consumer,
             cluster,
             registration=registration,
+            kube_system_uid=uid,
             provider_revision=revision,
             evidence=Path(evidence),
             kubeconfig=Path(config),

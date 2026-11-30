@@ -80,6 +80,7 @@ class Operation:
     pod: dict
     digest: str
     observer: dict | None = None
+    target: dict[str, str] | None = None
 
     @property
     def launcher(self) -> str:
@@ -150,6 +151,27 @@ def observer_subject(target: DelegationTarget, subject: object) -> dict:
 
 def load_operation(target: DelegationTarget, value: dict) -> Operation:
     required = {"name", "namespace", "deadlineSeconds", "podSpec"}
+    reviewed_target = None
+    if isinstance(target, RegisteredKindTarget):
+        required.add("target")
+        reviewed_target = value.get("target") if isinstance(value, dict) else None
+        slug = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+        if (
+            not isinstance(reviewed_target, dict)
+            or reviewed_target.keys() != {"registration", "clusterName", "kubeSystemUid"}
+            or not isinstance(key := reviewed_target["registration"], str)
+            or not re.fullmatch(rf"{slug}/{slug}", key)
+            or reviewed_target["clusterName"] != target.name
+            or not isinstance(uid := reviewed_target["kubeSystemUid"], str)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", uid)
+            or (
+                (target.registration is not None or target.kube_system_uid is not None)
+                and reviewed_target != target.reviewed_identity()
+            )
+        ):
+            raise ValueError(
+                "The reviewed Job target differs from the selected registered identity"
+            )
     if (
         not isinstance(value, dict)
         or not required <= value.keys() <= required | {"observer"}
@@ -197,13 +219,16 @@ def load_operation(target: DelegationTarget, value: dict) -> Operation:
         or any(security.get(key, 1) in {0, None} for key in ("runAsUser", "runAsGroup", "fsGroup"))
     ):
         raise ValueError("Reviewed Job Pod security context must use unprivileged IDs")
-    approved = {"consumer": target.consumer, **value}
-    if isinstance(target, RegisteredKindTarget):
-        approved["registeredCluster"] = target.name
-    digest = host_admission.digest(approved)
+    digest = host_admission.digest({"consumer": target.consumer, **value})
     observer = observer_subject(target, value["observer"]) if "observer" in value else None
     operation = Operation(
-        value["name"], value["namespace"], value["deadlineSeconds"], pod, digest, observer
+        value["name"],
+        value["namespace"],
+        value["deadlineSeconds"],
+        pod,
+        digest,
+        observer,
+        dict(reviewed_target) if reviewed_target is not None else None,
     )
     pod.update(
         serviceAccountName=operation.runtime,
@@ -491,11 +516,15 @@ def routine_policy(target: DelegationTarget) -> list[dict]:
     )
     # Bound the delegated shape to one container and one replica at steady state.
     # Credential-owning operators account for their separately reviewed init/transitions.
+    # Keep existing isolated-profile policy bytes. The registered baseline
+    # requires the Kubernetes 1.35-compatible forms.
+    registered = isinstance(target, RegisteredKindTarget)
+    overhead = f"dyn({pod}).overhead" if registered else f"{pod}.overhead"
     compute = (
         "object.spec.replicas >= 0 && object.spec.replicas <= 1"
         f" && size({pod}.containers) == 1"
         f" && !has({pod}.initContainers) && !has({pod}.ephemeralContainers)"
-        f" && !has(dyn({pod}).resources) && !has(dyn({pod}).overhead)"
+        f" && !has(dyn({pod}).resources) && !has({overhead})"
     )
     for field, value, maximum in (
         ("requests", "cpu", "'100m'"),
@@ -504,10 +533,14 @@ def routine_policy(target: DelegationTarget) -> list[dict]:
         ("limits", "memory", f"request.namespace == '{spaces[0]}' ? '512Mi' : '1Gi'"),
     ):
         values = f"dyn({pod}.containers[0].resources).{field}"
+        amount = f"quantity({values}['{value}'])"
+        positive = (
+            f"{amount}.isGreaterThan(quantity('0'))" if registered else f"{amount}.sign() > 0"
+        )
         compute += (
             f" && has({values}) && size({values}) == 2 && '{value}' in {values}"
-            f" && quantity({values}['{value}']).isGreaterThan(quantity('0'))"
-            f" && !quantity({values}['{value}']).isGreaterThan(quantity({maximum}))"
+            f" && {positive}"
+            f" && !{amount}.isGreaterThan(quantity({maximum}))"
         )
     for kind, rollout in (
         ("deployments", "object.spec.strategy.type == 'Recreate'"),

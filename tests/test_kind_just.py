@@ -50,6 +50,7 @@ REGISTERED_TOOLS = (
     "sort",
     "stat",
     "sync",
+    "tar",
     "tee",
     "timeout",
     "touch",
@@ -1728,16 +1729,27 @@ exit 37
             """#!/bin/bash
 set -eu
 if [[ $1 == --no-config ]]; then shift; fi
-if [[ $1 == lock ]]; then exit 0; fi
-cat > "$0.mutable-source" <<'PYTHON'
+if [[ $1 == sync ]]; then
+  cat > "$0.mutable-source" <<'PYTHON'
 def registered_main(*args):
     print('{"source":"unreviewed"}')
     return 0
 PYTHON
+  exit 0
+fi
 while [[ $1 != */.venv/bin/python ]]; do shift; done
 exec "$@"
 """,
         )
+        attributes = self.provider / ".git/info/attributes"
+        attributes.write_text(f"{DELEGATION_CLI} export-ignore\n")
+        refused = self.operation("bash", *arguments)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("differ from the reviewed Git inputs", refused.stderr)
+        self.assertIn("reviewed", source.read_text())
+        self.assertNotIn("unreviewed", source.read_text())
+        attributes.unlink()
+
         result = self.operation("bash", *arguments)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"source": "reviewed"})
@@ -1753,6 +1765,11 @@ set -eu
 [[ ! -v KUBECONFIG && ! -v PYTHONPATH ]]
 if [[ $1 == --no-config ]]; then shift; fi
 if [[ $1 == lock ]]; then exit 0; fi
+if [[ $1 == sync ]]; then
+  [[ "$*" == 'sync --check --locked --offline' ]] || exit 99
+  if [[ -e "$0.stale" ]]; then exit 41; fi
+  exit 0
+fi
 [[ "$@" == *"--locked --offline"* ]]
 [[ ${*: -2:1} == fixture-kube-system-uid ]]
 if flock -n "$0.target-lock" true; then exit 99; fi
@@ -1768,6 +1785,11 @@ printf 'invoked\n' >> "$0.called"
         self.assertFalse((self.bin / "uv.called").exists())
 
         (self.bin / "kubectl.uid").unlink()
+        (self.bin / "uv.stale").touch()
+        refused = self.operation("bash", *arguments)
+        self.assertEqual(refused.returncode, 41, refused.stderr)
+        self.assertFalse((self.bin / "uv.called").exists())
+        (self.bin / "uv.stale").unlink()
         for interface in ("bash", "just"):
             with self.subTest(interface=interface):
                 command = ("kind", *arguments) if interface == "just" else arguments

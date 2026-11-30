@@ -120,7 +120,8 @@ the same `uv` on its `PATH` as your terminal.
 
 ## PR quality verification
 
-The `validate` job sets up the locked Python environment and Helm v4.1.4, runs
+The `validate` job sets up the locked Python environment and runs the blocking
+`script-sprawl` check before the rest of validation. It then installs Helm v4.1.4, runs
 `make doctor`, and invokes `uv run --locked --offline python -m harness check
 pr-quality`. The harness runs the same `make verify` target from the checkout
 root, forwards native output and preserves Make's exit status. The check

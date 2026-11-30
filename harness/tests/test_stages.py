@@ -313,7 +313,7 @@ class ManualHarnessTests(TestCase):
         for replacement in (
             "",
             section.replace("blocking = true", "blocking = false"),
-            section.replace('["edit", "commit"]', '["pr"]'),
+            section.replace('stages = ["edit", "commit", "pr"]', 'stages = ["pr"]'),
         ):
             manifest.write_text(source.replace(section, replacement), encoding="utf-8")
             for arguments in (("lint",), ("stage", "edit"), ("stage", "commit")):

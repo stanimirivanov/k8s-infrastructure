@@ -148,6 +148,7 @@ class RegisteredKindTarget:
     consumer: str
     name: str
     registration: str | None = None
+    kube_system_uid: str | None = None
     provider_revision: str | None = None
     evidence: Path | None = None
     kubeconfig: Path | None = None
@@ -160,6 +161,16 @@ class RegisteredKindTarget:
     @property
     def context(self) -> str:
         return f"kind-{self.name}"
+
+    def reviewed_identity(self) -> dict[str, str]:
+        """Return the identity supplied by the locked registered launcher."""
+        if self.registration is None or self.kube_system_uid is None:
+            raise ValueError("Reviewed Job target requires a registration and kube-system UID")
+        return {
+            "registration": self.registration,
+            "clusterName": self.name,
+            "kubeSystemUid": self.kube_system_uid,
+        }
 
     @property
     def directory(self) -> Path:
