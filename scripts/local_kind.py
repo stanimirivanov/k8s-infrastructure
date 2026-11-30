@@ -102,7 +102,7 @@ def run(
     """Run one external command with bounded, private output handling."""
     if timeout <= 0:
         raise ValueError("Command timeout must be positive")
-    from .process_tree import terminate
+    from .runtime.processes import terminate
 
     environment = {
         key: value

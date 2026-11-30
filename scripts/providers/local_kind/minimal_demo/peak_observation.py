@@ -11,11 +11,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from ....bootstrap_failure import IdentityMismatch
 from ....capabilities.host_admission import observation as host
 from ....capabilities.host_admission.policy import digest, integer
 from ....local_kind import CommandFailure
-from ....process_tree import terminate
+from ....runtime.diagnostics import IdentityMismatch
+from ....runtime.processes import terminate
 from .. import runtime
 from ..profile import Target
 from . import bootstrap

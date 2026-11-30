@@ -9,8 +9,8 @@ from urllib.error import URLError
 
 import yaml
 
-from ... import bootstrap_failure
 from ...providers.local_kind.profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target, configuration
+from ...runtime import diagnostics as bootstrap_failure
 from .assets import download, render, selection
 from .tls import validate_hostname
 

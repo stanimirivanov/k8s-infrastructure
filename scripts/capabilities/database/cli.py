@@ -10,8 +10,8 @@ from urllib.error import URLError
 
 import yaml
 
-from ... import bootstrap_failure
 from ...providers.local_kind.profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target
+from ...runtime import diagnostics as bootstrap_failure
 from ..delegated_argo.config import load_delegation
 from .assets import CONTROLLERS, download, render, selection, storage_class
 
