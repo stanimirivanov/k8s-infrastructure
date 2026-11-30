@@ -346,11 +346,16 @@ non-dry-run Job CREATE using its completed HTTP 201 event and assigned UID.
 Keep the raw interval in private custody and use the independent Kubernetes
 audit evidence in the environment's correlation.
 
-If bootstrap stops, see the private `qualification.log` and phase receipt.
-Keep the target locked during additional authorized diagnosis. A confirmed
-create that bound its UID remains eligible for a separately approved retirement
-if a capability cannot be recovered. The original saved create plan remains the
-input for resumed `verify`. If apply stopped after OpenTofu confirmed success
+If bootstrap stops, see the private `qualification.log` in the attempt and
+the `substrate-qualification.json` in the qualification evidence directory.
+Retry `bootstrap` with the same registration, live UID, provider pin and audit
+policy. Completed substrate phases are reused under the target lock. The
+first unfinished phase runs again, and Argo CD gets a new attempt. Inspect
+fixtures from an interrupted phase before retrying. Keep the target locked
+during additional authorized diagnosis. A confirmed create that bound its UID
+remains eligible for a separately approved retirement if a capability cannot
+be recovered. The original saved create plan remains the input for resumed
+`verify`. If apply stopped after OpenTofu confirmed success
 but before recording the UID, use `verify` to finish binding. It can stop at
 NotReady until the reviewed bootstrap succeeds. Do not replay `apply`.
 

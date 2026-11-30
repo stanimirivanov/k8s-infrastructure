@@ -1,6 +1,9 @@
 """Check the registered capability bootstrap before its first mutation."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -31,6 +34,47 @@ class RegisteredQualificationTests(TestCase):
         ):
             qualification.qualify(target, Path("/fixture/audit-policy.json"))
         download.assert_not_called()
+
+    def test_retry_resumes_only_completed_phases_for_the_exact_revision_and_uid(self):
+        with TemporaryDirectory() as path:
+            target = replace(self.target(), state_root=Path(path))
+            policy = target.directory / "audit-policy.json"
+            with (
+                patch.object(
+                    qualification.runtime, "incarnation", return_value=target.expected_uid
+                ),
+                patch.object(
+                    qualification.registered_audit, "approved_scope", return_value=(None, "f" * 64)
+                ),
+                patch.object(
+                    qualification, "qualify_network", return_value={"clusterDNS": True}
+                ) as network,
+                patch.object(
+                    qualification, "qualify_database", return_value={"postgresReadWrite": True}
+                ) as database,
+                patch.object(
+                    qualification, "qualify_workflows", return_value={"neutralExecution": True}
+                ) as workflows,
+                patch.object(
+                    qualification.registered_audit,
+                    "qualify",
+                    side_effect=[ValueError("audit failure"), {"fixturesRemoved": True}],
+                ) as audit,
+            ):
+                with self.assertRaises(qualification.failure.Failure):
+                    qualification.qualify(target, policy)
+                receipt = target.directory / "substrate-qualification.json"
+                self.assertEqual(json.loads(receipt.read_text())["outcome"], "failed")
+                mismatched = replace(target, provider_revision="b" * 40)
+                with self.assertRaisesRegex(ValueError, "exact registered target"):
+                    qualification.qualify(mismatched, policy)
+                qualified = qualification.qualify(target, policy)
+                self.assertEqual(qualified["outcome"], "qualified")
+                self.assertEqual(qualification.qualify(target, policy), qualified)
+                network.assert_called_once_with(target)
+                database.assert_called_once_with(target)
+                workflows.assert_called_once_with(target)
+                self.assertEqual(audit.call_count, 2)
 
     def test_private_handoff_binds_the_exact_registered_target(self):
         target = self.target()

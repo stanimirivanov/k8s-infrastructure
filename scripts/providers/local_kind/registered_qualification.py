@@ -32,6 +32,7 @@ from .minimal_demo import network as private_evidence
 from .profile import LABEL, Target
 
 PROFILE = "kind-recovery-qualification"
+PHASES = ("network", "database", "workflows", "audit")
 
 
 @dataclass(frozen=True)
@@ -271,36 +272,66 @@ def qualify_workflows(target: QualificationTarget) -> dict:
     }
 
 
+def _read_receipt(path: Path, identity: dict) -> dict:
+    evidence = json.loads(registered_audit.read_private(path, 65536))
+    if not isinstance(evidence, dict) or any(
+        evidence.get(key) != value for key, value in identity.items()
+    ):
+        raise ValueError("Qualification receipt differs from the exact registered target")
+    capabilities = evidence.get("capabilities")
+    outcome = evidence.get("outcome")
+    if (
+        outcome not in ("running", "failed", "qualified")
+        or not isinstance(capabilities, dict)
+        or set(capabilities) != set(PHASES[: len(capabilities)])
+        or not all(isinstance(value, dict) and value for value in capabilities.values())
+        or (outcome == "qualified" and set(capabilities) != set(PHASES))
+    ):
+        raise ValueError("Qualification receipt has invalid completed phases")
+    return evidence
+
+
 def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
-    """Record successful phases privately under the registered target lock."""
+    """Resume exact completed phases privately under the registered lock."""
     verify_incarnation(target)
+    _, digest = registered_audit.approved_scope(approved_policy)
     receipt = target.directory / "substrate-qualification.json"
-    with receipt.open("x", encoding="utf-8"):
-        pass
-    evidence = {
-        **target_identity(target),
-        "outcome": "running",
-        "capabilities": {},
-        "privateAccess": {
-            "kubeconfigPath": str(target.path("kubeconfig")),
-            "capabilityEvidencePath": str(receipt),
-            "approvedAuditPolicyPath": str(approved_policy),
-        },
-    }
+    identity = target_identity(target) | {"approvedAuditPolicySha256": digest}
+    try:
+        evidence = _read_receipt(receipt, identity)
+    except FileNotFoundError:
+        evidence = {
+            **identity,
+            "capabilities": {},
+            "privateAccess": {
+                "kubeconfigPath": str(target.path("kubeconfig")),
+                "capabilityEvidencePath": str(receipt),
+                "approvedAuditPolicyPath": str(approved_policy),
+            },
+        }
+    if evidence.get("outcome") == "qualified":
+        return evidence
+    evidence["outcome"] = "running"
+    evidence.pop("failure", None)
+
+    def qualify_audit(target: QualificationTarget) -> dict:
+        return registered_audit.qualify(target, approved_policy)
+
     try:
         private_evidence.save_receipt(receipt, evidence)
-        for name, run in (
-            ("network", qualify_network),
-            ("database", qualify_database),
-            ("workflows", qualify_workflows),
+        for name, run in zip(
+            PHASES,
+            (qualify_network, qualify_database, qualify_workflows, qualify_audit),
+            strict=True,
         ):
+            if name in evidence["capabilities"]:
+                continue
             with failure.phase(name, "dependency-failure"):
                 verify_incarnation(target)
-                evidence["capabilities"][name] = run(target)
+                result = run(target)
+                verify_incarnation(target)
+                evidence["capabilities"][name] = result
                 private_evidence.save_receipt(receipt, evidence)
-        with failure.phase("audit", "dependency-failure"):
-            verify_incarnation(target)
-            evidence["capabilities"]["audit"] = registered_audit.qualify(target, approved_policy)
         verify_incarnation(target)
         evidence["outcome"] = "qualified"
         private_evidence.save_receipt(receipt, evidence)
@@ -315,13 +346,10 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
 def collect_audit(target: QualificationTarget, approved_policy: Path, destination: Path) -> dict:
     """Copy a qualified target's bounded native witness into private custody."""
     verify_incarnation(target)
-    receipt = json.loads(
-        registered_audit.read_private(target.directory / "substrate-qualification.json", 65536)
-    )
-    identity = target_identity(target)
-    if any(receipt.get(key) != value for key, value in identity.items()) or (
-        receipt.get("outcome") != "qualified"
-    ):
+    _, digest = registered_audit.approved_scope(approved_policy)
+    identity = target_identity(target) | {"approvedAuditPolicySha256": digest}
+    receipt = _read_receipt(target.directory / "substrate-qualification.json", identity)
+    if receipt["outcome"] != "qualified":
         raise ValueError("Audit collection requires the exact qualified target receipt")
     audit = receipt["capabilities"]["audit"]
     registered_audit.collect(target, approved_policy, audit, destination)

@@ -167,8 +167,12 @@ class AuditCollectionTest(unittest.TestCase):
             source.chmod(0o600)
             receipt = {
                 **qualification.target_identity(target),
+                "approvedAuditPolicySha256": hashlib.sha256(policy).hexdigest(),
                 "outcome": "qualified",
                 "capabilities": {
+                    "network": {"clusterDNS": True},
+                    "database": {"postgresReadWrite": True},
+                    "workflows": {"neutralExecution": True},
                     "audit": {
                         **verify_capture(data, SCOPE, UID),
                         "policySha256": hashlib.sha256(policy).hexdigest(),
@@ -185,7 +189,7 @@ class AuditCollectionTest(unittest.TestCase):
                             "verifiedNeutralReader": READER,
                         },
                         "fixturesRemoved": True,
-                    }
+                    },
                 },
             }
             receipt_path = target.directory / "substrate-qualification.json"
