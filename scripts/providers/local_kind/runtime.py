@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from ...local_kind import COMMAND_TIMEOUT, CommandFailure, run
-from ...node_capacity import verify_allocatable
+from .capacity.policy import verify_allocatable
 from .profile import LABEL, Target, load_profile
 from .state import read_bounded
 

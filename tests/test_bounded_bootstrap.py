@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.node_capacity import envelope
+from scripts.providers.local_kind.capacity.policy import envelope
 from scripts.providers.local_kind.profile import Target, configuration, load_profile
 
 

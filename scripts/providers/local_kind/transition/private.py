@@ -7,8 +7,8 @@ import re
 
 import yaml
 
-from ....consumer_capacity import read_configuration
 from .. import runtime
+from ..capacity.cli import read_configuration
 from ..profile import Target
 from .model import digest, encoded
 

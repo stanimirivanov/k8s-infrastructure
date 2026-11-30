@@ -12,9 +12,9 @@ from unittest.mock import patch
 import test_profile_transition as fixtures
 import yaml
 
-from scripts.node_capacity import envelope
 from scripts.providers.local_kind import runtime as native
 from scripts.providers.local_kind import state as owner
+from scripts.providers.local_kind.capacity.policy import envelope
 from scripts.providers.local_kind.profile import (
     TRANSITION_TEST_PROFILE,
     Target,

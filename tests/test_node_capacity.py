@@ -11,18 +11,19 @@ import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
-from scripts import consumer_capacity as capacity
-from scripts.node_capacity import (
+from scripts.providers.local_kind import lifecycle, runtime
+from scripts.providers.local_kind.capacity import cli as capacity
+from scripts.providers.local_kind.capacity.policy import (
     envelope,
     kubelet_configuration,
     pod_requests,
     quantity,
     verify_allocatable,
 )
-from scripts.providers.local_kind import runtime
 from scripts.providers.local_kind.profile import LABEL, Target
 
 BUDGET = {"cpus": 2, "memoryBytes": 4 * 1024**3}
@@ -171,48 +172,56 @@ class CapacityExecutionTests(unittest.TestCase):
         if stack is None:
             stack = ExitStack()
             self.addCleanup(stack.close)
-        selections: list[tuple[str, str, dict[str, Any]]] = [
+        selections: list[tuple[str, ModuleType, str, dict[str, Any]]] = [
             (
                 "owner",
-                "scripts.consumer_capacity.lifecycle.owned",
+                lifecycle,
+                "owned",
                 {"return_value": {"phase": "ready"}},
             ),
             (
                 "identity",
-                "scripts.consumer_capacity.runtime.node_identity",
+                runtime,
+                "node_identity",
                 {"return_value": self.containers},
             ),
-            ("limits", "scripts.consumer_capacity.runtime.verify_nodes", {}),
+            ("limits", runtime, "verify_nodes", {}),
             (
                 "baseHealth",
-                "scripts.consumer_capacity.lifecycle.health",
+                lifecycle,
+                "health",
                 {"return_value": {"baseReadiness": "observed"}},
             ),
-            ("workloads", "scripts.consumer_capacity.preflight_workloads", {}),
+            ("workloads", capacity, "preflight_workloads", {}),
             (
                 "observe",
-                "scripts.consumer_capacity.observations",
+                capacity,
+                "observations",
                 {"side_effect": lambda _: copy.deepcopy(self.nodes)},
             ),
             (
                 "read",
-                "scripts.consumer_capacity.read_configuration",
+                capacity,
+                "read_configuration",
                 {"return_value": ("c" * 64, copy.deepcopy(CONFIG))},
             ),
-            ("command", "scripts.consumer_capacity.runtime.command", {"return_value": ""}),
+            ("command", runtime, "command", {"return_value": ""}),
             (
                 "wait",
-                "scripts.consumer_capacity.wait_allocatable",
+                capacity,
+                "wait_allocatable",
                 {"return_value": {"observed": True}},
             ),
             (
                 "incarnation",
-                "scripts.consumer_capacity.runtime.incarnation",
+                runtime,
+                "incarnation",
                 {"return_value": "original-incarnation"},
             ),
         ]
         return {
-            name: stack.enter_context(patch(path, **options)) for name, path, options in selections
+            name: stack.enter_context(patch.object(module, attribute, **options))
+            for name, module, attribute, options in selections
         }
 
     def test_private_config_reader_binds_the_exact_bytes_without_disclosure(self):

@@ -8,6 +8,8 @@ class ProviderImportCompatibilityTests(unittest.TestCase):
     def test_legacy_imports_share_the_canonical_module_state(self) -> None:
         for legacy, canonical in (
             ("bounded_docker", "providers.local_kind.minimal_demo.docker"),
+            ("capacity_qualification", "providers.local_kind.capacity.qualification"),
+            ("consumer_capacity", "providers.local_kind.capacity.cli"),
             ("consumer_kind", "providers.local_kind.cli"),
             ("consumer_lifecycle", "providers.local_kind.lifecycle"),
             ("consumer_profile", "providers.local_kind.profile"),
@@ -62,6 +64,7 @@ class ProviderImportCompatibilityTests(unittest.TestCase):
             ("network_resources", "capabilities.network.resources"),
             ("network_runtime", "capabilities.network.runtime"),
             ("network_tls", "capabilities.network.tls"),
+            ("node_capacity", "providers.local_kind.capacity.policy"),
             ("peak_observation", "providers.local_kind.minimal_demo.peak_observation"),
             ("profile_transition_model", "providers.local_kind.transition.model"),
             ("profile_transition_private", "providers.local_kind.transition.private"),

@@ -546,7 +546,7 @@ def run_kind(target: Target, overlay: dict[str, str], timeout: int) -> None:
 
 def configure_capacity(target: Target, timeout: int) -> dict:
     """Reuse reconciliation under the same deadline and owned subprocess cleanup."""
-    from ....consumer_capacity import configure
+    from ..capacity.cli import configure
 
     with runtime.deadline(timeout):
         return configure(target)

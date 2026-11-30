@@ -9,9 +9,9 @@ from copy import deepcopy
 from typing import Any
 
 from ...kubernetes import contains, fingerprint, kube, reference
-from ...node_capacity import quantity
 from ...providers.local_kind import lifecycle as consumer_lifecycle
 from ...providers.local_kind import runtime as consumer_runtime
+from ...providers.local_kind.capacity.policy import quantity
 from ...providers.local_kind.profile import MINIMAL_PROFILE, NETWORK_PROFILES, Target
 from .assets import (
     MANAGER,
