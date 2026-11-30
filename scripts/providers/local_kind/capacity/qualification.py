@@ -6,8 +6,8 @@ import json
 import time
 
 from ....capabilities.network.assets import selection
-from ....kubernetes import kube
 from .. import lifecycle, runtime
+from ..kubernetes import kube
 from ..profile import LABEL, Target, load_profile
 from . import cli as capacity
 from .policy import envelope

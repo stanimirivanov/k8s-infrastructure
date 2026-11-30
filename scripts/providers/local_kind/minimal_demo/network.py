@@ -27,8 +27,9 @@ from ....capabilities.network.assets import (
     selection,
 )
 from ....capabilities.network.fixtures import workloads
-from ....kubernetes import contains, kube, reference
+from ....kube.objects import contains, reference
 from .. import runtime
+from ..kubernetes import kube
 from ..profile import MINIMAL_PROFILE, Target, identity, load_profile
 from . import bootstrap as minimal_bootstrap
 from . import foundation as minimal_foundation

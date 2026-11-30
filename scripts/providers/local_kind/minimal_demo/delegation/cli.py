@@ -19,10 +19,11 @@ from .....capabilities.delegated_argo.policy import resource
 from .....capabilities.host_admission import observation as host_observation
 from .....capabilities.host_admission import policy as host_admission
 from .....capabilities.network.resources import pod_bounds, quantity
-from .....kubernetes import kube, reference
+from .....kube.objects import reference
 from ... import lifecycle as consumer_lifecycle
 from ... import runtime
 from ...capacity.policy import envelope
+from ...kubernetes import kube
 from ...profile import LABEL, MINIMAL_PROFILE, Target, identity, load_profile
 from ...state import read_bounded
 from .. import bootstrap as minimal_bootstrap

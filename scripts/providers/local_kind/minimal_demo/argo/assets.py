@@ -6,7 +6,7 @@ import yaml
 
 from .....capabilities.delegated_argo.config import Delegation
 from .....capabilities.network.resources import resources
-from .....kubernetes import reference
+from .....kube.objects import reference
 
 ARGO = "quay.io/argoproj/argocd:v3.5.2"
 DEX = "ghcr.io/dexidp/dex:v2.45.1"

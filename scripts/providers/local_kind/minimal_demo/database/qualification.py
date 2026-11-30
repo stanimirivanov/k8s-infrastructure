@@ -18,8 +18,9 @@ from .....capabilities.network import assets as network_assets
 from .....capabilities.network import fixtures as network_fixtures
 from .....capabilities.network import resources as pod_resources
 from .....capabilities.network.runtime import comparable_spec, verify_pod_template
-from .....kubernetes import contains, kube, reference
+from .....kube.objects import contains, reference
 from ... import runtime
+from ...kubernetes import kube
 from ...profile import MINIMAL_PROFILE, Target, identity
 from ...state import read_bounded
 from .. import bootstrap as minimal_bootstrap

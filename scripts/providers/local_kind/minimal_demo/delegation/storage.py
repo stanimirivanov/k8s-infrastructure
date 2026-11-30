@@ -10,7 +10,8 @@ from ..... import bootstrap_failure as failure
 from .....capabilities.database.assets import STORAGE_CLASS
 from .....capabilities.database.qualification import pvc
 from .....capabilities.network.resources import normalized, pod_bounds
-from .....kubernetes import contains, kube, reference
+from .....kube.objects import contains, reference
+from ...kubernetes import kube
 from ...profile import LABEL, MINIMAL_PROFILE, Target
 from ..network import verify_pod_authority
 

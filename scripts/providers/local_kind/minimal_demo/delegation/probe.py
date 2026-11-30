@@ -7,9 +7,9 @@ from copy import deepcopy
 
 from .....capabilities.database.qualification import cluster, pvc, uid_delete
 from .....capabilities.delegated_argo.policy import resource
-from .....kubernetes import kube
 from .....local_kind import CommandFailure
 from ... import runtime
+from ...kubernetes import kube
 from ...profile import LABEL, Target
 from ..network import owner_uid
 from .policy import (

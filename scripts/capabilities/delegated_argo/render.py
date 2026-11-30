@@ -7,7 +7,7 @@ import json
 
 import yaml
 
-from ...kubernetes import reference as reference
+from ...kube.objects import reference as reference
 from .config import LABEL, Delegation, labels, selection
 from .policy import admission, binding, delegated_roles, resource, stamp
 

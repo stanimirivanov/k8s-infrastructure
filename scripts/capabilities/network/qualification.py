@@ -9,7 +9,7 @@ import ssl
 import time
 from urllib.parse import quote
 
-from ...kubernetes import kube
+from ...providers.local_kind.kubernetes import kube
 from ...providers.local_kind.profile import MINIMAL_PROFILE, Target
 from .assets import selection
 from .fixtures import namespaces, policies, routes, workloads
