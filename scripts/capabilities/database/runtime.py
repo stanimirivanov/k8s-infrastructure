@@ -107,7 +107,7 @@ def verify_driver(target: Target, documents: list[dict]) -> dict:
                 from ...providers.local_kind.minimal_demo.foundation import bounded_storage_config
 
                 data = bounded_storage_config(data)
-                from ...host_admission import digest
+                from ..host_admission.policy import digest
 
                 config_evidence = {
                     "configurationDigest": digest(data),

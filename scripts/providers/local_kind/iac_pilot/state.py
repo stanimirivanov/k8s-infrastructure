@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from ....profile_transition_model import digest as digest
-from ....profile_transition_model import encoded as encoded
-from ....profile_transition_state import sync_directory
+from ..transition.model import digest as digest
+from ..transition.model import encoded as encoded
+from ..transition.state import sync_directory
 
 NAME = "perfeng-iac-pilot-74"
 DOCKER_ENDPOINT = "unix:///var/run/docker.sock"

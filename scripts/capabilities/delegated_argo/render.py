@@ -64,8 +64,8 @@ def render(
         next(item for item in shared if item["metadata"]["name"] == "workflows.argoproj.io"),
     )
     if minimal:
-        from ...minimal_argo_assets import bound_controllers
-        from ...minimal_argo_fence import documents_for
+        from ...providers.local_kind.minimal_demo.argo.assets import bound_controllers
+        from ...providers.local_kind.minimal_demo.argo.fence import documents_for
 
         # Minimal-demo workload authority is separately reviewed and must not
         # inherit the legacy application controller's broad workload grant.

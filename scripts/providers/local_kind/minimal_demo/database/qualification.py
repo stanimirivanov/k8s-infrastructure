@@ -10,12 +10,10 @@ from copy import deepcopy
 from pathlib import Path
 
 from ..... import bootstrap_failure as failure
-from ..... import (
-    host_admission,
-    host_observation,
-)
 from .....capabilities.database import assets as database_assets
 from .....capabilities.database import runtime as database_runtime
+from .....capabilities.host_admission import observation as host_observation
+from .....capabilities.host_admission import policy as host_admission
 from .....capabilities.network import assets as network_assets
 from .....capabilities.network import fixtures as network_fixtures
 from .....capabilities.network import resources as pod_resources
