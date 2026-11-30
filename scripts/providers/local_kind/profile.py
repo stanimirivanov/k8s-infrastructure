@@ -99,10 +99,7 @@ class Target:
                 raise ValueError("Networking profile requires explicit HTTPS host port 1024-65535")
         elif self.https_port is not None:
             raise ValueError("Existing profiles do not accept an HTTPS listener or CNI change")
-        if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", self.consumer):
-            raise ValueError("Consumer must be a lowercase slug")
-        if len(self.consumer) > 32 or self.consumer in {"perfeng", "perfeng-local"}:
-            raise ValueError("Reserved or oversized consumer identity")
+        validate_consumer(self.consumer)
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", self.docker_context):
             raise ValueError("Explicit named Docker context required")
         object.__setattr__(self, "state_root", normalize_state_root(self.state_root))
@@ -135,6 +132,48 @@ class Target:
             if candidate.exists() and candidate.resolve() != candidate:
                 raise ValueError("Redirected consumer state refused")
         return path
+
+
+def validate_consumer(consumer: str) -> None:
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", consumer):
+        raise ValueError("Consumer must be a lowercase slug")
+    if len(consumer) > 32 or consumer in {"perfeng", "perfeng-local"}:
+        raise ValueError("Reserved or oversized consumer identity")
+
+
+@dataclass(frozen=True)
+class RegisteredKindTarget:
+    """Select a kind-baseline cluster and its registered delegation connection."""
+
+    consumer: str
+    name: str
+    registration: str | None = None
+    provider_revision: str | None = None
+    evidence: Path | None = None
+    kubeconfig: Path | None = None
+
+    def __post_init__(self) -> None:
+        validate_consumer(self.consumer)
+        if not re.fullmatch(r"[a-z](?:[a-z0-9-]{0,47}[a-z0-9])?", self.name):
+            raise ValueError("Select the exact registered kind cluster name")
+
+    @property
+    def context(self) -> str:
+        return f"kind-{self.name}"
+
+    @property
+    def directory(self) -> Path:
+        if self.evidence is None:
+            raise ValueError("No registered delegation evidence directory selected")
+        return self.evidence
+
+    def path(self, suffix: str) -> Path:
+        if suffix != "kubeconfig" or self.kubeconfig is None:
+            raise ValueError("No registered delegation kubeconfig selected")
+        return self.kubeconfig
+
+
+DelegationTarget = Target | RegisteredKindTarget
 
 
 def scheduler_envelopes(target: Target) -> dict[str, dict[str, int]]:
@@ -182,8 +221,19 @@ def configuration(target: Target) -> dict[str, Any]:
     return result
 
 
-def identity(target: Target) -> dict[str, str]:
+def identity(target: DelegationTarget) -> dict[str, str]:
     """Bind the parsed profile and configuration to target identity."""
+    if isinstance(target, RegisteredKindTarget):
+        result = {
+            "format": "registered-kind-delegation.v1",
+            "consumer": target.consumer,
+            "name": target.name,
+            "context": target.context,
+            "profile": "kind-baseline",
+        }
+        if target.registration is not None:
+            result["target"] = target.registration
+        return result
     encoded = json.dumps(
         load_profile(name=target.profile), sort_keys=True, separators=(",", ":")
     ).encode()

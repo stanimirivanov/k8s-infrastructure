@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from copy import deepcopy
+from threading import Event
+from urllib.parse import urlencode
 
 from .....capabilities.database.qualification import cluster, pvc, uid_delete
 from .....capabilities.delegated_argo.policy import resource
 from .....local_kind import CommandFailure
 from ... import runtime
 from ...kubernetes import kube
-from ...profile import LABEL, Target
+from ...profile import DelegationTarget, Target
 from ..network import owner_uid
 from .policy import (
     ATTEMPT_LABEL,
@@ -22,6 +27,7 @@ from .policy import (
     namespaces,
     operations_namespace,
     username,
+    worker_selector,
 )
 
 
@@ -35,8 +41,28 @@ def as_account(namespace: str, account: str) -> list[str]:
 
 
 def decision(
-    target: Target, actor: list[str], verb: str, kind: str, namespace: str | None, *, yes: bool
+    target: DelegationTarget,
+    actor: list[str],
+    verb: str,
+    kind: str,
+    namespace: str | None,
+    *,
+    yes: bool,
+    name: str | None = None,
 ) -> None:
+    if allowed(target, actor, verb, kind, namespace, name=name) is not yes:
+        raise ValueError("Native demo SubjectAccessReview differs from expected authorization")
+
+
+def allowed(
+    target: DelegationTarget,
+    actor: list[str],
+    verb: str,
+    kind: str,
+    namespace: str | None,
+    *,
+    name: str | None = None,
+) -> bool:
     attrs = {"verb": verb, "resource": kind.split(".")[0]}
     if "." in kind:
         attrs["group"] = kind.split(".", 1)[1]
@@ -44,6 +70,8 @@ def decision(
         attrs["resource"], attrs["subresource"] = attrs["resource"].split("/", 1)
     if namespace:
         attrs["namespace"] = namespace
+    if name:
+        attrs["name"] = name
     review = {
         "apiVersion": "authorization.k8s.io/v1",
         "kind": "SubjectAccessReview",
@@ -71,11 +99,14 @@ def decision(
         input_data=json.dumps(review).encode(),
     )
     status = json.loads(result)["status"]
-    if status.get("evaluationError") or status["allowed"] is not yes:
-        raise ValueError("Native demo SubjectAccessReview differs from expected authorization")
+    if status.get("evaluationError"):
+        raise ValueError("Native demo SubjectAccessReview had an evaluation error")
+    return status["allowed"]
 
 
-def create(target: Target, document: dict, actor: list[str], *, dry_run: bool = True) -> dict:
+def create(
+    target: DelegationTarget, document: dict, actor: list[str], *, dry_run: bool = True
+) -> dict:
     raw = kube(
         target,
         [
@@ -93,7 +124,9 @@ def create(target: Target, document: dict, actor: list[str], *, dry_run: bool = 
     return response["items"][0] if response["kind"] == "List" else response
 
 
-def denied(target: Target, document: dict, actor: list[str], expected: tuple[str, str]) -> None:
+def denied(
+    target: DelegationTarget, document: dict, actor: list[str], expected: tuple[str, str]
+) -> None:
     try:
         create(target, document, actor)
     except CommandFailure as error:
@@ -105,7 +138,7 @@ def denied(target: Target, document: dict, actor: list[str], expected: tuple[str
         raise ValueError("Native demo negative control was admitted")
 
 
-def pvc_delete(target: Target, item: dict) -> None:
+def pvc_delete(target: DelegationTarget, item: dict) -> None:
     metadata = item["metadata"]
     namespace, name = metadata["namespace"], metadata["name"]
     current = json.loads(kube(target, ["-n", namespace, "get", "pvc", name, "-o", "json"]))
@@ -152,7 +185,7 @@ def claim(namespace: str, name: str, size: str, **spec) -> dict:
     return document
 
 
-def prove_storage(target: Target, reconciler: list[str]) -> dict:
+def prove_storage(target: DelegationTarget, reconciler: list[str]) -> dict:
     apps, data, support = namespaces(target)
     for ns in (apps, data, support):
         for size in ("1Gi", "4Gi"):
@@ -206,7 +239,9 @@ def prove_storage(target: Target, reconciler: list[str]) -> dict:
     return {"wholeGiB": "1–4", "maximumClaims": 4, "maximumRequestedGiB": 8}
 
 
-def assert_job_marker_required(target: Target, operation: Operation, actor: list[str]) -> None:
+def assert_job_marker_required(
+    target: DelegationTarget, operation: Operation, actor: list[str]
+) -> None:
     unmarked = operation.job()
     unmarked["metadata"].pop("labels")
     # Job defaulting copies PodTemplate labels onto an otherwise unlabeled Job.
@@ -219,7 +254,7 @@ def assert_job_marker_required(target: Target, operation: Operation, actor: list
     )
 
 
-def assert_unrelated_jobs(target: Target, operation: Operation, foreign: str) -> None:
+def assert_unrelated_jobs(target: DelegationTarget, operation: Operation, foreign: str) -> None:
     # The foreign Job deliberately retains the marker so the immutable namespace
     # selector is tested independently from the object selector.
     unrelated = operation.job()
@@ -232,7 +267,7 @@ def assert_unrelated_jobs(target: Target, operation: Operation, foreign: str) ->
     create(target, unrelated, [])
 
 
-def routine_controller(target: Target, workload: str, *, name: str) -> dict:
+def routine_controller(target: DelegationTarget, workload: str, *, name: str) -> dict:
     namespace = namespaces(target)[0]
     labels = {ROUTINE_LABEL: "true", "app": name}
     template = {
@@ -240,7 +275,7 @@ def routine_controller(target: Target, workload: str, *, name: str) -> dict:
         "spec": {
             "serviceAccountName": ROUTINE_RUNTIME,
             "automountServiceAccountToken": False,
-            "nodeSelector": {LABEL: target.consumer, "k8s-infrastructure.io/role": "worker"},
+            "nodeSelector": worker_selector(target),
             "containers": [
                 {
                     "name": "probe",
@@ -274,7 +309,7 @@ def routine_controller(target: Target, workload: str, *, name: str) -> dict:
     return controller
 
 
-def prove_routine_admission(target: Target, reconciler: list[str]) -> None:
+def prove_routine_admission(target: DelegationTarget, reconciler: list[str]) -> None:
     for workload in ("deployments", "statefulsets"):
         controller = routine_controller(target, workload, name="delegation-routine-control")
         expected = ("admission", f"{target.consumer}-demo-routine-{workload}")
@@ -334,11 +369,12 @@ def prove_routine_admission(target: Target, reconciler: list[str]) -> None:
             denied(target, altered, reconciler, expected)
 
 
-def prove_operator_authority(target: Target, reconciler: list[str]) -> None:
-    namespace = namespaces(target)[1]
-    database = cluster(target, namespace)
-    create(target, database, [])
-    denied(target, database, reconciler, ("authorization", "forbidden"))
+def prove_operator_authority(target: DelegationTarget, reconciler: list[str]) -> None:
+    if isinstance(target, Target):
+        # The capped qualification requires the preceding CNPG installation.
+        database = cluster(target, namespaces(target)[1])
+        create(target, database, [])
+        denied(target, database, reconciler, ("authorization", "forbidden"))
     protected = routine_controller(target, "deployments", name="delegation-operator-control")
     protected["metadata"].pop("labels")
     protected["spec"]["replicas"] = 0
@@ -392,7 +428,7 @@ def prove_operator_authority(target: Target, reconciler: list[str]) -> None:
         uid_delete(target, created)
 
 
-def prove(target: Target, operation: Operation, foreign: str) -> dict:
+def prove(target: DelegationTarget, operation: Operation, foreign: str) -> dict:
     ops = operations_namespace(target)
     actor = as_account(ops, operation.launcher)
     reconciler = as_account(ops, RECONCILER)
@@ -513,11 +549,149 @@ def prove(target: Target, operation: Operation, foreign: str) -> dict:
     }
 
 
-def run_job(target: Target, operation: Operation) -> dict:
+def observer_actor(operation: Operation) -> list[str]:
+    subject = operation.observer
+    if not subject or subject["kind"] != "ServiceAccount":
+        raise ValueError("Neutral Job qualification requires its provider observer ServiceAccount")
+    return as_account(subject["namespace"], subject["name"])
+
+
+def get_jobs_raw(
+    target: DelegationTarget,
+    actor: list[str],
+    namespace: str,
+    *,
+    name: str | None = None,
+    selector: str | None = None,
+    watch: bool = False,
+    version: str | None = None,
+) -> str:
+    path = f"/apis/batch/v1/namespaces/{namespace}/jobs"
+    if name is not None:
+        path += f"/{name}"
+    query = {}
+    if selector is not None:
+        query["fieldSelector"] = f"metadata.name={selector}"
+    if watch:
+        query.update(watch="true", timeoutSeconds="5")
+    if version is not None:
+        query["resourceVersion"] = version
+    if query:
+        path += "?" + urlencode(query)
+    return kube(target, [*actor, "get", "--raw", path], request_timeout=15)
+
+
+def require_forbidden_job_read(
+    target: DelegationTarget,
+    actor: list[str],
+    namespace: str,
+    *,
+    name: str | None = None,
+    selector: str | None = None,
+    watch: bool = False,
+) -> None:
+    try:
+        get_jobs_raw(target, actor, namespace, name=name, selector=selector, watch=watch)
+    except CommandFailure as error:
+        if error.timed_out or error.denial != ("authorization", "forbidden"):
+            raise
+        verb = "watch" if watch else "get" if name is not None else "list"
+        # Kubernetes assigns the exact metadata.name selector to the
+        # authorization name on collection list and watch requests.
+        decision(target, actor, verb, "jobs.batch", namespace, name=name or selector, yes=False)
+    else:
+        raise ValueError("Native Job request escaped the observer's reviewed authorization")
+
+
+def prove_observer_scope(target: DelegationTarget, operation: Operation, foreign: str) -> None:
+    actor, ns = observer_actor(operation), operation.namespace
+    wrong = "other-delegation-job"
+    require_forbidden_job_read(target, actor, ns, name=wrong)
+    require_forbidden_job_read(target, actor, foreign, name=operation.name)
+    for watch in (False, True):
+        require_forbidden_job_read(target, actor, ns, watch=watch)
+        require_forbidden_job_read(target, actor, ns, selector=wrong, watch=watch)
+        require_forbidden_job_read(target, actor, foreign, selector=operation.name, watch=watch)
+    denied(target, operation.job(), actor, ("authorization", "forbidden"))
+    decision(target, actor, "deletecollection", "jobs.batch", ns, yes=False)
+    for verb, resource_kind in (
+        ("update", "jobs.batch"),
+        ("patch", "jobs.batch"),
+        ("delete", "jobs.batch"),
+        ("update", "jobs/status.batch"),
+        ("patch", "jobs/status.batch"),
+    ):
+        decision(target, actor, verb, resource_kind, ns, name=operation.name, yes=False)
+
+
+def prove_observer_revoked(target: DelegationTarget, operation: Operation) -> None:
+    actor, ns, name = observer_actor(operation), operation.namespace, operation.name
+    with runtime.deadline(20):
+        while allowed(target, actor, "get", "jobs.batch", ns, name=name):
+            time.sleep(1)
+    require_forbidden_job_read(target, actor, ns, name=name)
+    require_forbidden_job_read(target, actor, ns, selector=name)
+    require_forbidden_job_read(target, actor, ns, selector=name, watch=True)
+
+
+def observer_job_uid(job: dict, operation: Operation) -> str:
+    meta = job.get("metadata", {})
+    uid = meta.get("uid")
+    if (
+        job.get("kind") != "Job"
+        or job.get("apiVersion") != "batch/v1"
+        or (meta.get("namespace"), meta.get("name")) != (operation.namespace, operation.name)
+        or meta.get("labels", {}).get(ATTEMPT_LABEL) != operation.launcher
+        or not isinstance(uid, str)
+        or not uid
+    ):
+        raise ValueError("Deployment observer did not receive the exact reviewed Job identity")
+    return uid
+
+
+def run_job(target: DelegationTarget, operation: Operation) -> dict:
     ns = operation.namespace
     actor = as_account(operations_namespace(target), operation.launcher)
-    job = create(target, operation.job(), actor, dry_run=False)
-    uid = job["metadata"]["uid"]
+    observer = observer_actor(operation)
+    baseline = json.loads(get_jobs_raw(target, observer, ns, selector=operation.name))
+    version = baseline.get("metadata", {}).get("resourceVersion")
+    if (
+        baseline.get("kind") != "JobList"
+        or baseline.get("items") != []
+        or not isinstance(version, str)
+        or version in {"", "0"}
+    ):
+        raise ValueError("Deployment observer could not establish an unused Job-name baseline")
+    watching = Event()
+    watch_context = copy_context()
+
+    def watch_job() -> str:
+        watching.set()
+        return watch_context.run(
+            get_jobs_raw, target, observer, ns, selector=operation.name, watch=True, version=version
+        )
+
+    # Schedule the observer's request before the POST. The explicit list
+    # version preserves the addition if the API serves the POST first.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        watch = executor.submit(watch_job)
+        if not watching.wait(runtime.remaining_timeout(5)):
+            raise ValueError("Could not start the deployment observer's Job watch")
+        if watch.done():
+            watch.result()
+            raise ValueError("Deployment observer's Job watch ended before submission")
+        kube(target, [*actor, "create", "-f", "-", "-o", "name"], [operation.job()])
+        stream = watch.result()
+    events = [json.loads(line) for line in stream.splitlines() if line.strip()]
+    if not events or events[0]["type"] != "ADDED":
+        raise ValueError("Deployment observer missed the original Job addition")
+    uid = observer_job_uid(events[0]["object"], operation)
+    for event in events[1:]:
+        if event["type"] != "MODIFIED" or observer_job_uid(event["object"], operation) != uid:
+            raise ValueError("Deployment observer saw a different Job or an incomplete watch")
+    observed = json.loads(get_jobs_raw(target, observer, ns, name=operation.name))
+    if observer_job_uid(observed, operation) != uid:
+        raise ValueError("Deployment observer's watch and Job read returned different identities")
     kube(
         target,
         ["-n", ns, "wait", "--for=condition=Complete", f"job/{operation.name}", "--timeout=100s"],
@@ -572,6 +746,7 @@ def run_job(target: Target, operation: Operation) -> dict:
         raise ValueError("Qualified Job Pod differs from the exact bounded operation")
     return {
         "jobUID": uid,
+        "observer": {"baselineResourceVersion": version, "firstWatchEvent": "ADDED"},
         "podUID": pod["metadata"]["uid"],
         "node": spec["nodeName"],
         "exitCode": 0,

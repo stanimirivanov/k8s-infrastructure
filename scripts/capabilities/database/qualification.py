@@ -9,7 +9,7 @@ import uuid
 
 from ...kube.objects import reference
 from ...providers.local_kind.kubernetes import kube
-from ...providers.local_kind.profile import LABEL, Target
+from ...providers.local_kind.profile import LABEL, DelegationTarget, Target
 from ...providers.local_kind.runtime import command
 from ..network.assets import selection as network_selection
 from .assets import STORAGE_CLASS, download, render, selection
@@ -92,7 +92,7 @@ def cluster(target: Target, namespace: str) -> dict:
     }
 
 
-def uid_delete(target: Target, item: dict) -> None:
+def uid_delete(target: DelegationTarget, item: dict) -> None:
     """Delete only the resource UID captured during inspection."""
     plurals = {"Pod": "pods", "Deployment": "deployments", "ConfigMap": "configmaps"}
     metadata = item["metadata"]

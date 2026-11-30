@@ -22,6 +22,10 @@ verify TARGET ABSOLUTE_PLAN_PATH: (_kind launcher "verify" TARGET ABSOLUTE_PLAN_
 [group: 'Argo CD']
 bootstrap TARGET ENVIRONMENT: (_kind launcher "bootstrap" TARGET ENVIRONMENT)
 
+# Configure, inspect, withdraw or qualify minimal-demo delegation
+[group: 'Delegation']
+delegation TARGET ENVIRONMENT ACTION CONSUMER OPERATION="": (_kind launcher "delegation" TARGET ENVIRONMENT ACTION CONSUMER OPERATION)
+
 # Save a distinct encrypted destroy plan for a disposable registered target
 [group: 'Teardown']
 plan-destroy TARGET ENVIRONMENT: (_kind launcher "plan-destroy" TARGET ENVIRONMENT)

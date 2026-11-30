@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import yaml
@@ -77,7 +78,14 @@ def kubectl_denial(stderr: bytes) -> tuple[str, str] | None:
         stderr,
     )
     if admission:
-        return "admission", admission.group(1).decode("ascii")
+        name = admission.group(1).decode("ascii")
+        reason = stderr[admission.end() :].partition(b"\n")[0].strip()
+        if reason == (
+            b"failed to configure binding: "
+            b"no params found for policy binding with `Deny` parameterNotFoundAction"
+        ):
+            return "admission-parameter-pending", name
+        return "admission", name
     quota = re.search(rb"exceeded quota: ([a-z0-9.-]{1,253}),", stderr)
     if quota:
         return "quota", quota.group(1).decode("ascii")
@@ -94,6 +102,7 @@ def run(
     docker_context: str | None = None,
     isolated_environment: dict[str, str] | None = None,
     hold_lock: int | None = None,
+    cancelled: Event | None = None,
 ) -> str:
     """Bound command runtime and keep captured output private."""
     if timeout <= 0:
@@ -117,9 +126,17 @@ def run(
         environment = isolated_environment
     # Arguments and output may contain credentials.
     label = Path(command[0]).stem
+    if cancelled is not None:
+        if cancelled.is_set():
+            raise KeyboardInterrupt
+        # The command's own watchdog retains the inherited lock and can stop
+        # this process group even if the Python controller is killed.
+        command = ["timeout", "--kill-after=2s", f"{timeout}s", *command]
     print(f"Starting {label} command...", flush=True)
     started = time.monotonic()
     deadline = started + timeout
+    next_progress = started + PROGRESS_INTERVAL
+    poll_interval = 1 if cancelled is not None else PROGRESS_INTERVAL
     # Capture bytes because kind emits UTF-8 symbols in other locales.
     with subprocess.Popen(
         command,
@@ -132,6 +149,8 @@ def run(
     ) as process:
         try:
             while True:
+                if cancelled is not None and cancelled.is_set():
+                    raise KeyboardInterrupt
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise CommandFailure(
@@ -141,17 +160,25 @@ def run(
                 try:
                     stdout, stderr = process.communicate(
                         input=input_data,
-                        timeout=min(PROGRESS_INTERVAL, remaining),
+                        timeout=min(poll_interval, remaining),
                     )
                     break
                 except subprocess.TimeoutExpired:
                     # communicate() already retains pending credentials.
                     input_data = None
-                    elapsed = int(time.monotonic() - started)
-                    print(f"Still running {label} command ({elapsed}s elapsed)...", flush=True)
+                    now = time.monotonic()
+                    if cancelled is None or now >= next_progress:
+                        elapsed = int(now - started)
+                        print(f"Still running {label} command ({elapsed}s elapsed)...", flush=True)
+                        next_progress = now + PROGRESS_INTERVAL
         except BaseException:
             terminate(process)
             raise
+    if cancelled is not None and process.returncode in (124, 137, -9):
+        raise CommandFailure(
+            f"{label} timed out after {timeout}s; inspect the local target",
+            timed_out=True,
+        )
     if process.returncode:
         # Never echo a kubeconfig or captured authentication data.
         raise CommandFailure(

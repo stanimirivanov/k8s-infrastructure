@@ -361,7 +361,7 @@ load_candidate() {
 # Globals: Reads REGISTRATION, REGISTRY, OWNER, TARGET, and OPERATION. Sets ENVIRONMENT, INPUT,
 #   LOCK, STATE, KUBECONFIG_PATH, CONTEXT, and EXPECTED_UID. Holds file descriptor 9 through
 #   exit.
-# Arguments: $1 is checked as the environment checkout for plan, plan-destroy, and bootstrap.
+# Arguments: $1 is checked as the environment checkout for plan, plan-destroy, bootstrap and delegation.
 # Outputs: Diagnostics on STDERR.
 # Returns: 0 with the verified lock held. Exits nonzero on refusal.
 lock_target() {
@@ -373,7 +373,7 @@ lock_target() {
     refuse 'The registered environment checkout path is unavailable or redirected.'
   outside_checkouts "$REGISTRY"
   INPUT=$(load_registration "$REGISTRATION" "$TARGET")
-  if [[ ( "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap ) &&
+  if [[ ( "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == delegation ) &&
       "$(realpath -e -- "$1")" != "$ENVIRONMENT" ]]; then
     refuse 'Use the environment checkout originally selected for this registration.'
   fi
@@ -452,7 +452,7 @@ read_reviewed_inputs() {
   for file in "${PROFILE_FILES[@]}"; do
     stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/$file" >/dev/null
   done
-  if [[ "$OPERATION" == register || "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap ]]; then
+  if [[ "$OPERATION" == register || "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == delegation ]]; then
     [[ "$(clean_revision)" == "$ENV_REVISION" ]] || refuse 'The environment changed while staging its inputs.'
   fi
 }

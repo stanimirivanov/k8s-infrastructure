@@ -16,7 +16,7 @@ from urllib.request import urlopen
 import yaml
 
 from ...local_kind import ROOT
-from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target
+from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, DelegationTarget, Target
 
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
 RELEASE_FILE = ROOT / RELEASE_PATH
@@ -133,7 +133,7 @@ def download_bounded(data: bytes, *, timeout: int) -> dict[str, list[dict]]:
     return json.loads(result.stdout)
 
 
-def labels(target: Target, release: dict | None = None) -> dict[str, str]:
+def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, str]:
     release = selection() if release is None else release
     digest = hashlib.sha256(json.dumps(release, sort_keys=True).encode()).hexdigest()[:32]
     return {
@@ -267,7 +267,7 @@ def configure_controller(item: dict, target: Target, mapping: dict[str, str], so
             container["args"][index] = "--acme-http01-solver-image=" + solver
 
 
-def storage_class(target: Target, *, release: dict | None = None) -> dict:
+def storage_class(target: DelegationTarget, *, release: dict | None = None) -> dict:
     """Declare the non-default storage class with Retain semantics."""
     return {
         "apiVersion": "storage.k8s.io/v1",

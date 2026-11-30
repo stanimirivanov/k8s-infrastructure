@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
+import stat
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from threading import Event
+from types import FrameType
 from typing import Any
 
 import yaml
 
 from ...local_kind import COMMAND_TIMEOUT, CommandFailure, run
 from .capacity.policy import verify_allocatable
-from .profile import LABEL, Target, load_profile
+from .profile import LABEL, DelegationTarget, Target, load_profile
 from .state import read_bounded
 
 # Limit inspection to identity and resource metadata.
@@ -29,6 +34,34 @@ NODE_FORMAT = (
 
 
 _DEADLINE: ContextVar[float | None] = ContextVar("consumer_operation_deadline", default=None)
+
+_REGISTERED_OPERATION: ContextVar[tuple[int, Event] | None] = ContextVar(
+    "registered_kind_operation", default=None
+)
+
+
+@contextmanager
+def registered_operation(lock: int, cancelled: Event) -> Iterator[None]:
+    """Bind the inherited lock and SIGTERM cancellation to target commands."""
+    try:
+        lock_mode = os.fstat(lock).st_mode
+    except OSError:
+        raise ValueError("Registered target lock descriptor is unavailable") from None
+    if not stat.S_ISREG(lock_mode):
+        raise ValueError("Registered target lock descriptor must be a regular file")
+
+    def cancel(_signal: int, _frame: FrameType | None) -> None:
+        # A watchdog and its runtime wrapper can both forward SIGTERM.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        cancelled.set()
+
+    previous_handler = signal.signal(signal.SIGTERM, cancel)
+    token = _REGISTERED_OPERATION.set((lock, cancelled))
+    try:
+        yield
+    finally:
+        _REGISTERED_OPERATION.reset(token)
+        signal.signal(signal.SIGTERM, previous_handler)
 
 
 @contextmanager
@@ -58,16 +91,28 @@ def remaining_timeout(cap: int = COMMAND_TIMEOUT) -> int:
     return remaining
 
 
-def command(target: Target, args: list[str], *, input_data: bytes | None = None) -> str:
+def command(target: DelegationTarget, args: list[str], *, input_data: bytes | None = None) -> str:
+    context = target.docker_context if isinstance(target, Target) else None
     try:
+        scope = _REGISTERED_OPERATION.get()
+        if scope is not None:
+            lock, cancelled = scope
+            return run(
+                args,
+                input_data=input_data,
+                docker_context=context,
+                timeout=remaining_timeout(),
+                hold_lock=lock,
+                cancelled=cancelled,
+            )
         if _DEADLINE.get() is not None:
             return run(
                 args,
                 input_data=input_data,
-                docker_context=target.docker_context,
+                docker_context=context,
                 timeout=remaining_timeout(),
             )
-        return run(args, input_data=input_data, docker_context=target.docker_context)
+        return run(args, input_data=input_data, docker_context=context)
     except OSError:
         raise ValueError(
             f"Required {args[0]} command is unavailable; private diagnostics withheld"

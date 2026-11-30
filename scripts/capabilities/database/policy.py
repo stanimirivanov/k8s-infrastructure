@@ -8,13 +8,13 @@ import re
 
 from ...kube.objects import contains, reference
 from ...providers.local_kind.kubernetes import kube
-from ...providers.local_kind.profile import LABEL, Target
+from ...providers.local_kind.profile import LABEL, DelegationTarget, Target
 from ..network.runtime import require_profile
 from .assets import STORAGE_CLASS, labels
 from .runtime import apply_objects, inventory
 
 
-def objects(target: Target, namespaces: tuple[str, ...]) -> list[dict]:
+def objects(target: DelegationTarget, namespaces: tuple[str, ...]) -> list[dict]:
     """Build storage admission and quotas for opted-in namespaces."""
     if not namespaces or len(namespaces) > 16 or len(set(namespaces)) != len(namespaces):
         raise ValueError("Explicit distinct database namespaces required")
