@@ -426,10 +426,10 @@ select_profile() {
       kind: "Policy",
       omitManagedFields: true,
       rules: [
+        {level: "Metadata", users: (.metadataUsers | sort)},
         {level: "RequestResponse", verbs: ["create"], namespaces: [.namespace],
          userGroups: ["system:serviceaccounts:" + .jobCreatorNamespace],
          resources: [{group: "batch", resources: ["jobs"]}]},
-        {level: "Metadata", users: (.metadataUsers | sort)},
         {level: "None"}
       ]
     }' <<< "$DECLARATION")
@@ -452,7 +452,7 @@ read_reviewed_inputs() {
   DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH")
   jq -es '
     def dns: strings | test("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$");
-    def user: strings | test("^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,253}$") and . != "system:anonymous";
+    def user: strings | length > 0 and (test("[[:cntrl:]*]") | not) and . != "system:anonymous";
     length == 1 and (.[0] |
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
@@ -462,8 +462,8 @@ read_reviewed_inputs() {
         and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
         and (.audit | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"]
           and (.namespace | dns) and (.jobCreatorNamespace | dns)
-          and (.metadataUsers | arrays | length > 0 and length <= 8
-            and length == (unique | length) and all(.[]; user)))
+          and (.metadataUsers | arrays | length > 0 and length == (unique | length)
+            and all(.[]; user)))
       else false end)
       and (.clusterName | strings | test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
       and (.providerPin | type == "string" and (test("[[:cntrl:]]") | not)))

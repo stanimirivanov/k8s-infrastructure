@@ -2960,6 +2960,7 @@ printf 'invoked\n' >> "$0.called"
                 "kind": "Policy",
                 "omitManagedFields": True,
                 "rules": [
+                    {"level": "Metadata", "users": ["observer-a", "observer-b"]},
                     {
                         "level": "RequestResponse",
                         "verbs": ["create"],
@@ -2967,7 +2968,6 @@ printf 'invoked\n' >> "$0.called"
                         "userGroups": ["system:serviceaccounts:witness"],
                         "resources": [{"group": "batch", "resources": ["jobs"]}],
                     },
-                    {"level": "Metadata", "users": ["observer-a", "observer-b"]},
                     {"level": "None"},
                 ],
             },

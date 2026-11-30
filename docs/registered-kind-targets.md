@@ -294,21 +294,22 @@ private custody. Replacements need their own verified binding.
 
 ### Audit scope and custody
 
-The first audit rule captures request and response bodies for native Batch
-Job CREATEs in the reviewed rehearsal namespace from the exact ServiceAccount
+The first audit rule captures metadata for each exact authenticated Kubernetes
+username in `metadataUsers` across verbs, namespaces, resources and non-resource
+endpoints. Include each identity used by the status path. This rule takes
+precedence even if the status user belongs to the reviewed launcher group.
+Use separately authenticated credentials for status, owner and controller
+operations. The exact identities in the evidence distinguish those roles.
+
+The second rule captures request and response bodies for native Batch Job
+CREATEs in the reviewed rehearsal namespace from the exact ServiceAccount
 namespace group. Review who can acquire credentials in that group and who can
 create Jobs in the rehearsal namespace. Use that grant and namespace only
 for synthetic Jobs. Keep credential material out of Job specs, annotations
 and inline environment values. The native policy can select the identity and
 endpoint while Operations constrains the contents through the reviewed launch
-grant and fixture inventory.
-
-The second rule captures metadata for each exact authenticated Kubernetes
-username in `metadataUsers` across verbs, namespaces, resources and non-resource
-endpoints. Include each identity used by the status path. Requests outside
-those rules receive level `None`. Use separately authenticated credentials
-for status, owner and controller operations. The exact identities in the
-evidence distinguish those roles.
+grant and fixture inventory. Requests outside those rules receive level
+`None`. See [Kubernetes auditing](https://v1-35.docs.kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
 
 The API server writes JSON lines to
 `/var/log/qualification-audit/audit.log` inside the control-plane node, with
