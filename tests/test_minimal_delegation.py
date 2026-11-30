@@ -536,6 +536,55 @@ raise SystemExit(delegation.registered_main())
         self.assertEqual(evidence["jobUID"], observed_uid)
         self.assertEqual(evidence["observer"]["baselineResourceVersion"], "401")
 
+    def test_neutral_impersonation_denial_uses_the_scoped_native_review(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="fixture-uid",
+            evidence=Path("/fixture"),
+        )
+
+        def review(client, args, documents):
+            self.assertIs(client, target)
+            self.assertEqual(args, ["create", "-f", "-", "-o", "json"])
+            self.assertEqual(
+                documents,
+                [
+                    {
+                        "apiVersion": "authorization.k8s.io/v1",
+                        "kind": "SelfSubjectAccessReview",
+                        "spec": {
+                            "resourceAttributes": {
+                                "verb": "impersonate",
+                                "group": "",
+                                "resource": "serviceaccounts",
+                                "namespace": "deployment",
+                                "name": "observer",
+                            }
+                        },
+                    }
+                ],
+            )
+            return json.dumps({"kind": "SelfSubjectAccessReview", "status": status})
+
+        for status in (
+            {"allowed": False},
+            {"allowed": True},
+            {"allowed": False, "evaluationError": "incomplete verdict"},
+        ):
+            with (
+                self.subTest(status=status),
+                patch.object(minimal_delegation.probe, "kube", side_effect=review),
+            ):
+                if status == {"allowed": False}:
+                    minimal_delegation.probe._deny_impersonation(target, "deployment", "observer")
+                else:
+                    with self.assertRaisesRegex(ValueError, "impersonat|evaluation"):
+                        minimal_delegation.probe._deny_impersonation(
+                            target, "deployment", "observer"
+                        )
+
     def test_observer_scope_requires_typed_denial_for_the_exact_raw_request(self):
         target = Target("qual-demo", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
         operation = minimal_delegation.qualification_operation(

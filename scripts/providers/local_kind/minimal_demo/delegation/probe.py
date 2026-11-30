@@ -845,13 +845,24 @@ def _authenticate(target: RegisteredKindTarget, expected: str) -> None:
         raise ValueError("Neutral credential authenticated as a different reviewed actor")
 
 
-def _deny_impersonation(client: RegisteredKindTarget, other_actor: str) -> None:
-    try:
-        kube(client, [f"--as={other_actor}", "auth", "whoami", "-o", "json"])
-    except CommandFailure as error:
-        if error.timed_out or error.denial != ("authorization", "forbidden"):
-            raise
-    else:
+def _deny_impersonation(client: RegisteredKindTarget, namespace: str, account: str) -> None:
+    review = {
+        "apiVersion": "authorization.k8s.io/v1",
+        "kind": "SelfSubjectAccessReview",
+        "spec": {
+            "resourceAttributes": {
+                "verb": "impersonate",
+                "group": "",
+                "resource": "serviceaccounts",
+                "namespace": namespace,
+                "name": account,
+            }
+        },
+    }
+    status = create(client, review, [], dry_run=False)["status"]
+    if status.get("evaluationError"):
+        raise ValueError("Native demo SelfSubjectAccessReview had an evaluation error")
+    if status.get("allowed") is not False:
         raise ValueError("A rehearsal credential can impersonate the other actor")
 
 
@@ -1020,8 +1031,8 @@ def _exercise_admitted_launch(
         raise ValueError("Gated qualification needs a reviewed neutral observer")
     with _preparing(target, operation, configure) as (channel, pending, challenge):
         launcher = _token_client(target, ops, operation.launcher, directory / operation.name)
-        _deny_impersonation(launcher, username(subject["namespace"], subject["name"]))
-        _deny_impersonation(observer, username(ops, operation.launcher))
+        _deny_impersonation(launcher, subject["namespace"], subject["name"])
+        _deny_impersonation(observer, ops, operation.launcher)
         denied(launcher, operation.job(), [], ("authorization", "forbidden"))
         version = _empty_job_version(observer, operation, [])
         with _initial_watch(observer, operation, version) as (watch, bookmark):
