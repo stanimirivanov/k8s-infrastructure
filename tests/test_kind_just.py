@@ -415,6 +415,12 @@ jq -n --arg context "kind-$4" --arg ca "$ca" '{
 
 REGISTERED_KUBECTL = """#!/bin/bash
 set -eu
+rewrite_manifest_and_checksum() {
+  local manifest
+  manifest=$(cat "$0.latest-manifest")
+  printf 'changed\\n' >> "$manifest"
+  (cd -- "${manifest%/*}" && sha256sum -- argocd.yaml > SHA256SUMS)
+}
 if [[ $1 == kustomize ]]; then
   [[ $# == 2 && ! -v KUBECONFIG ]]
   [[ -f "$2/kustomization.yaml" && -f "$2/redis-pull-policy.yaml" ]]
@@ -439,6 +445,7 @@ case "$1 $2" in
       [[ $4 == --ignore-not-found && $5 == -o && $6 == jsonpath=* ]]
       if [[ -f "$0.argocd-owner" ]]; then cat "$0.argocd-owner"; fi
       if [[ -f "$0.change-manifest" ]]; then printf 'changed\\n' >> "$(cat "$0.latest-manifest")"; fi
+      if [[ -f "$0.rewrite-before-apply" ]]; then rewrite_manifest_and_checksum; fi
       exit
     fi
     [[ $3 == kube-system && $4 == -o && $5 == 'jsonpath={.metadata.uid}' ]]
@@ -485,6 +492,7 @@ case "$1 $2" in
   '-n argocd')
     [[ $* == '-n argocd rollout status --timeout=240s deployment/argocd-applicationset-controller deployment/argocd-dex-server deployment/argocd-notifications-controller deployment/argocd-redis deployment/argocd-repo-server deployment/argocd-server statefulset/argocd-application-controller' ]]
     if [[ -f "$0.rollout-error" ]]; then exit 1; fi
+    if [[ -f "$0.rewrite-before-diff" ]]; then rewrite_manifest_and_checksum; fi
     printf '%s\\n' 'fixture controller rollouts passed'
     ;;
   *) exit 99 ;;
@@ -1854,6 +1862,7 @@ exec /usr/bin/mv "$@"
             ("uid", "different-uid\n", "UID differs"),
             ("argocd-owner", "argocd argocd other-owner other-project\n", "ownership labels"),
             ("change-manifest", "", "differs from its recorded SHA-256"),
+            ("rewrite-before-apply", "", "differs from its recorded SHA-256"),
         ):
             with self.subTest(marker=marker):
                 for interface in ("just", "native"):
@@ -1908,6 +1917,23 @@ exec /usr/bin/mv "$@"
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(diagnosis, result.stderr)
                     self.assertTrue((self.bin / "kubectl.apply-manifest").exists())
+        self.assertFalse(list(plan.parent.parent.glob("bootstrap.*/bootstrapped.json")))
+
+    def test_bootstrap_refuses_a_matching_rewrite_after_apply_before_diff(self):
+        target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        result = self.apply("native", target, plan)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.bin / "kubectl.rewrite-before-diff").touch()
+        for interface in ("just", "native"):
+            with self.subTest(interface=interface):
+                applied_manifest = self.bin / "kubectl.apply-manifest"
+                applied_manifest.unlink(missing_ok=True)
+                result = self.operation(interface, "bootstrap", target, str(environment))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("differs from its recorded SHA-256", result.stderr)
+                self.assertTrue(applied_manifest.is_file())
+                self.assertFalse((self.bin / "kubectl.diff-manifest").exists())
         self.assertFalse(list(plan.parent.parent.glob("bootstrap.*/bootstrapped.json")))
 
     def test_cross_interface_destroy_retires_registration_only_after_verified_removal(self):

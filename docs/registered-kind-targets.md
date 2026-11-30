@@ -194,6 +194,13 @@ The environment owns its Applications and workload credentials.
 bash "$REGISTERED_KIND" bootstrap stargazer/sandbox "$ENVIRONMENT"
 ```
 
+From the reviewed provider checkout, the pinned Just runner offers the same
+operation and prints the same kind of private receipt:
+
+```bash
+just bootstrap stargazer/sandbox "$ENVIRONMENT"
+```
+
 The command takes the target lock, checks the registered state and dedicated
 kubeconfig, and checks the daemon and the live `kube-system` UID. It stages the
 overlay from the exact pinned Git commit and renders it once. The render needs
