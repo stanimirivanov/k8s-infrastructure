@@ -298,8 +298,11 @@ private custody. Replacements need their own verified binding.
 
 The first audit rule captures metadata for each exact authenticated Kubernetes
 username in `metadataUsers` across verbs, namespaces, resources and non-resource
-endpoints. Include each identity used by the status path. This rule takes
-precedence even if the status user belongs to the reviewed launcher group.
+endpoints. Include the audit namespace's `neutral-reader` ServiceAccount and
+each identity used by the status path. This rule takes precedence even if the
+status user belongs to the reviewed launcher group. Keep the creator
+namespace's `neutral-creator` ServiceAccount out of the metadata list so its
+native Job CREATE produces the required body evidence.
 Use separately authenticated credentials for status, owner and controller
 operations. The exact identities in the evidence distinguish those roles.
 
@@ -307,7 +310,8 @@ The second rule captures request and response bodies for native Batch Job
 CREATEs in the reviewed rehearsal namespace from the exact ServiceAccount
 namespace group. Review who can acquire credentials in that group and who can
 create Jobs in the rehearsal namespace. Use that grant and namespace only
-for synthetic Jobs. Keep credential material out of Job specs, annotations
+for synthetic Jobs. The bootstrap witness requires both reviewed namespaces to
+be vacant before it creates the neutral fixtures. Keep credential material out of Job specs, annotations
 and inline environment values. The native policy can select the identity and
 endpoint while Operations constrains the contents through the reviewed launch
 grant and fixture inventory. Requests outside those rules receive level

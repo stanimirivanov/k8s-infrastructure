@@ -2933,6 +2933,20 @@ printf 'invoked\n' >> "$0.called"
             {"audit": audit | {"metadataUsers": ["*"]}},
             {"audit": audit | {"metadataUsers": ["system:anonymous"]}},
             {"audit": audit | {"metadataUsers": []}},
+            {"audit": audit | {"metadataUsers": ["reviewed-owner"]}},
+            {"audit": audit | {"metadataUsers": [*audit["metadataUsers"], "  "]}},
+            {
+                "audit": audit
+                | {
+                    "metadataUsers": [
+                        *audit["metadataUsers"],
+                        "system:serviceaccount:qualification-audit:neutral-creator",
+                    ],
+                },
+            },
+            {"audit": audit | {"jobCreatorNamespace": "kube-public"}},
+            {"consumer": "qual--recovery"},
+            {"consumer": "perfeng-local"},
         ):
             with self.subTest(change=change):
                 self.write_json(declaration, qualification | change)
@@ -2970,7 +2984,11 @@ printf 'invoked\n' >> "$0.called"
                 "audit": {
                     "namespace": "rehearsal",
                     "jobCreatorNamespace": "witness",
-                    "metadataUsers": ["observer-b", "observer-a"],
+                    "metadataUsers": [
+                        "observer-b",
+                        "system:serviceaccount:rehearsal:neutral-reader",
+                        "observer-a",
+                    ],
                 },
             },
         )
@@ -2984,7 +3002,14 @@ printf 'invoked\n' >> "$0.called"
                 "kind": "Policy",
                 "omitManagedFields": True,
                 "rules": [
-                    {"level": "Metadata", "users": ["observer-a", "observer-b"]},
+                    {
+                        "level": "Metadata",
+                        "users": [
+                            "observer-a",
+                            "observer-b",
+                            "system:serviceaccount:rehearsal:neutral-reader",
+                        ],
+                    },
                     {
                         "level": "RequestResponse",
                         "verbs": ["create"],
@@ -3026,7 +3051,7 @@ printf 'invoked\n' >> "$0.called"
                 "audit": {
                     "namespace": "rehearsal",
                     "jobCreatorNamespace": "witness",
-                    "metadataUsers": ["observer"],
+                    "metadataUsers": ["system:serviceaccount:rehearsal:neutral-reader"],
                 },
             },
         )

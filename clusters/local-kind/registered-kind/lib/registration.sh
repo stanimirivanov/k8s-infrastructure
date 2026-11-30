@@ -415,6 +415,7 @@ select_target_inputs() {
 
 # Resolve the reviewed disposable profile and bind its immutable audit scope.
 select_profile() {
+  local policy_size
   PROFILE=$(jq -r .profile <<< "$DECLARATION")
   MODULE="clusters/local-kind/$PROFILE"
   QUALIFICATION=null
@@ -433,6 +434,8 @@ select_profile() {
         {level: "None"}
       ]
     }' <<< "$DECLARATION")
+    policy_size=$(printf '%s\n' "$AUDIT_POLICY" | wc -c)
+    (( policy_size <= 65536 )) || refuse 'The reviewed qualification audit policy exceeds its byte bound.'
     AUDIT_POLICY_SHA256=$(digest <<< "$AUDIT_POLICY")
     AUDIT_POLICY_PATH="$PLAN_ROOT/audit-policy.$AUDIT_POLICY_SHA256.json"
     QUALIFICATION=$(jq -cnS --arg digest "$AUDIT_POLICY_SHA256" --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT" \
@@ -451,19 +454,25 @@ read_reviewed_inputs() {
   local file
   DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH")
   jq -es '
-    def dns: strings | test("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$");
-    def user: strings | length > 0 and (test("[[:cntrl:]*]") | not) and . != "system:anonymous";
+    def synthetic_namespace: strings
+      | test("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+      and . != "default" and (startswith("kube-") | not);
+    def user: strings | length > 0 and (test("[[:cntrl:]*]|^[[:space:]]+$") | not) and . != "system:anonymous";
+    def consumer: strings | length >= 2 and length <= 32
+      and test("^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and . != "perfeng" and . != "perfeng-local";
     length == 1 and (.[0] |
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
       elif .profile == "kind-recovery-qualification" then
         keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"] and .disposable == true
-        and (.consumer | strings | test("^[a-z][a-z0-9-]{0,30}[a-z0-9]$"))
+        and (.consumer | consumer)
         and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
-        and (.audit | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"]
-          and (.namespace | dns) and (.jobCreatorNamespace | dns)
+        and (.audit as $audit | $audit | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"]
+          and (.namespace | synthetic_namespace) and (.jobCreatorNamespace | synthetic_namespace)
           and (.metadataUsers | arrays | length > 0 and length == (unique | length)
-            and all(.[]; user)))
+            and all(.[]; user)
+            and index("system:serviceaccount:\($audit.namespace):neutral-reader") != null
+            and index("system:serviceaccount:\($audit.jobCreatorNamespace):neutral-creator") == null))
       else false end)
       and (.clusterName | strings | test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
       and (.providerPin | type == "string" and (test("[[:cntrl:]]") | not)))

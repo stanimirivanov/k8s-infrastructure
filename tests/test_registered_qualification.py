@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts.providers.local_kind import registered_qualification as qualification
 
@@ -34,6 +34,59 @@ class RegisteredQualificationTests(TestCase):
         ):
             qualification.qualify(target, Path("/fixture/audit-policy.json"))
         download.assert_not_called()
+
+    def test_network_cleanup_is_preconditioned_on_the_created_fixture_uids(self):
+        target = self.target()
+        selected, foreign = qualification.network_fixtures.namespaces(target)
+        spaces = {
+            name: {"kind": "Namespace", "metadata": {"name": name, "uid": f"created-{name}"}}
+            for name in (selected, foreign)
+        }
+        gateway = {
+            "kind": "Gateway",
+            "metadata": {"name": "neutral-https", "namespace": selected, "uid": "created-gateway"},
+        }
+
+        def kubectl(_target, args, _input=None):
+            if args[2:4] == ["get", "pod"]:
+                return f"{target.name}-{'worker' if args[1] == selected else 'control-plane'}"
+            if args[2:4] == ["get", "service"]:
+                return "10.96.5.8"
+            return ""
+
+        def tls(_target, _hostname, *, gateway_created):
+            gateway_created(gateway)
+            return {"trustedTLS": "observed"}
+
+        with (
+            patch.object(qualification.network, "require_fresh_cni"),
+            patch.object(qualification.network_assets, "download", return_value=()),
+            patch.object(qualification.network_assets, "render", return_value=([], [])),
+            patch.object(qualification.network, "install_apis"),
+            patch.object(qualification.network, "apply_objects"),
+            patch.object(
+                qualification.network,
+                "observe",
+                return_value={"ciliumVersion": "1.2.3", "gatewayAPIVersion": "1.2.3"},
+            ),
+            patch.object(qualification, "observe_nodes", return_value={}),
+            patch.object(qualification.runtime, "incarnation", return_value=target.expected_uid),
+            patch.object(qualification.network_probe, "create_fixtures", return_value=spaces),
+            patch.object(qualification.network_probe, "expect_probe"),
+            patch.object(qualification.network_probe, "tls", side_effect=tls),
+            patch.object(qualification, "kube", side_effect=kubectl),
+            patch.object(
+                qualification.database_probe,
+                "get",
+                side_effect=AssertionError("replaceable name lookup"),
+            ),
+            patch.object(qualification.database_probe, "uid_delete") as delete,
+        ):
+            self.assertTrue(qualification.qualify_network(target)["qualificationGatewayRemoved"])
+        self.assertEqual(
+            delete.call_args_list,
+            [call(target, gateway), call(target, spaces[selected]), call(target, spaces[foreign])],
+        )
 
     def test_retry_resumes_only_completed_phases_for_the_exact_revision_and_uid(self):
         with TemporaryDirectory() as path:

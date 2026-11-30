@@ -296,6 +296,14 @@ done
 """
 
 
+def _synthetic_namespace(namespace: str) -> bool:
+    return (
+        DNS_LABEL.fullmatch(namespace) is not None
+        and namespace != "default"
+        and not namespace.startswith("kube-")
+    )
+
+
 def audit_scope(policy: object) -> AuditScope:
     """Accept only the native policy that is scoped for qualification."""
     try:
@@ -311,10 +319,10 @@ def audit_scope(policy: object) -> AuditScope:
         [namespace] = witness["namespaces"]
         [group] = witness["userGroups"]
         prefix = "system:serviceaccounts:"
-        if not group.startswith(prefix) or not DNS_LABEL.fullmatch(namespace):
+        if not group.startswith(prefix) or not _synthetic_namespace(namespace):
             raise ValueError
         creator_namespace = group.removeprefix(prefix)
-        if not DNS_LABEL.fullmatch(creator_namespace):
+        if not _synthetic_namespace(creator_namespace):
             raise ValueError
         if (
             policy["apiVersion"] != "audit.k8s.io/v1"
@@ -322,7 +330,13 @@ def audit_scope(policy: object) -> AuditScope:
             or policy["omitManagedFields"] is not True
             or not isinstance(users, list)
             or not users
-            or not all(isinstance(user, str) and user and not user.isspace() for user in users)
+            or not all(
+                isinstance(user, str)
+                and re.fullmatch(r"[^\x00-\x1f\x7f*]+", user)
+                and not user.isspace()
+                and user != "system:anonymous"
+                for user in users
+            )
             or len(set(users)) != len(users)
             or metadata != {"level": "Metadata", "users": users}
             or witness

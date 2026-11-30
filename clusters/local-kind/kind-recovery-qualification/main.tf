@@ -35,8 +35,12 @@ variable "consumer" {
   description = "Reviewed consumer label for capability and workload placement."
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.consumer))
-    error_message = "Use a lowercase consumer label of 2 to 32 characters."
+    condition = (
+      length(var.consumer) >= 2 && length(var.consumer) <= 32 &&
+      can(regex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$", var.consumer)) &&
+      !contains(["perfeng", "perfeng-local"], var.consumer)
+    )
+    error_message = "Use a non-reserved lowercase consumer slug of 2 to 32 characters."
   }
 }
 

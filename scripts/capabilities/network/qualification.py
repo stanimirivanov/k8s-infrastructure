@@ -7,6 +7,7 @@ import ipaddress
 import json
 import ssl
 import time
+from collections.abc import Callable
 from urllib.parse import quote
 
 from ...providers.local_kind.kubernetes import kube
@@ -77,7 +78,25 @@ def wait_condition(
         time.sleep(2)
 
 
-def create_fixtures(target: Target, *, documents: list[dict] | None = None) -> None:
+def _create_fixture(target: Target, item: dict) -> dict:
+    response = json.loads(kube(target, ["create", "-f", "-", "-o", "json"], [item]))
+    [created] = response.get("items", [response])
+    expected = item["metadata"]
+    actual = created["metadata"]
+    if (
+        created.get("kind") != item["kind"]
+        or created.get("apiVersion") != item["apiVersion"]
+        or actual.get("name") != expected["name"]
+        or actual.get("namespace") != expected.get("namespace")
+        or not isinstance(actual.get("uid"), str)
+        or not actual["uid"]
+    ):
+        raise ValueError("Created network fixture has an unexpected identity")
+    return created
+
+
+def create_fixtures(target: Target, *, documents: list[dict] | None = None) -> dict[str, dict]:
+    """Create neutral probe workloads and return the namespace creation identities."""
     documents = workloads(target) if documents is None else documents
     spaces = [item for item in documents if item["kind"] == "Namespace"]
     for item in spaces:
@@ -95,15 +114,11 @@ def create_fixtures(target: Target, *, documents: list[dict] | None = None) -> N
             raise ValueError(
                 "Qualification namespace exists; inspect retained fixtures before retry"
             )
-    uids = {}
-    for item in spaces:
-        output = json.loads(kube(target, ["create", "-f", "-", "-o", "json"], [item]))
-        created = output.get("items", [output])[0]
-        uids[item["metadata"]["name"]] = created["metadata"]["uid"]
-    for name, uid in uids.items():
+    created = {item["metadata"]["name"]: _create_fixture(target, item) for item in spaces}
+    for name, namespace in created.items():
         if (
             kube(target, ["get", "namespace", name, "-o", "jsonpath={.metadata.uid}"]).strip()
-            != uid
+            != namespace["metadata"]["uid"]
         ):
             raise ValueError(
                 "Neutral namespace identity changed; refusing foreign fixture creation"
@@ -122,6 +137,7 @@ def create_fixtures(target: Target, *, documents: list[dict] | None = None) -> N
                 "--timeout=300s",
             ],
         )
+    return created
 
 
 def traffic(target: Target) -> dict:
@@ -167,7 +183,10 @@ def one_header(headers: dict, name: str) -> str:
     return value
 
 
-def tls(target: Target, hostname: str) -> dict:
+def tls(
+    target: Target, hostname: str, *, gateway_created: Callable[[dict], None] | None = None
+) -> dict:
+    """Prove neutral Gateway behavior and optionally retain its creation identity."""
     validate_hostname(hostname)
     if target.profile == MINIMAL_PROFILE and target.https_port is not None:
         port = target.https_port
@@ -177,7 +196,11 @@ def tls(target: Target, hostname: str) -> dict:
     ca, secret = fixture_certificate(a, hostname)
     kube(target, ["create", "-f", "-"], [secret])
     del secret
-    kube(target, ["create", "-f", "-"], routes(target, hostname))
+    documents = routes(target, hostname)
+    if gateway_created is not None:
+        gateway, *documents = documents
+        gateway_created(_create_fixture(target, gateway))
+    kube(target, ["create", "-f", "-"], documents)
     wait_condition(target, a, "gateway", "neutral-https", "Programmed", "True")
     wait_condition(target, a, "httproute", "neutral-echo", "Accepted", "True")
     wait_condition(target, b, "httproute", "foreign-attachment", "Accepted", "False")

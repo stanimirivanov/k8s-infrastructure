@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
+from typing import cast
 
 from ... import bootstrap_failure as failure
 from ...capabilities.argo_workflows import cli as workflows
@@ -117,7 +118,7 @@ def qualify_network(target: QualificationTarget) -> dict:
         target, shared, documents, source={"providerRevision": target.provider_revision}
     )
     nodes = observe_nodes(target)
-    network_probe.create_fixtures(target)
+    namespaces = network_probe.create_fixtures(target)
     selected, foreign = network_fixtures.namespaces(target)
     # Workload placement is checked independently of the rendered selectors.
     for namespace, role in ((selected, "worker"), (foreign, "control-plane")):
@@ -140,17 +141,18 @@ def qualify_network(target: QualificationTarget) -> dict:
     network_probe.expect_probe(target, selected, endpoint, (0, 200))
     network_probe.expect_probe(target, foreign, scoped_endpoint, (28, 0))
     hostname = "qualification.invalid"
-    tls = network_probe.tls(target, hostname)
+    gateways: list[dict] = []
+    tls = network_probe.tls(target, hostname, gateway_created=gateways.append)
     # FleetIQ keeps the same worker listener for its later reviewed Gateway.
-    gateway = database_probe.get(target, selected, "gateway", "neutral-https")
+    verify_incarnation(target)
+    [gateway] = gateways
     database_probe.uid_delete(target, gateway)
     kube(
         target,
         ["-n", selected, "wait", "--for=delete", "gateway/neutral-https", "--timeout=120s"],
     )
     for namespace in (selected, foreign):
-        obj = database_probe.get(target, namespace, "namespace", namespace)
-        database_probe.uid_delete(target, obj)
+        database_probe.uid_delete(target, namespaces[namespace])
         kube(target, ["wait", "--for=delete", f"namespace/{namespace}", "--timeout=120s"])
     return {
         "versions": {
@@ -313,6 +315,7 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
         return evidence
     evidence["outcome"] = "running"
     evidence.pop("failure", None)
+    capabilities = cast(dict[str, dict], evidence["capabilities"])
 
     def qualify_audit(target: QualificationTarget) -> dict:
         return registered_audit.qualify(target, approved_policy)
@@ -324,13 +327,13 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
             (qualify_network, qualify_database, qualify_workflows, qualify_audit),
             strict=True,
         ):
-            if name in evidence["capabilities"]:
+            if name in capabilities:
                 continue
             with failure.phase(name, "dependency-failure"):
                 verify_incarnation(target)
                 result = run(target)
                 verify_incarnation(target)
-                evidence["capabilities"][name] = result
+                capabilities[name] = result
                 private_evidence.save_receipt(receipt, evidence)
         verify_incarnation(target)
         evidence["outcome"] = "qualified"
