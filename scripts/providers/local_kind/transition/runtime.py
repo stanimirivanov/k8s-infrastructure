@@ -6,10 +6,10 @@ import json
 import time
 from collections.abc import Callable
 
-from .... import consumer_capacity as capacity
-from ....node_capacity import verify_allocatable
 from .. import lifecycle, runtime
 from .. import state as owner
+from ..capacity import cli as capacity
+from ..capacity.policy import verify_allocatable
 from ..profile import TRANSITION_TEST_PROFILE, Target, identity, load_profile
 from . import private
 from . import state as store
@@ -300,7 +300,7 @@ def wait_node(target: Target, journal: dict, role: str) -> None:
     while True:
         _, _, nodes = bind(target, journal["request"], journal)
         node = nodes[role]
-        from ....node_capacity import AllocatableMismatch
+        from ..capacity.policy import AllocatableMismatch
 
         try:
             verify_allocatable(node["status"], budget)

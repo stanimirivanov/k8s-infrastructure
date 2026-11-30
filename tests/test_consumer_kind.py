@@ -15,6 +15,7 @@ import yaml
 
 from scripts.local_kind import run
 from scripts.providers.local_kind import lifecycle, runtime, state
+from scripts.providers.local_kind.capacity import cli as capacity
 from scripts.providers.local_kind.cli import main
 from scripts.providers.local_kind.profile import (
     LABEL,
@@ -108,7 +109,7 @@ class ConsumerTests(unittest.TestCase):
         def kubectl(_target, args):
             return json.dumps(ready(self.target)) if args[:2] == ["get", "nodes"] else ""
 
-        mocks = {"capacity": stack.enter_context(patch("scripts.consumer_capacity.configure"))}
+        mocks = {"capacity": stack.enter_context(patch.object(capacity, "configure"))}
         selections: dict[str, dict[str, Any]] = {
             "prerequisites": {"return_value": ENDPOINT},
             "clusters": {"return_value": [self.target.name] if existing else []},

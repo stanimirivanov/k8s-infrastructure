@@ -163,7 +163,7 @@ def create(target: Target) -> dict[str, Any]:
                 ],
             )
         runtime.verify_nodes(runtime.node_identity(target), profile=target.profile)
-        from ...consumer_capacity import configure
+        from .capacity.cli import configure
 
         configure(target)
         if target.profile in NETWORK_PROFILES:

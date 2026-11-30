@@ -13,11 +13,15 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from scripts import consumer_capacity as capacity
-from scripts.node_capacity import envelope, kubelet_configuration, verify_allocatable
 from scripts.providers.local_kind import lifecycle
 from scripts.providers.local_kind import runtime as native
 from scripts.providers.local_kind import state as owner
+from scripts.providers.local_kind.capacity import cli as capacity
+from scripts.providers.local_kind.capacity.policy import (
+    envelope,
+    kubelet_configuration,
+    verify_allocatable,
+)
 from scripts.providers.local_kind.profile import LABEL, Target, identity, load_profile
 from scripts.providers.local_kind.transition import cli, model, private
 from scripts.providers.local_kind.transition import runtime as transition

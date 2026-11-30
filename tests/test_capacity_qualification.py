@@ -11,9 +11,9 @@ from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import capacity_qualification as qualification
-from scripts import consumer_capacity
-from scripts.node_capacity import envelope, quantity
+from scripts.providers.local_kind.capacity import cli as capacity
+from scripts.providers.local_kind.capacity import qualification
+from scripts.providers.local_kind.capacity.policy import envelope, quantity
 from scripts.providers.local_kind.profile import LABEL, Target
 
 
@@ -163,7 +163,7 @@ class CapacityQualificationTests(unittest.TestCase):
             self.assertEqual(result["execution"], "not-performed")
             self.assertEqual(result["maximumConcurrentPods"], 3)
             self.assertEqual(
-                consumer_capacity.main(
+                capacity.main(
                     [
                         "qualify",
                         "--consumer",

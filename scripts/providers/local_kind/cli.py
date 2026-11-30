@@ -8,8 +8,8 @@ from pathlib import Path
 
 import yaml
 
-from ...node_capacity import POLICY, envelope
 from . import lifecycle
+from .capacity.policy import POLICY, envelope
 from .profile import (
     MINIMAL_PROFILE,
     PROFILES,
