@@ -157,13 +157,14 @@ collect_registered_audit() {
   [[ "$PROFILE" == kind-recovery-qualification ]] ||
     refuse 'Audit collection requires the reviewed recovery qualification profile.'
   check_no_pending_apply
+  prepare_plan_root
+  PLAN_DIR=$(mktemp -d "$PLAN_ROOT/audit-collection.XXXXXX")
+  RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")
+  arm_runtime_cleanup
   check_managed_identity
   check_audit_policy "$AUDIT_POLICY_PATH"
   qualification_directory
   private_dir "$QUALIFICATION_DIR"
-  PLAN_DIR=$(mktemp -d "$PLAN_ROOT/audit-collection.XXXXXX")
-  RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")
-  arm_runtime_cleanup
   mkdir -- "$RUNTIME/collection"
   qualification_runtime 90s "$RUNTIME/collection" > "$PLAN_DIR/collection.log" 2>&1 ||
     refuse 'Registered audit collection stopped. Inspect the private collection log.'

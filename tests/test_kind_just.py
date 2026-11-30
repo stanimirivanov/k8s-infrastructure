@@ -3086,6 +3086,12 @@ printf 'invoked\n' >> "$0.called"
         )
         self.assertEqual((self.bin / "tofu.applies").read_text().splitlines(), [str(plan)])
 
+        collection = self.operation("just", "kind", "collect-audit", target, str(environment))
+        self.assertNotEqual(collection.returncode, 0)
+        self.assertIn(f"qualification.{uid}.{self.provider_revision}", collection.stderr)
+        self.assertEqual(collection.stdout, "")
+        self.assertFalse(list(plan.parent.parent.glob("audit-collection.*/.runtime.*")))
+
     def test_refuses_unsupported_inputs_and_unavailable_pins_before_reservation(self):
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
         declaration = environment / "targets/sandbox.json"
