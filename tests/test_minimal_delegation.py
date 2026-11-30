@@ -193,6 +193,110 @@ class MinimalDelegationTests(unittest.TestCase):
             self.assertIs(job["spec"]["template"]["spec"]["automountServiceAccountToken"], False)
             self.assertEqual(job["metadata"]["namespace"], "qual-demo-apps")
 
+    def test_registered_preview_reviews_a_gated_window_with_an_exact_observer(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="original-uid",
+        )
+        reviewed = {
+            "target": target.reviewed_identity(),
+            "name": "neutral-attempt",
+            "namespace": "qual-demo-apps",
+            "deadlineSeconds": 60,
+            "launchWindowSeconds": 120,
+            "observer": {"kind": "User", "name": "deployment-observer"},
+            "podSpec": {
+                "containers": [
+                    {
+                        "name": "operation",
+                        "image": "probe@sha256:" + "1" * 64,
+                        "resources": {
+                            "requests": {"cpu": "50m", "memory": "64Mi"},
+                            "limits": {"cpu": "100m", "memory": "64Mi"},
+                        },
+                    }
+                ],
+            },
+        }
+        operation = load_operation(target, reviewed)
+        preview = minimal_delegation.preview(target, "configure", operation)["operation"]
+        self.assertEqual(preview["launchWindowSeconds"], 120)
+        self.assertNotEqual(
+            operation.digest,
+            load_operation(target, {**reviewed, "launchWindowSeconds": 121}).digest,
+        )
+        for invalid in (
+            {key: value for key, value in reviewed.items() if key != "observer"},
+            {**reviewed, "launchWindowSeconds": True},
+            {**reviewed, "launchWindowSeconds": 0},
+        ):
+            with self.assertRaisesRegex(ValueError, "launch window"):
+                load_operation(target, invalid)
+
+    def test_registered_gate_requires_a_live_private_channel_before_preparation(self):
+        target = RegisteredKindTarget(
+            "qual-demo",
+            "provider-sandbox",
+            registration="qual-demo/sandbox",
+            kube_system_uid="original-uid",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            reviewed = Path(directory) / "reviewed.json"
+            reviewed.write_text(
+                json.dumps(
+                    {
+                        "target": target.reviewed_identity(),
+                        "name": "neutral-attempt",
+                        "namespace": "qual-demo-apps",
+                        "deadlineSeconds": 60,
+                        "launchWindowSeconds": 120,
+                        "observer": {"kind": "User", "name": "deployment-observer"},
+                        "podSpec": {
+                            "containers": [
+                                {
+                                    "name": "operation",
+                                    "image": "probe@sha256:" + "1" * 64,
+                                    "resources": {
+                                        "requests": {"cpu": "50m", "memory": "64Mi"},
+                                        "limits": {"cpu": "100m", "memory": "64Mi"},
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                )
+            )
+            lock = Path(directory) / "target.lock"
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'exec 9>"$1"; shift; exec "$@"',
+                    "lock",
+                    str(lock),
+                    sys.executable,
+                    "-c",
+                    "from scripts.providers.local_kind.minimal_demo.delegation.cli import "
+                    "registered_main; raise SystemExit(registered_main())",
+                    "configure",
+                    target.consumer,
+                    target.name,
+                    "qual-demo/sandbox",
+                    "1" * 40,
+                    directory,
+                    "/unused",
+                    "original-uid",
+                    str(reviewed),
+                ],
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"live readiness descriptor", result.stderr)
+            self.assertEqual(list(Path(directory).glob("*.delegation-configure-*.json")), [])
+
     def test_registered_attempt_refuses_another_registration_or_replacement_cluster(self):
         reviewed = {
             "target": {

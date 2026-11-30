@@ -40,7 +40,7 @@ from ...profile import (
 from ...state import read_bounded
 from .. import bootstrap as minimal_bootstrap
 from .. import network as minimal_network
-from . import probe
+from . import launch_gate, probe
 from .policy import (
     ATTEMPT_LABEL,
     JOB_LABELS,
@@ -335,12 +335,72 @@ def attempt_job(target: DelegationTarget, operation: Operation) -> dict | None:
     return job
 
 
+def wait_for_controls(target: DelegationTarget, controls: list[dict]) -> None:
+    while True:
+        try:
+            inspect(target, controls)
+            return
+        except ValueError as error:
+            if str(error) not in {
+                "Demo admission type checking pending",
+                "Demo quota accounting pending",
+            }:
+                raise
+            runtime.remaining_timeout()
+            time.sleep(1)
+
+
+def launcher_marker(target: DelegationTarget, operation: Operation) -> str:
+    return f"{target.consumer}-{operation.launcher}-job-marker"
+
+
+def launcher_probe_actor(target: DelegationTarget, operation: Operation) -> list[str]:
+    return [
+        *probe.as_account(operations_namespace(target), operation.launcher),
+        "--as-group=system:masters",
+    ]
+
+
+def prove_job_admission(
+    target: DelegationTarget, operation: Operation, *, cutoff: str | None = None
+) -> None:
+    actor = launcher_probe_actor(target, operation)
+    job_policy = f"{target.consumer}-{operation.launcher}-job"
+    pending = {("admission-parameter-pending", job_policy)}
+    if cutoff is not None:
+        pending.add(("admission", launcher_marker(target, operation)))
+    # An admission informer can lag a successful read of the PodTemplate
+    # or the transition of the launcher policy from closed to time-bounded.
+    while True:
+        if cutoff is not None:
+            launch_gate.require_in_window(cutoff)
+        try:
+            admitted = probe.create(target, operation.job(), actor)
+            break
+        except runtime.CommandFailure as error:
+            if error.denial not in pending:
+                raise
+            runtime.remaining_timeout()
+            time.sleep(1)
+    if cutoff is not None and launch_gate.timestamp(
+        admitted["metadata"].get("creationTimestamp")
+    ) >= launch_gate.timestamp(cutoff):
+        raise ValueError("Admission did not enforce the fixed launch cutoff")
+    altered = operation.job()
+    altered["spec"]["template"]["spec"]["serviceAccountName"] = "default"
+    probe.denied(target, altered, actor, ("admission", job_policy))
+    probe.assert_job_marker_required(target, operation, actor)
+
+
 def configure(
     target: DelegationTarget,
     operation: Operation | None,
     *,
     checkpoint: Callable[[str], None] | None = None,
+    stage_launch_gate: bool = False,
 ) -> None:
+    if bool(operation and operation.launch_window_seconds) != stage_launch_gate:
+        raise ValueError("Gated configure requires the registered attempt journal")
     if operation:
         try:
             withdrawal_path(target, operation).lstat()
@@ -372,6 +432,10 @@ def configure(
     attempt_grants = [
         item for item in bindings if item["metadata"]["labels"][OWNER_LABEL] != "base"
     ]
+    if stage_launch_gate and (
+        existing_job or any(reference(grant) in preflight for grant in attempt_grants)
+    ):
+        raise ValueError("Gated preparation requires an unused Job and ungranted attempt")
     # A partially removed policy must not be silently repaired with its grants
     # still active. Withdraw the affected binding before resuming.
     if any(reference(item) in preflight for item in base if item["kind"] == "RoleBinding") and any(
@@ -399,40 +463,22 @@ def configure(
     if checkpoint:
         checkpoint("controls-installed")
     with runtime.deadline(60):
-        while True:
-            try:
-                inspect(target, policies)
-                break
-            except ValueError as error:
-                if str(error) not in {
-                    "Demo admission type checking pending",
-                    "Demo quota accounting pending",
-                }:
-                    raise
-                time.sleep(1)
+        wait_for_controls(target, policies)
         # Only dry runs use the provider's authorization to reach the same
         # admission rules before the scoped RoleBindings become effective.
         privilege = "--as-group=system:masters"
         reconciler = [*probe.as_account(operations_namespace(target), RECONCILER), privilege]
         probe.prove_routine_admission(target, reconciler)
         if operation and not existing_job:
-            actor = [*probe.as_account(operations_namespace(target), operation.launcher), privilege]
-            job_policy = f"{target.consumer}-{operation.launcher}-job"
-            # The admission informer can lag a successful read of the PodTemplate.
-            # Only the positive dry run for this policy can wait for that parameter.
-            while True:
-                try:
-                    probe.create(target, operation.job(), actor)
-                    break
-                except runtime.CommandFailure as error:
-                    if error.denial != ("admission-parameter-pending", job_policy):
-                        raise
-                    runtime.remaining_timeout()
-                    time.sleep(1)
-            altered = operation.job()
-            altered["spec"]["template"]["spec"]["serviceAccountName"] = "default"
-            probe.denied(target, altered, actor, ("admission", job_policy))
-            probe.assert_job_marker_required(target, operation, actor)
+            if stage_launch_gate:
+                probe.denied(
+                    target,
+                    operation.job(),
+                    launcher_probe_actor(target, operation),
+                    ("admission", launcher_marker(target, operation)),
+                )
+            else:
+                prove_job_admission(target, operation)
         supports = namespaces(target)[2]
         service = resource(
             "Service",
@@ -449,6 +495,8 @@ def configure(
         if checkpoint:
             checkpoint("controls-verified")
         for grant in bindings:
+            if stage_launch_gate and grant in attempt_grants:
+                continue
             grant_key = reference(grant)
             if existing_job and grant in attempt_grants and grant_key not in preflight:
                 continue
@@ -458,9 +506,275 @@ def configure(
                 checkpoint(f"{kind}/{namespace}/{name}")
 
 
-def configure_recorded(
-    target: DelegationTarget, operation: Operation | None, incarnation: str
+def verify_gate_target(
+    target: RegisteredKindTarget, operation: Operation, incarnation: str
+) -> None:
+    if operation.target != target.reviewed_identity() or target.kube_system_uid != incarnation:
+        raise ValueError("Launch gate target differs from the reviewed attempt")
+    current = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
+    if current["metadata"].get("uid") != incarnation:
+        raise ValueError("Registered kind UID changed during launch preparation")
+
+
+def gate_objects(
+    target: RegisteredKindTarget, operation: Operation
+) -> tuple[dict, dict, list[dict]]:
+    owned = [
+        item
+        for item in render(target, operation)
+        if item["metadata"]["labels"][OWNER_LABEL] == operation.launcher
+    ]
+    grants = {item["metadata"]["name"]: item for item in owned if item["kind"] == "RoleBinding"}
+    return (
+        grants[operation.observer_binding],
+        grants[operation.launcher],
+        [item for item in owned if item["kind"] != "RoleBinding"],
+    )
+
+
+def gate_policy(target: RegisteredKindTarget, operation: Operation, cutoff: str) -> dict:
+    launch_gate.timestamp(cutoff)
+    return next(
+        item
+        for item in render(target, operation, launch_cutoff=cutoff)
+        if item["kind"] == "ValidatingAdmissionPolicy"
+        and item["metadata"]["name"] == launcher_marker(target, operation)
+    )
+
+
+def verified_binding(target: RegisteredKindTarget, binding: dict) -> dict:
+    live = inspect(target, [binding])[reference(binding)]
+    annotations = binding["metadata"].get("annotations", {})
+    if any(
+        live["metadata"].get("annotations", {}).get(key) != val for key, val in annotations.items()
+    ):
+        raise ValueError("Launcher RoleBinding does not match the recorded activation intent")
+    return launch_gate.resource_stamp(live)
+
+
+def verify_original_observer(target: RegisteredKindTarget, observer: dict, gate: dict) -> None:
+    if verified_binding(target, observer) != gate["observerBinding"] or (
+        launch_gate.cutoff(gate["observerBinding"], gate["durationSeconds"]) != gate["cutoff"]
+    ):
+        raise ValueError("Launch gate requires the original observer RoleBinding and cutoff")
+
+
+def ensure_ungranted(target: RegisteredKindTarget, operation: Operation, binding: dict) -> None:
+    if database_runtime.inventory(target, [binding]) or attempt_job(target, operation) is not None:
+        raise ValueError("Launch gate requires an unused Job name and absent launcher RoleBinding")
+    launcher = probe.as_account(operations_namespace(target), operation.launcher)
+    probe.decision(target, launcher, "create", "jobs.batch", operation.namespace, yes=False)
+
+
+def intended_binding(binding: dict, readiness: dict) -> dict:
+    binding = deepcopy(binding)
+    binding["metadata"]["annotations"] = {
+        launch_gate.ACTIVATION_ANNOTATION: host_admission.digest(readiness)
+    }
+    return binding
+
+
+def verify_activation(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    incarnation: str,
+    observer: dict,
+    binding: dict,
+    gate: dict,
 ) -> dict:
+    verify_gate_target(target, operation, incarnation)
+    verify_original_observer(target, observer, gate)
+    cutoff = gate["cutoff"]
+    inspect(
+        target,
+        [
+            item
+            for item in render(target, operation, launch_cutoff=cutoff)
+            if item["kind"] != "RoleBinding"
+            and item["metadata"]["labels"][OWNER_LABEL] == operation.launcher
+        ],
+    )
+    live = verified_binding(target, binding)
+    if launch_gate.timestamp(live["creationTimestamp"]) < launch_gate.timestamp(
+        gate["activationIntent"]["verifiedAt"]
+    ):
+        raise ValueError("Launcher RoleBinding predates the recorded activation intent")
+    if "activation" in gate and any(
+        gate["activation"].get(key) != value for key, value in live.items()
+    ):
+        raise ValueError("The original launcher RoleBinding was replaced")
+    return live
+
+
+def gate_identity(target: RegisteredKindTarget, operation: Operation, incarnation: str) -> dict:
+    return {
+        **identity(target),
+        "incarnation": incarnation,
+        "operationDigest": operation.digest,
+        "providerRevision": target.provider_revision,
+        **observer_handoff(operation),
+    }
+
+
+def verify_gate_intent(operation: Operation, incarnation: str, launcher: dict, gate: dict) -> dict:
+    readiness = launch_gate.verify_readiness(gate.get("readiness"), operation, incarnation)
+    binding = intended_binding(launcher, readiness)
+    intent = gate["activationIntent"]
+    if (
+        intent["binding"] != binding
+        or intent["cutoff"] != gate["cutoff"]
+        or not launch_gate.timestamp(gate["observerBinding"]["creationTimestamp"])
+        <= launch_gate.timestamp(gate["readinessVerifiedAt"])
+        <= launch_gate.timestamp(intent["verifiedAt"])
+        < launch_gate.timestamp(gate["cutoff"])
+    ):
+        raise ValueError("Launch gate activation intent is incomplete or mismatched")
+    return binding
+
+
+def reconcile_gate(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    incarnation: str,
+    receipt: dict,
+    path: Path,
+    observer: dict,
+    launcher: dict,
+) -> dict:
+    gate = receipt["launchGate"]
+    binding = verify_gate_intent(operation, incarnation, launcher, gate)
+    live = verify_activation(target, operation, incarnation, observer, binding, gate)
+    current_job = attempt_job(target, operation)
+    if current_job is not None:
+        job = launch_gate.resource_stamp(current_job)
+        if launch_gate.timestamp(job["creationTimestamp"]) >= launch_gate.timestamp(gate["cutoff"]):
+            raise ValueError("Observed Job was stamped outside the reviewed launch window")
+        if gate.get("jobUID", job["uid"]) != job["uid"]:
+            raise ValueError("Observed Job UID changed after activation")
+        gate["jobUID"] = job["uid"]
+    elif "jobUID" in gate:
+        raise ValueError("Previously observed Job UID is no longer available")
+    if "activation" not in gate:
+        gate["activation"] = {**live, "verifiedAt": launch_gate.utc_now()}
+    receipt.pop("failure", None)
+    receipt.update(lastCompletedPhase="activation-reconciled", outcome="reconciled")
+    launch_gate.record(path, receipt)
+    return launch_gate.handoff(receipt, ready=False)
+
+
+def configure_launch_gate(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    incarnation: str,
+    readiness_fd: int | None,
+    after_binding_create: Callable[[], None] | None,
+) -> dict:
+    duration = operation.launch_window_seconds
+    if duration is None:
+        raise ValueError("Launch gate requires a reviewed duration")
+    path = launch_gate.receipt_path(target, operation)
+    own = gate_identity(target, operation, incarnation)
+    receipt = launch_gate.read(path, own, duration)
+    observer, launcher, controls = gate_objects(target, operation)
+    if receipt is not None and "activationIntent" in receipt["launchGate"]:
+        return reconcile_gate(target, operation, incarnation, receipt, path, observer, launcher)
+    fresh = receipt is None
+    if receipt is None:
+        receipt = launch_gate.new_receipt(own, duration)
+    gate: dict = receipt["launchGate"]
+    if not fresh and ("observerBinding" not in gate or "readiness" in gate):
+        raise ValueError("Launch gate preparation is incomplete; inspect the original receipt")
+    if not fresh:
+        launch_gate.require_in_window(gate["cutoff"])
+    with launch_gate.connection(readiness_fd) as peer:
+        if fresh:
+            launch_gate.reserve(path, {**receipt, "lastCompletedPhase": "target-verified"})
+
+        def checkpoint(phase: str) -> None:
+            receipt["lastCompletedPhase"] = phase
+            launch_gate.record(path, receipt)
+
+        try:
+            verify_gate_target(target, operation, incarnation)
+            ensure_ungranted(target, operation, launcher)
+            if fresh:
+                configure(target, operation, checkpoint=checkpoint, stage_launch_gate=True)
+                created = probe.create(target, observer, [], dry_run=False)
+                gate["observerBinding"] = launch_gate.resource_stamp(created)
+                gate["cutoff"] = launch_gate.cutoff(gate["observerBinding"], duration)
+                checkpoint("observer-binding-recorded")
+            verify_original_observer(target, observer, gate)
+            cutoff = gate["cutoff"]
+            launch_gate.require_in_window(cutoff)
+            current = inspect(target, controls)
+            ensure_ungranted(target, operation, launcher)
+            readiness = launch_gate.await_readiness(peer, operation, incarnation, cutoff)
+            gate.update(readiness=readiness, readinessVerifiedAt=launch_gate.utc_now())
+            checkpoint("watch-ready")
+
+            desired = gate_policy(target, operation, cutoff)
+            old_metadata = current[reference(desired)]["metadata"]
+            desired["metadata"].update(
+                uid=old_metadata["uid"], resourceVersion=old_metadata["resourceVersion"]
+            )
+            kube(target, ["replace", "-f", "-"], [desired])
+            with runtime.deadline(60):
+                marker_binding = next(
+                    item
+                    for item in controls
+                    if item["kind"] == "ValidatingAdmissionPolicyBinding"
+                    and item["metadata"]["name"] == launcher_marker(target, operation)
+                )
+                wait_for_controls(target, [desired, marker_binding])
+                prove_job_admission(target, operation, cutoff=cutoff)
+            verify_gate_target(target, operation, incarnation)
+            verify_original_observer(target, observer, gate)
+            ensure_ungranted(target, operation, launcher)
+            launch_gate.require_in_window(cutoff)
+            launch_gate.require_live(peer)
+            binding = intended_binding(launcher, readiness)
+            gate["activationIntent"] = {
+                "binding": binding,
+                "cutoff": cutoff,
+                "verifiedAt": launch_gate.utc_now(),
+            }
+            checkpoint("activation-intent")
+            launch_gate.require_in_window(cutoff)
+            launch_gate.require_live(peer)
+            created = probe.create(target, binding, [], dry_run=False)
+            if after_binding_create is not None:
+                after_binding_create()
+            live = verify_activation(target, operation, incarnation, observer, binding, gate)
+            if live != launch_gate.resource_stamp(created):
+                raise ValueError("Launcher RoleBinding changed after creation")
+            launch_gate.require_in_window(cutoff)
+            launch_gate.require_live(peer)
+            gate["activation"] = {**live, "verifiedAt": launch_gate.utc_now()}
+            receipt.pop("failure", None)
+            receipt["outcome"] = "configured"
+            checkpoint("activation-verified")
+        except (Exception, KeyboardInterrupt) as error:
+            safe = failure.evidence(error, "delegation-launch-gate", "dependency-failure")
+            receipt.update(outcome="failed", failure=safe)
+            launch_gate.record(path, receipt)
+            raise failure.Failure(safe) from None
+    return launch_gate.handoff(receipt, ready=True)
+
+
+def configure_recorded(
+    target: DelegationTarget,
+    operation: Operation | None,
+    incarnation: str,
+    *,
+    readiness_fd: int | None = None,
+    after_binding_create: Callable[[], None] | None = None,
+) -> dict:
+    if operation and operation.launch_window_seconds is not None:
+        if not isinstance(target, RegisteredKindTarget):
+            raise ValueError("Launch gate requires the exact registered target")
+        return configure_launch_gate(
+            target, operation, incarnation, readiness_fd, after_binding_create
+        )
     attempt = operation.launcher if operation else "base"
     descriptor, filename = tempfile.mkstemp(
         prefix=f"{target.name}.delegation-configure-{attempt}-",
@@ -621,6 +935,47 @@ def read_withdrawal(path: Path, own: dict, binding_names: set[str]) -> dict | No
     return receipt
 
 
+def verify_gated_withdrawal(
+    target: RegisteredKindTarget, operation: Operation, incarnation: str, present: dict
+) -> None:
+    duration = operation.launch_window_seconds
+    if duration is None:
+        return
+    receipt = launch_gate.read(
+        launch_gate.receipt_path(target, operation),
+        gate_identity(target, operation, incarnation),
+        duration,
+    )
+    if receipt is None:
+        raise ValueError("Withdrawal requires the original gated attempt receipt")
+    gate = receipt["launchGate"]
+    observer_key = ("RoleBinding", operation.observer_binding, operation.namespace)
+    if (
+        observer_key in present
+        and "observerBinding" in gate
+        and (launch_gate.resource_stamp(present[observer_key]) != gate["observerBinding"])
+    ):
+        raise ValueError("The original observer RoleBinding was replaced")
+    launcher_key = ("RoleBinding", operation.launcher, operation.namespace)
+    if launcher_key in present:
+        if "activationIntent" not in gate:
+            raise ValueError("Launcher RoleBinding has no recorded activation intent")
+        _, launcher, _ = gate_objects(target, operation)
+        intended = verify_gate_intent(operation, incarnation, launcher, gate)
+        current = present[launcher_key]
+        stamp = launch_gate.resource_stamp(current)
+        if (
+            current["metadata"].get("annotations") != intended["metadata"]["annotations"]
+            or launch_gate.timestamp(stamp["creationTimestamp"])
+            < launch_gate.timestamp(gate["activationIntent"]["verifiedAt"])
+            or (
+                "activation" in gate
+                and any(gate["activation"].get(key) != value for key, value in stamp.items())
+            )
+        ):
+            raise ValueError("Launcher RoleBinding differs from the original activation")
+
+
 def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -> dict:
     """Revoke the reviewed attempt bindings under the caller's provider lock."""
     path = withdrawal_path(target, operation)
@@ -640,6 +995,8 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
         actual = present.get(reference(item))
         if actual is not None:
             check_document(item, actual, type_checked=False)
+    if isinstance(target, RegisteredKindTarget) and operation.launch_window_seconds:
+        verify_gated_withdrawal(target, operation, incarnation, present)
     uids = {binding_names[key]: item["metadata"]["uid"] for key, item in present.items()}
     if receipt is not None and any(
         receipt["resourceUIDs"].get(key) != uid for key, uid in uids.items()
@@ -707,13 +1064,18 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
 
 
 def qualification_operation(
-    target: DelegationTarget, image: str, *, observer: dict | None = None
+    target: DelegationTarget,
+    image: str,
+    *,
+    observer: dict | None = None,
+    name: str = "delegation-job-probe",
+    launch_window_seconds: int | None = None,
 ) -> Operation:
     return load_operation(
         target,
         {
             "namespace": namespaces(target)[0],
-            "name": "delegation-job-probe",
+            "name": name,
             "deadlineSeconds": 90,
             **(
                 {"target": target.reviewed_identity()}
@@ -721,6 +1083,11 @@ def qualification_operation(
                 else {}
             ),
             **({"observer": observer} if observer else {}),
+            **(
+                {"launchWindowSeconds": launch_window_seconds}
+                if launch_window_seconds is not None
+                else {}
+            ),
             "podSpec": {
                 "securityContext": {"runAsUser": 65532, "runAsGroup": 65532},
                 "containers": [
@@ -1007,6 +1374,11 @@ def preview(target: DelegationTarget, action: str, operation: Operation | None) 
             "namespace": operation.namespace,
             "launcher": operation.launcher,
             **({"target": operation.target} if operation.target is not None else {}),
+            **(
+                {"launchWindowSeconds": operation.launch_window_seconds}
+                if operation.launch_window_seconds is not None
+                else {}
+            ),
             **observer_handoff(operation),
         }
         if operation
@@ -1030,7 +1402,10 @@ def observer_handoff(operation: Operation | None) -> dict:
 
 
 def operate(
-    target: DelegationTarget, action: str, operation: Operation | None, incarnation: str
+    target: DelegationTarget,
+    action: str,
+    operation: Operation | None,
+    incarnation: str,
 ) -> dict:
     if action == "configure":
         return configure_recorded(target, operation, incarnation)
@@ -1039,7 +1414,22 @@ def operate(
     if action != "health":
         raise ValueError("Select a delegation action and its reviewed operation when required")
     check_prerequisites(target)
-    inspect(target, render(target, operation))
+    if operation and operation.launch_window_seconds is not None:
+        if not isinstance(target, RegisteredKindTarget):
+            raise ValueError("Launch gate requires the exact registered target")
+        receipt = launch_gate.read(
+            launch_gate.receipt_path(target, operation),
+            gate_identity(target, operation, incarnation),
+            operation.launch_window_seconds,
+        )
+        if receipt is None or "activationIntent" not in receipt["launchGate"]:
+            raise ValueError("Launch gate has no recorded activation intent")
+        gate = receipt["launchGate"]
+        observer, launcher, _ = gate_objects(target, operation)
+        binding = verify_gate_intent(operation, incarnation, launcher, gate)
+        verify_activation(target, operation, incarnation, observer, binding, gate)
+    else:
+        inspect(target, render(target, operation))
     return {
         **identity(target),
         "incarnation": incarnation,
@@ -1094,6 +1484,21 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
                 configure_recorded(target, operation, incarnation)
                 publish("delegation")
             verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
+            with failure.phase("launch-gate", "dependency-failure"):
+                gated, interrupted, delayed = [
+                    qualification_operation(
+                        target, image, observer=observer, name=name, launch_window_seconds=120
+                    )
+                    for name in (
+                        "delegation-gated-job",
+                        "delegation-gated-interrupt",
+                        "delegation-gated-delay",
+                    )
+                ]
+                receipt["launchGate"] = probe.prove_launch_gate(
+                    target, gated, (interrupted, delayed), configure_recorded, withdraw
+                )
+                publish("launch-gate")
             with failure.phase("completion", "identity-mismatch"):
                 inspect(target, render(target))
                 live = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
@@ -1134,7 +1539,12 @@ def registered_main() -> int:
                 result = qualify_registered(target, uid)
             else:
                 with runtime.deadline(240):
-                    result = operate(target, action, operation, uid)
+                    if action == "configure" and operation and operation.launch_window_seconds:
+                        result = configure_recorded(
+                            target, operation, uid, readiness_fd=launch_gate.READINESS_FD
+                        )
+                    else:
+                        result = operate(target, action, operation, uid)
         if not cancelled.is_set():
             print(json.dumps(result, indent=2))
             return 0
