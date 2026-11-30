@@ -3,19 +3,30 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
+import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from contextvars import copy_context
 from copy import deepcopy
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event
 from urllib.parse import urlencode
 
+from ..... import bootstrap_failure as failure
 from .....capabilities.database.qualification import cluster, pvc, uid_delete
 from .....capabilities.delegated_argo.policy import resource
 from .....local_kind import CommandFailure
 from ... import runtime
 from ...kubernetes import kube
-from ...profile import DelegationTarget, Target
+from ...profile import DelegationTarget, RegisteredKindTarget, Target
+from ...state import read_bounded
 from ..network import owner_uid
 from .policy import (
     ATTEMPT_LABEL,
@@ -125,10 +136,15 @@ def create(
 
 
 def denied(
-    target: DelegationTarget, document: dict, actor: list[str], expected: tuple[str, str]
+    target: DelegationTarget,
+    document: dict,
+    actor: list[str],
+    expected: tuple[str, str],
+    *,
+    dry_run: bool = True,
 ) -> None:
     try:
-        create(target, document, actor)
+        create(target, document, actor, dry_run=dry_run)
     except CommandFailure as error:
         if error.denial != expected:
             raise ValueError(
@@ -649,11 +665,8 @@ def observer_job_uid(job: dict, operation: Operation) -> str:
     return uid
 
 
-def run_job(target: DelegationTarget, operation: Operation) -> dict:
-    ns = operation.namespace
-    actor = as_account(operations_namespace(target), operation.launcher)
-    observer = observer_actor(operation)
-    baseline = json.loads(get_jobs_raw(target, observer, ns, selector=operation.name))
+def _empty_job_version(target: DelegationTarget, operation: Operation, actor: list[str]) -> str:
+    baseline = json.loads(get_jobs_raw(target, actor, operation.namespace, selector=operation.name))
     version = baseline.get("metadata", {}).get("resourceVersion")
     if (
         baseline.get("kind") != "JobList"
@@ -662,6 +675,14 @@ def run_job(target: DelegationTarget, operation: Operation) -> dict:
         or version in {"", "0"}
     ):
         raise ValueError("Deployment observer could not establish an unused Job-name baseline")
+    return version
+
+
+def run_job(target: DelegationTarget, operation: Operation) -> dict:
+    ns = operation.namespace
+    actor = as_account(operations_namespace(target), operation.launcher)
+    observer = observer_actor(operation)
+    version = _empty_job_version(target, operation, observer)
     watching = Event()
     watch_context = copy_context()
 
@@ -682,6 +703,17 @@ def run_job(target: DelegationTarget, operation: Operation) -> dict:
             raise ValueError("Deployment observer's Job watch ended before submission")
         kube(target, [*actor, "create", "-f", "-", "-o", "name"], [operation.job()])
         stream = watch.result()
+    uid = _replayed_job_uid(stream, operation)
+    observed = json.loads(get_jobs_raw(target, observer, ns, name=operation.name))
+    if observer_job_uid(observed, operation) != uid:
+        raise ValueError("Deployment observer's watch and Job read returned different identities")
+    return {
+        **_completed_job(target, operation, target, actor, uid),
+        "observer": {"baselineResourceVersion": version, "firstWatchEvent": "ADDED"},
+    }
+
+
+def _replayed_job_uid(stream: str, operation: Operation) -> str:
     events = [json.loads(line) for line in stream.splitlines() if line.strip()]
     if not events or events[0]["type"] != "ADDED":
         raise ValueError("Deployment observer missed the original Job addition")
@@ -689,16 +721,24 @@ def run_job(target: DelegationTarget, operation: Operation) -> dict:
     for event in events[1:]:
         if event["type"] != "MODIFIED" or observer_job_uid(event["object"], operation) != uid:
             raise ValueError("Deployment observer saw a different Job or an incomplete watch")
-    observed = json.loads(get_jobs_raw(target, observer, ns, name=operation.name))
-    if observer_job_uid(observed, operation) != uid:
-        raise ValueError("Deployment observer's watch and Job read returned different identities")
+    return uid
+
+
+def _completed_job(
+    target: DelegationTarget,
+    operation: Operation,
+    launcher: DelegationTarget,
+    actor: list[str],
+    uid: str,
+) -> dict:
+    ns = operation.namespace
     kube(
         target,
         ["-n", ns, "wait", "--for=condition=Complete", f"job/{operation.name}", "--timeout=100s"],
         request_timeout=100,
     )
     direct = json.loads(
-        kube(target, [*actor, "-n", ns, "get", "job", operation.name, "-o", "json"])
+        kube(launcher, [*actor, "-n", ns, "get", "job", operation.name, "-o", "json"])
     )
     items = json.loads(
         kube(
@@ -746,8 +786,465 @@ def run_job(target: DelegationTarget, operation: Operation) -> dict:
         raise ValueError("Qualified Job Pod differs from the exact bounded operation")
     return {
         "jobUID": uid,
-        "observer": {"baselineResourceVersion": version, "firstWatchEvent": "ADDED"},
         "podUID": pod["metadata"]["uid"],
         "node": spec["nodeName"],
         "exitCode": 0,
     }
+
+
+def _token_client(
+    target: RegisteredKindTarget, namespace: str, account: str, private_config: Path
+) -> RegisteredKindTarget:
+    """Issue a rehearsal-only credential with no provider identity in its config."""
+    cluster = kube(
+        target,
+        [
+            "config",
+            "view",
+            "--minify",
+            "--flatten",
+            "--raw",
+            "-o",
+            'jsonpath={.clusters[0].cluster.server}{"\\n"}{.clusters[0].cluster.certificate-authority-data}',
+        ],
+    ).splitlines()
+    if len(cluster) != 2 or not cluster[0].startswith("https://") or not cluster[1]:
+        raise ValueError("The registered cluster needs a verified HTTPS endpoint and CA")
+    token = kube(target, ["-n", namespace, "create", "token", account, "--duration=15m"]).strip()
+    if not token or any(char.isspace() for char in token):
+        raise ValueError("Neutral ServiceAccount TokenRequest did not return a credential")
+    config = {
+        "apiVersion": "v1",
+        "kind": "Config",
+        "clusters": [
+            {
+                "name": target.name,
+                "cluster": {"server": cluster[0], "certificate-authority-data": cluster[1]},
+            }
+        ],
+        "contexts": [
+            {"name": target.context, "context": {"cluster": target.name, "user": account}}
+        ],
+        "current-context": target.context,
+        "users": [{"name": account, "user": {"token": token}}],
+    }
+    with open(private_config, "x", encoding="utf-8", opener=_private_file) as stream:
+        json.dump(config, stream)
+    client = replace(target, kubeconfig=private_config)
+    _authenticate(client, username(namespace, account))
+    return client
+
+
+def _private_file(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)
+
+
+def _authenticate(target: RegisteredKindTarget, expected: str) -> None:
+    result = json.loads(kube(target, ["auth", "whoami", "-o", "json"]))
+    if result["status"]["userInfo"]["username"] != expected:
+        raise ValueError("Neutral credential authenticated as a different reviewed actor")
+
+
+def _deny_impersonation(client: RegisteredKindTarget, other_actor: str) -> None:
+    try:
+        kube(client, [f"--as={other_actor}", "auth", "whoami", "-o", "json"])
+    except CommandFailure as error:
+        if error.timed_out or error.denial != ("authorization", "forbidden"):
+            raise
+    else:
+        raise ValueError("A rehearsal credential can impersonate the other actor")
+
+
+@contextmanager
+def _initial_watch(
+    observer: RegisteredKindTarget, operation: Operation, version: str
+) -> Iterator[tuple[subprocess.Popen[bytes], dict]]:
+    query = urlencode(
+        {
+            "fieldSelector": f"metadata.name={operation.name}",
+            "watch": "true",
+            "allowWatchBookmarks": "true",
+            "sendInitialEvents": "true",
+            "resourceVersionMatch": "NotOlderThan",
+            "resourceVersion": version,
+            "timeoutSeconds": "90",
+        }
+    )
+    path = f"/apis/batch/v1/namespaces/{operation.namespace}/jobs?{query}"
+    command = [
+        "kubectl",
+        "--kubeconfig",
+        str(observer.path("kubeconfig")),
+        "--context",
+        observer.context,
+        f"--request-timeout={runtime.remaining_timeout(92)}s",
+        "get",
+        "--raw",
+        path,
+    ]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+        try:
+            if process.stdout is None:
+                raise ValueError("Could not read the initial Job watch")
+            raw = process.stdout.readline(32769)
+            bookmark = json.loads(raw) if raw and len(raw) <= 32768 else {}
+            metadata = bookmark.get("object", {}).get("metadata", {})
+            if (
+                bookmark.get("type") != "BOOKMARK"
+                or metadata.get("annotations", {}).get("k8s.io/initial-events-end") != "true"
+                or not metadata.get("resourceVersion")
+                or process.poll() is not None
+            ):
+                raise ValueError("The scoped watch did not initialize with an empty snapshot")
+            yield process, bookmark
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+
+@contextmanager
+def _preparing(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    configure: Callable[..., dict],
+    *,
+    after_binding_create: Callable[[], None] | None = None,
+) -> Iterator[tuple[socket.socket, Future[dict], dict]]:
+    provider, observer = socket.socketpair()
+
+    def prepare() -> dict:
+        with provider:
+            return configure(
+                target,
+                operation,
+                target.kube_system_uid,
+                readiness_fd=provider.fileno(),
+                after_binding_create=after_binding_create,
+            )
+
+    context = copy_context()
+
+    def run() -> dict:
+        return context.run(prepare)
+
+    with ThreadPoolExecutor(max_workers=1) as executor, observer:
+        pending = executor.submit(run)
+        try:
+            observer.settimeout(runtime.remaining_timeout(85))
+            with observer.makefile("rb") as stream:
+                raw = stream.readline(32769)
+            if not raw or len(raw) > 32768:
+                raise ValueError("The provider did not send a bounded readiness challenge")
+            challenge = json.loads(raw)
+            yield observer, pending, challenge
+        finally:
+            with suppress(OSError):
+                observer.shutdown(socket.SHUT_RDWR)
+
+
+def _gate_record(target: RegisteredKindTarget, operation: Operation) -> dict:
+    file = target.directory / f"{target.name}.delegation-configure-{operation.launcher}.json"
+    receipt = json.loads(read_bounded(file))
+    if (
+        receipt["incarnation"] != target.kube_system_uid
+        or receipt["operationDigest"] != operation.digest
+    ):
+        raise ValueError("Configure evidence differs from the reviewed neutral attempt")
+    return receipt["launchGate"]
+
+
+def _await_expiry(cutoff: datetime) -> None:
+    remaining = (cutoff - datetime.now(UTC)).total_seconds()
+    if remaining > runtime.remaining_timeout(125):
+        raise ValueError("Insufficient rehearsal time to exercise native cutoff")
+    if remaining > 0:
+        time.sleep(remaining)
+
+
+def _same_job_after_disconnect(
+    observer: RegisteredKindTarget, operation: Operation, version: str
+) -> str:
+    watch = get_jobs_raw(
+        observer, [], operation.namespace, selector=operation.name, watch=True, version=version
+    )
+    uid = _replayed_job_uid(watch, operation)
+    observed = json.loads(get_jobs_raw(observer, [], operation.namespace, name=operation.name))
+    if observer_job_uid(observed, operation) != uid:
+        raise ValueError("Read-only replay did not recover the original Job")
+    return uid
+
+
+def _withdrawal_reads(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    launcher: RegisteredKindTarget,
+    observer: RegisteredKindTarget,
+) -> None:
+    subject = operation.observer
+    if subject is None:
+        raise ValueError("Gated qualification requires a scoped observer")
+    _authenticate(launcher, username(operations_namespace(target), operation.launcher))
+    _authenticate(observer, username(subject["namespace"], subject["name"]))
+    denied(launcher, operation.job(), [], ("authorization", "forbidden"))
+    for name, selector, watch in (
+        (operation.name, None, False),
+        (None, operation.name, False),
+        (None, operation.name, True),
+    ):
+        try:
+            get_jobs_raw(
+                observer, [], operation.namespace, name=name, selector=selector, watch=watch
+            )
+        except CommandFailure as error:
+            if error.timed_out or error.denial != ("authorization", "forbidden"):
+                raise
+        else:
+            raise ValueError("A still-authenticating observer retained Job read access")
+
+
+def _exercise_admitted_launch(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    observer: RegisteredKindTarget,
+    directory: Path,
+    configure: Callable[..., dict],
+    withdraw: Callable[..., dict],
+) -> dict:
+    ops = operations_namespace(target)
+    subject = operation.observer
+    if subject is None:
+        raise ValueError("Gated qualification needs a reviewed neutral observer")
+    with _preparing(target, operation, configure) as (channel, pending, challenge):
+        launcher = _token_client(target, ops, operation.launcher, directory / operation.name)
+        _deny_impersonation(launcher, username(subject["namespace"], subject["name"]))
+        _deny_impersonation(observer, username(ops, operation.launcher))
+        denied(launcher, operation.job(), [], ("authorization", "forbidden"))
+        version = _empty_job_version(observer, operation, [])
+        with _initial_watch(observer, operation, version) as (watch, bookmark):
+            channel.sendall(_watch_acknowledgment(challenge, version, bookmark))
+            handoff = pending.result(timeout=runtime.remaining_timeout(25))["launchGate"]
+            if not handoff["handoffReady"] or watch.poll() is not None:
+                raise ValueError("Launcher handoff arrived without a verified live watch")
+            if (
+                handoff["emptyListResourceVersion"] != version
+                or handoff["initialBookmarkResourceVersion"]
+                != bookmark["object"]["metadata"]["resourceVersion"]
+            ):
+                raise ValueError("Handoff did not retain both watch resource versions")
+            delivered = datetime.now(UTC)
+            job = create(launcher, operation.job(), [], dry_run=False)
+    disconnected = datetime.now(UTC)
+    cutoff = datetime.fromisoformat(handoff["cutoff"])
+    original_uid = observer_job_uid(job, operation)
+    if disconnected >= cutoff:
+        raise ValueError("Observer did not disconnect inside the original launch window")
+    if _same_job_after_disconnect(observer, operation, version) != original_uid:
+        raise ValueError("Original Job UID differs from the acknowledgment-independent replay")
+    completed = _completed_job(target, operation, launcher, [], original_uid)
+    _await_expiry(cutoff)
+    decision(
+        target,
+        as_account(ops, operation.launcher),
+        "create",
+        "jobs.batch",
+        operation.namespace,
+        yes=True,
+    )
+    marker = f"{target.consumer}-{operation.launcher}-job-marker"
+    denied(launcher, operation.job(), [], ("admission", marker), dry_run=False)
+    if _same_job_after_disconnect(observer, operation, version) != original_uid:
+        raise ValueError("Observer could not recover the original Job after the cutoff")
+    withdrawn = withdraw(target, operation, target.kube_system_uid)
+    if withdrawn["jobUID"] != original_uid:
+        raise ValueError("Withdrawal did not account for the original Job")
+    _withdrawal_reads(target, operation, launcher, observer)
+    record = _gate_record(target, operation)
+    origin = datetime.fromisoformat(record["observerBinding"]["creationTimestamp"])
+    accepted = datetime.fromisoformat(job["metadata"]["creationTimestamp"])
+    if not origin <= accepted < cutoff or (cutoff - origin).total_seconds() != 120:
+        raise ValueError("Neutral Job was not stamped inside the reviewed 120-second window")
+    return {
+        **completed,
+        "cutoff": handoff["cutoff"],
+        "emptyListResourceVersion": version,
+        "initialBookmarkResourceVersion": handoff["initialBookmarkResourceVersion"],
+        "readinessElapsedSeconds": (
+            datetime.fromisoformat(record["readinessVerifiedAt"]) - origin
+        ).total_seconds(),
+        "activationElapsedSeconds": (
+            datetime.fromisoformat(record["activation"]["verifiedAt"]) - origin
+        ).total_seconds(),
+        "secondsLeftAtHandoff": (cutoff - delivered).total_seconds(),
+        "secondsLeftAtCreate": (cutoff - accepted).total_seconds(),
+        "preReadinessCreateDenied": True,
+        "directActorImpersonationDenied": True,
+        "sameJobRecoveredAfterDisconnectAndCutoff": True,
+        "postCutoffCreateDeniedByAdmission": True,
+        "withdrawalDeniedBothAuthenticatedActors": True,
+    }
+
+
+def _require_rejected_preparation(pending: Future[dict]) -> None:
+    try:
+        pending.result(timeout=runtime.remaining_timeout(20))
+    except failure.Failure:
+        return
+    raise ValueError("Gated configure unexpectedly released the launcher handoff")
+
+
+def _watch_acknowledgment(challenge: dict, version: str, bookmark: dict) -> bytes:
+    return (
+        json.dumps(
+            {**challenge, "emptyListResourceVersion": version, "initialBookmark": bookmark}
+        ).encode()
+        + b"\n"
+    )
+
+
+def _prove_stale_readiness(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    observer: RegisteredKindTarget,
+    configure: Callable[..., dict],
+) -> str:
+    with _preparing(target, operation, configure) as (_, pending, challenge):
+        version = _empty_job_version(observer, operation, [])
+        with _initial_watch(observer, operation, version) as (_, bookmark):
+            stale = _watch_acknowledgment(challenge, version, bookmark)
+    _require_rejected_preparation(pending)
+    first = _gate_record(target, operation)
+    with _preparing(target, operation, configure) as (channel, pending, _):
+        channel.sendall(stale)
+        _require_rejected_preparation(pending)
+    final = _gate_record(target, operation)
+    if final["cutoff"] != first["cutoff"] or final.get("activationIntent"):
+        raise ValueError("A saved acknowledgment unexpectedly armed a new preparation")
+    return first["cutoff"]
+
+
+def _exercise_interrupted_activation(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    observer: RegisteredKindTarget,
+    directory: Path,
+    configure: Callable[..., dict],
+    withdraw: Callable[..., dict],
+) -> dict:
+    original_cutoff = _prove_stale_readiness(target, operation, observer, configure)
+    created = Event()
+
+    def interrupt() -> None:
+        created.set()
+        raise KeyboardInterrupt
+
+    with _preparing(target, operation, configure, after_binding_create=interrupt) as (
+        channel,
+        pending,
+        challenge,
+    ):
+        launcher = _token_client(
+            target, operations_namespace(target), operation.launcher, directory / operation.name
+        )
+        version = _empty_job_version(observer, operation, [])
+        with _initial_watch(observer, operation, version) as (_, bookmark):
+            channel.sendall(_watch_acknowledgment(challenge, version, bookmark))
+            _require_rejected_preparation(pending)
+    first = _gate_record(target, operation)
+    if not created.is_set() or not first.get("activationIntent") or first.get("activation"):
+        raise ValueError(
+            "The activation interruption did not leave the intended durable checkpoint"
+        )
+    binding = json.loads(
+        kube(
+            target,
+            ["-n", operation.namespace, "get", "rolebinding", operation.launcher, "-o", "json"],
+        )
+    )["metadata"]
+    recovered = configure(target, operation, target.kube_system_uid)["launchGate"]
+    if (
+        recovered["handoffReady"]
+        or recovered["cutoff"] != first["cutoff"]
+        or recovered["cutoff"] != original_cutoff
+        or recovered["launcherBinding"]["uid"] != binding["uid"]
+    ):
+        raise ValueError("Reentry failed to reconcile the original binding without launch")
+    _empty_job_version(observer, operation, [])
+    if withdraw(target, operation, target.kube_system_uid)["jobUID"] is not None:
+        raise ValueError("Interrupted qualification unexpectedly created a Job")
+    _withdrawal_reads(target, operation, launcher, observer)
+    return {
+        "cutoff": first["cutoff"],
+        "bindingUID": binding["uid"],
+        "readOnlyRecovery": True,
+        "staleReadinessRejected": True,
+    }
+
+
+def _exercise_delayed_readiness(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    observer: RegisteredKindTarget,
+    directory: Path,
+    configure: Callable[..., dict],
+    withdraw: Callable[..., dict],
+) -> dict:
+    with _preparing(target, operation, configure) as (_, pending, _):
+        launcher = _token_client(
+            target, operations_namespace(target), operation.launcher, directory / operation.name
+        )
+        first = _gate_record(target, operation)
+        cutoff = datetime.fromisoformat(first["cutoff"])
+        _await_expiry(cutoff)
+        _require_rejected_preparation(pending)
+    # The scoped observer can initialize after the CREATE window expired.
+    # This can never be used to mint a new cutoff or reopen admission.
+    with _initial_watch(observer, operation, _empty_job_version(observer, operation, [])):
+        try:
+            configure(target, operation, target.kube_system_uid)
+        except (ValueError, failure.Failure):
+            pass
+        else:
+            raise ValueError("The expired neutral attempt was accepted on reentry")
+    final = _gate_record(target, operation)
+    if final["cutoff"] != first["cutoff"] or final.get("activationIntent"):
+        raise ValueError("Delayed initialization unexpectedly changed or armed the launch window")
+    denied(launcher, operation.job(), [], ("authorization", "forbidden"))
+    if withdraw(target, operation, target.kube_system_uid)["jobUID"] is not None:
+        raise ValueError("An expired launch attempt unexpectedly created a Job")
+    _withdrawal_reads(target, operation, launcher, observer)
+    return {"cutoff": final["cutoff"], "expiredBeforeReadiness": True}
+
+
+def prove_launch_gate(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    other_attempts: tuple[Operation, Operation],
+    configure: Callable[..., dict],
+    withdraw: Callable[..., dict],
+) -> dict:
+    """Qualify the optional gate with native watches and direct scoped credentials."""
+    subject = operation.observer
+    if subject is None or subject["kind"] != "ServiceAccount":
+        raise ValueError("Gated qualification needs a reviewed neutral observer ServiceAccount")
+    with TemporaryDirectory(
+        prefix="launch-gate-credentials-", dir=target.path("kubeconfig").parent
+    ) as tmp:
+        directory = Path(tmp)
+        observer = _token_client(
+            target, subject["namespace"], subject["name"], directory / "observer"
+        )
+        return {
+            "normal": _exercise_admitted_launch(
+                target, operation, observer, directory, configure, withdraw
+            ),
+            "interruption": _exercise_interrupted_activation(
+                target, other_attempts[0], observer, directory, configure, withdraw
+            ),
+            "delayedReadiness": _exercise_delayed_readiness(
+                target, other_attempts[1], observer, directory, configure, withdraw
+            ),
+        }
