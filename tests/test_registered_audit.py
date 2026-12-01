@@ -10,7 +10,11 @@ from unittest.mock import patch
 from uuid import UUID
 
 from scripts.providers.local_kind import registered_qualification as qualification
-from scripts.providers.local_kind.registered_audit import AuditScope, verify_capture
+from scripts.providers.local_kind.registered_audit import (
+    AuditScope,
+    verify_capture,
+    verify_status_capture,
+)
 
 NAMESPACE = "qualification-audit"
 READER = f"system:serviceaccount:{NAMESPACE}:neutral-reader"
@@ -123,6 +127,66 @@ class NativeAuditEvidenceTest(unittest.TestCase):
             self.assertNotIn("body-must-stay-private", str(failure.exception))
         with self.assertRaises(ValueError):
             verify_capture(native_capture(), SCOPE, "0d160890-4b54-4fdc-b989-221ae0594d18")
+
+
+class StatusCredentialAuditTest(unittest.TestCase):
+    def test_exact_native_credential_operations_require_metadata_only(self):
+        namespace = "qual-status-demo-status-proof"
+        issuer = f"system:serviceaccount:{namespace}:status-issuer"
+        outsider = f"system:serviceaccount:{namespace}:status-unapproved"
+        witness = f"system:serviceaccount:{namespace}:status-witness"
+        scope = AuditScope(NAMESPACE, NAMESPACE, frozenset({READER, issuer, outsider, witness}))
+        requests = f"/api/v1/namespaces/{namespace}/serviceaccounts"
+        endpoint = f"{requests}/status-client/token"
+        reviews = "/apis/authentication.k8s.io/v1/tokenreviews"
+        operations = [
+            (outsider, endpoint, 403),
+            (issuer, f"{requests}/status-unapproved/token", 403),
+            (issuer, endpoint, 201),
+            (witness, reviews, 201),
+            (witness, reviews, 201),
+            (issuer, endpoint, 403),
+            (witness, reviews, 201),
+        ]
+        rows: list[dict] = []
+        for index, (user, uri, code) in enumerate(operations, 1):
+            event = {
+                "apiVersion": "audit.k8s.io/v1",
+                "kind": "Event",
+                "auditID": str(UUID(int=index)),
+                "level": "Metadata",
+                "verb": "create",
+                "requestURI": uri + "?timeout=5s",
+                "user": {"username": user},
+                "requestReceivedTimestamp": (START + timedelta(seconds=index)).isoformat(),
+                "stageTimestamp": (START + timedelta(seconds=index)).isoformat(),
+            }
+            rows.extend(
+                [
+                    {**event, "stage": "RequestReceived"},
+                    {**event, "stage": "ResponseComplete", "responseStatus": {"code": code}},
+                ]
+            )
+
+        def capture():
+            return "".join(json.dumps(event) + "\n" for event in rows).encode()
+
+        verified = verify_status_capture(capture(), scope, namespace, 1)
+        self.assertEqual(verified["level"], "Metadata")
+        self.assertEqual(
+            [row["auditId"] for row in verified["operations"]],
+            [str(UUID(int=n)) for n in range(1, 8)],
+        )
+        self.assertEqual(
+            [row["responseCode"] for row in verified["operations"]],
+            [403, 403, 201, 201, 201, 403, 201],
+        )
+        with self.assertRaises(ValueError):
+            verify_status_capture(capture(), scope, namespace, 2)
+        rows[5]["responseObject"] = {"status": {"token": "synthetic-sensitive-value"}}
+        with self.assertRaises(ValueError) as rejected:
+            verify_status_capture(capture(), scope, namespace, 1)
+        self.assertNotIn("synthetic-sensitive-value", str(rejected.exception))
 
 
 class RegisteredAuditTest(unittest.TestCase):

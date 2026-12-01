@@ -9,6 +9,7 @@ import re
 import stat
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +23,7 @@ from ...capabilities.delegated_argo.policy import resource
 from ...local_kind import CommandFailure
 from . import runtime
 from .kubernetes import kube
+from .minimal_demo.delegation import status_token
 from .minimal_demo.delegation.probe import _token_client
 from .minimal_demo.delegation.storage import PROBE_IMAGE
 from .profile import LABEL, RegisteredKindTarget
@@ -684,7 +686,7 @@ def _refresh(reader: RegisteredKindTarget, scope: AuditScope, case: str, uid: st
 
 
 def _capture_evidence(
-    target: QualificationTarget, node: str, start: LogSnapshot, scope: AuditScope, uid: str
+    target: QualificationTarget, node: str, start: LogSnapshot, verify: Callable[[bytes], dict]
 ) -> tuple[dict, bytes, int]:
     # ResponseComplete may follow the receipt of the final byte by kubectl.
     deadline = time.monotonic() + 5
@@ -694,7 +696,7 @@ def _capture_evidence(
         data = _read_range(target, node, start.size, end.size - start.size)
         _log_snapshot(target, node).unchanged_from(end)
         try:
-            return verify_capture(data, scope, uid), data, end.size
+            return verify(data), data, end.size
         except ValueError:
             if time.monotonic() >= deadline:
                 raise
@@ -782,7 +784,9 @@ def _witness(
         _denied_controls(reader)
         for case in CASES:
             _refresh(reader, scope, case, uid)
-        summary, data, end_offset = _capture_evidence(target, node, start, scope, uid)
+        summary, data, end_offset = _capture_evidence(
+            target, node, start, lambda data: verify_capture(data, scope, uid)
+        )
         after, final_process = audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
         _log_snapshot(target, node).unchanged_from(start)
         if (
@@ -835,3 +839,112 @@ def qualify(target: QualificationTarget, approved_policy: Path) -> dict:
                 ],
             )
     return {**evidence, "fixturesRemoved": True}
+
+
+def verify_status_capture(
+    data: bytes, scope: AuditScope, namespace: str, review_count: int
+) -> dict:
+    """Verify a bounded metadata-only witness for credential requests."""
+    events = _read_capture(data, scope)
+    issuer = status_token.username(namespace, status_token.ISSUER)
+    outsider = status_token.username(namespace, status_token.OUTSIDER)
+    witness = status_token.username(namespace, status_token.WITNESS)
+    endpoint = status_token.issuance_endpoint(namespace, status_token.ACCOUNT)
+    other = status_token.issuance_endpoint(namespace, status_token.OUTSIDER)
+    operations = []
+    for stages in events.values():
+        event = next(iter(stages.values()))
+        user = event["user"]["username"]
+        uri = _operation_uri(event["requestURI"])
+        path = urlsplit(uri).path
+        credential_endpoint = path == status_token.REVIEW_ENDPOINT or path.endswith("/token")
+        if user not in {issuer, outsider, witness} or not credential_endpoint:
+            continue
+        if (
+            event["verb"] != "create"
+            or event["level"] != "Metadata"
+            or any("impersonatedUser" in stage for stage in stages.values())
+            or "ResponseComplete" not in stages
+        ):
+            raise ValueError("Status credential audit includes a mismatched request")
+        code = stages["ResponseComplete"].get("responseStatus", {}).get("code")
+        complete = _completed(stages, code)
+        operations.append(
+            {
+                "requestReceivedTimestamp": complete["requestReceivedTimestamp"],
+                "responseCompleteTimestamp": complete["stageTimestamp"],
+                "auditId": complete["auditID"],
+                "identity": user,
+                "requestURI": uri,
+                "responseCode": code,
+            }
+        )
+
+    expected = [
+        (outsider, endpoint, 403),
+        (issuer, other, 403),
+        (issuer, endpoint, 201),
+        (witness, status_token.REVIEW_ENDPOINT, 201),
+        (witness, status_token.REVIEW_ENDPOINT, 201),
+        (issuer, endpoint, 403),
+        *((witness, status_token.REVIEW_ENDPOINT, 201) for _ in range(review_count)),
+    ]
+    operations.sort(key=lambda event: _timestamp(event["requestReceivedTimestamp"]))
+    if (
+        review_count < 1
+        or [(event["identity"], event["requestURI"], event["responseCode"]) for event in operations]
+        != expected
+    ):
+        raise ValueError("Status credential audit does not contain the exact reviewed requests")
+    return {"level": "Metadata", "operations": operations}
+
+
+def qualify_status(
+    target: QualificationTarget,
+    approved_policy: Path,
+    policy_digest: str,
+    attempt: str,
+    receipt: dict,
+    publish: Callable[[str], None],
+) -> None:
+    """Bind the status proof to the reviewed live metadata-only audit policy."""
+    namespace = status_token.fixture_namespace(target.consumer)
+    scope, digest = approved_scope(approved_policy)
+    users = {
+        status_token.username(namespace, name)
+        for name in (status_token.ISSUER, status_token.OUTSIDER, status_token.WITNESS)
+    }
+    if digest != policy_digest:
+        raise ValueError("The live status audit policy differs from the reviewed policy digest")
+    if users - scope.users or namespace in {scope.namespace, scope.creator_namespace}:
+        raise ValueError("Reviewed audit needs the three exact status credential principals")
+    node = _control_plane(target)
+    api_server = _check_apiserver(target, node, digest)
+    before, process_identity = audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
+    start = _log_snapshot(target, node)
+    if start.size and _read_range(target, node, start.size - 1, 1) != b"\n":
+        raise ValueError("Status credential audit is missing a complete record boundary")
+    status_token.qualify(_issued_client(target), attempt, receipt, publish)
+    audit, data, end_offset = _capture_evidence(
+        target,
+        node,
+        start,
+        lambda data: verify_status_capture(
+            data, scope, namespace, receipt["retirement"]["revocationReviews"]
+        ),
+    )
+    _log_snapshot(target, node).unchanged_from(start)
+    after, final_process = audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
+    if _check_apiserver(target, node, digest) != api_server or final_process != process_identity:
+        raise ValueError("The live API server changed during the status credential audit")
+    if after <= before:
+        raise ValueError("The native status credential audit did not record activity")
+    receipt["audit"] = {
+        **audit,
+        "policySha256": digest,
+        "apiServerUid": api_server,
+        "captureSha256": hashlib.sha256(data).hexdigest(),
+        "captureStartByte": start.size,
+        "captureEndByte": end_offset,
+    }
+    publish("status-audited")

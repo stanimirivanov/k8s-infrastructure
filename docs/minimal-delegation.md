@@ -330,6 +330,46 @@ approved registered destruction procedure to retire the disposable target.
 Use the capped qualification below for the predecessor network,
 CloudNativePG and retained-filesystem evidence.
 
+For the neutral status credential proof, use the same command against a fresh
+[registered recovery qualification target](registered-kind-targets.md#qualify-a-disposable-recovery-target)
+after its reviewed bootstrap. Use the declaration's `qual-` consumer. Its
+`audit.metadataUsers` must include the recovery audit reader and these three
+exact identities, where `<consumer>` is the reviewed consumer:
+
+- `system:serviceaccount:<consumer>-demo-status-proof:status-issuer`
+- `system:serviceaccount:<consumer>-demo-status-proof:status-unapproved`
+- `system:serviceaccount:<consumer>-demo-status-proof:status-witness`
+
+Use distinct recovery audit namespaces. The registered command verifies the
+live API server policy before it creates the status proof namespace. The
+issuer has one named, namespace-local TokenRequest grant. A separate witness
+can create TokenReviews. Review uses the test audience
+`urn:k8s-infrastructure:qualification:status` and the 600-second minimum
+TokenRequest lifetime in Kubernetes 1.35. The Job launch window stays at
+120 seconds. The credential is bound to the exact UID of a disposable empty
+Secret. It stays in process memory and on private command input and preparation
+sockets. Native audit records credential operations at the Metadata level.
+
+The neutral child inherits one Unix socket and authenticates its request with
+kernel-supplied process credentials. The fixture checks refusal for a sibling
+process with a preparation socket, the wrong attempt and the original
+process after retirement. The test covers the modeled child and request
+boundary on the qualification host. The actual status process, its host
+identity and protection from same-UID or privileged filesystem and debugger
+access require separate approval and demonstration. The private receipt and
+redacted command result record status qualification as incomplete until then.
+The receipt holds the bound identities, audience, expiry, refusals and
+redacted native audit rows and identifiers. Keep the receipt and native audit in
+Operations custody.
+
+The proof removes only fixture UIDs it created. It checks refusal with the
+original authenticated issuer after its binding is withdrawn and uses the
+witness to verify retirement before expiry after removing the bound Secret.
+If the proof stops, inspect the private receipt for the last completed phase
+and exact fixture UIDs. Retry only on a fresh disposable registration after
+separately approved cleanup. The registered proof supplies evidence for the
+credential-validator decision.
+
 ## Disposable qualification and evidence
 
 Use a fresh `qual-` consumer and the same reviewed source for the capped
