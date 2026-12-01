@@ -94,6 +94,6 @@ bootstrap_target() {
   PLAN_DIR=$(mktemp -d "$PLAN_ROOT/bootstrap.XXXXXX")
   RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")
   arm_runtime_cleanup
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then run_registered_qualification; fi
+  if requires_cni_bootstrap; then run_registered_qualification; fi
   bootstrap_argocd
 }

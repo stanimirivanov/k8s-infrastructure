@@ -8,6 +8,7 @@ on:
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
       - clusters/local-kind/kind-recovery-qualification/**
+      - clusters/local-kind/kind-perfeng-checkout/**
       - clusters/local-kind/registered-kind/**
       - docs/development/registered-kind-lifecycle.md
       - docs/local-kind-opentofu.md
@@ -22,6 +23,7 @@ on:
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
       - clusters/local-kind/kind-recovery-qualification/**
+      - clusters/local-kind/kind-perfeng-checkout/**
       - clusters/local-kind/registered-kind/**
       - docs/development/registered-kind-lifecycle.md
       - docs/local-kind-opentofu.md

@@ -20,6 +20,7 @@ RUNBOOK = Path("docs/local-kind-opentofu.md")
 LEGACY_REVISION = "86ddee734de4903136459f7c6369d3610c1f7242"
 BASELINE = Path("clusters/local-kind/kind-baseline")
 QUALIFICATION = Path("clusters/local-kind/kind-recovery-qualification")
+PERFENG_CHECKOUT = Path("clusters/local-kind/kind-perfeng-checkout")
 REGISTERED_LIFECYCLE = Path("clusters/local-kind/registered-kind")
 REGISTERED_LAUNCHER = REGISTERED_LIFECYCLE / "run.sh"
 DELEGATION_CLI = Path("scripts/providers/local_kind/minimal_demo/delegation/cli.py")
@@ -349,10 +350,24 @@ PY
             networking: {api_server_address: $api},
             node: [{role: "control-plane", labels: null}, {role: "worker", labels: null}]}}
         }]
-      } | if $intent == "destroy" then
-        .resource_changes[0].change |= {actions: ["delete"], after: null,
-          before: (.after + {kubeconfig: "sensitive-sentinel"})}
-      else . end'
+      } | if .variables.https_port and (.variables.audit_policy_path | not) then
+        .variables.https_port.value as $https
+        | .resource_changes[0].change.after |= (
+          .networking += {disable_default_cni: true, kube_proxy_mode: "none"}
+          | .wait_for_ready = 0 | .wait_for_nodes_ready = false
+          | .node = [
+            {role: "control-plane", labels: {workload: "control-plane", "k8s-infrastructure.io/role": "control-plane"}},
+            {role: "worker", labels: {workload: "performance-generator", "perfeng.io/node-type": "generator"}},
+            {role: "worker", labels: {workload: "sut", "perfeng.io/node-type": "sut"},
+              extra_port_mappings: [{container_port:$https, host_port:$https, listen_address:"127.0.0.1", protocol:"TCP"}]}
+          ]
+          | .node |= map(.labels += {"k8s-infrastructure.io/consumer": "perfeng-checkout", "k8s-infrastructure.io/role": .role}))
+      else . end' | if [[ -f "$0.checkout-invalid" ]]; then
+        jq '.resource_changes[0].change.after.node[2].extra_port_mappings[0].listen_address = "0.0.0.0"'
+      else cat; fi | if [[ $intent == destroy ]]; then
+        jq '.resource_changes[0].change |= {actions: ["delete"], after: null,
+          before: (.after + {kubeconfig: "sensitive-sentinel"})}'
+      else cat; fi
     else
       printf 'fixture readable baseline plan\\n'
     fi
@@ -464,8 +479,12 @@ case "$1 $2" in
     if [[ -f "$0.existing-owner" ]]; then cat "$0.existing-owner"; fi
     ;;
   'wait --for=condition=Ready')
-    [[ $# == 5 && $3 == --timeout=90s &&
-       $4 == "node/$cluster-control-plane" && $5 == "node/$cluster-worker" ]]
+    [[ $3 == --timeout=90s && $4 == "node/$cluster-control-plane" && $5 == "node/$cluster-worker" ]]
+    if [[ $cluster == perfeng-fixture ]]; then
+      [[ $# == 6 && $6 == "node/$cluster-worker2" ]]
+    else
+      [[ $# == 5 ]]
+    fi
     if [[ -f "$0.not-ready" ]]; then exit 1; fi
     ;;
   'get nodes')
@@ -1444,7 +1463,7 @@ exec /usr/bin/mv "$@"
             Path("justfile"),
             *(
                 module / name
-                for module in (BASELINE, QUALIFICATION)
+                for module in (BASELINE, QUALIFICATION, PERFENG_CHECKOUT)
                 for name in ("main.tf", ".terraform.lock.hcl")
             ),
         ):
@@ -2910,6 +2929,190 @@ printf 'invoked\n' >> "$0.called"
         variables = json.loads(plan.with_name("target.auto.tfvars.json").read_text())
         self.assertEqual(set(variables), {"cluster_name", "plan_binding_sha256"})
         self.assertFalse(plan.with_name("audit-policy.json").exists())
+
+    def test_perf_checkout_reserves_the_port_and_only_accepts_a_fresh_declaration(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")
+        declaration = environment / "targets/sandbox.json"
+        checkout = json.loads(declaration.read_text()) | {
+            "profile": "kind-perfeng-checkout",
+            "httpsPort": 18455,
+        }
+        for change in (
+            {"disposable": False},
+            {"clusterName": "perfeng-local"},
+            {"httpsPort": 443},
+            {"httpsPort": 10250},
+            {"httpsPort": 30000},
+            {"httpsPort": "18455"},
+            {"httpsPort": True},
+            {"httpsPort": 18455.5},
+            {"audit": {}},
+        ):
+            with self.subTest(change=change):
+                self.write_json(declaration, checkout | change)
+                self.commit(environment)
+                result = self.register("native", target, environment, candidate)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid declaration", result.stderr)
+        self.write_json(declaration, checkout)
+        self.commit(environment)
+        result = self.register("native", target, environment, candidate)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = json.loads(Path(result.stdout.strip()).read_text())
+        self.assertEqual(
+            record["qualification"], {"consumer": "perfeng-checkout", "httpsPort": 18455}
+        )
+
+        conflict, other, other_candidate = self.prepare_target("other", "other-fixture")
+        other_declaration = other / "targets/sandbox.json"
+        self.write_json(other_declaration, checkout | {"clusterName": "other-fixture"})
+        self.commit(other)
+        result = self.register("native", conflict, other, other_candidate)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("HTTPS port are already reserved", result.stderr)
+
+    def test_perf_checkout_plan_binds_the_selected_port_and_rejects_nonloopback(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {"profile": "kind-perfeng-checkout", "httpsPort": 18455},
+        )
+        self.commit(environment)
+        (self.bin / "tofu.checkout-invalid").touch()
+        registered = self.register("native", target, environment, candidate)
+        self.assertEqual(registered.returncode, 0, registered.stderr)
+        containers = self.bin / "docker.containers"
+        containers.write_text("perfeng-fixture-worker2 unrelated-label\n")
+        occupied = self.plan("native", target, environment)
+        self.assertNotEqual(occupied.returncode, 0)
+        self.assertIn("reserved kind name is already in use", occupied.stderr)
+        containers.unlink()
+
+        failed = self.plan("native", target, environment)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("saved plan differs from the selected profile", failed.stderr)
+
+        (self.bin / "tofu.checkout-invalid").unlink()
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        review = plan.with_name("REVIEW.md").read_text()
+        self.assertIn("- HTTPS listener 127.0.0.1:18455", review)
+        inputs = json.loads(plan.with_name("target.auto.tfvars.json").read_text())
+        self.assertEqual(inputs["https_port"], 18455)
+        self.assertNotIn("audit_policy_path", inputs)
+        self.assertFalse(plan.with_name("audit-policy.json").exists())
+        self.assertFalse((self.bin / "tofu.applies").exists())
+
+    def test_perf_checkout_destroy_checks_exact_prior_topology_and_retires_registration(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {"profile": "kind-perfeng-checkout", "httpsPort": 18455},
+        )
+        self.commit(environment)
+        registration, create = self.approved_plan("native", target, environment, candidate)
+        applied = self.apply("native", target, create)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        state = candidate.with_name("cluster.tfstate")
+        prior = state.read_bytes()
+        (self.bin / "docker.containers").write_text(
+            "".join(
+                f"perfeng-fixture-{node} perfeng-fixture\n"
+                for node in ("control-plane", "worker", "worker2")
+            )
+        )
+        planned = self.operation("native", "plan-destroy", target, str(environment))
+        self.assertEqual(planned.returncode, 0, planned.stderr)
+        plan = Path(planned.stdout.strip()).with_name("saved.tfplan")
+        self.assertFalse(zipfile.is_zipfile(plan))
+        self.assertEqual(state.read_bytes(), prior)
+
+        drift = self.bin / "tofu.checkout-invalid"
+        drift.touch()
+        invalid = self.operation("native", "plan-destroy", target, str(environment))
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("expected bound", invalid.stderr)
+        refused = self.destroy("native", target, plan)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("expected bound", refused.stderr)
+        self.assertFalse((self.bin / "tofu.destroy-applies").exists())
+        self.assertEqual(state.read_bytes(), prior)
+        self.assertTrue(registration.exists())
+
+        drift.unlink()
+        destroyed = self.destroy("native", target, plan)
+        self.assertEqual(destroyed.returncode, 0, destroyed.stderr)
+        retired = plan.with_name("retired-registration.json")
+        self.assertEqual(Path(destroyed.stdout.strip()), retired)
+        self.assertEqual(
+            json.loads(retired.read_text())["kubeSystemUid"], "fixture-kube-system-uid"
+        )
+        self.assertFalse(registration.exists())
+        self.assertFalse((self.bin / "docker.containers").exists())
+        self.assertEqual(json.loads(state.read_text())["resources"], [])
+        proof = json.loads(plan.with_name("destroy-verified.json").read_text())
+        self.assertEqual(proof["planSha256"], hashlib.sha256(plan.read_bytes()).hexdigest())
+
+    def test_perf_checkout_binds_uid_before_verifying_all_three_roles(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {"profile": "kind-perfeng-checkout", "httpsPort": 18455},
+        )
+        self.commit(environment)
+        registration, plan = self.approved_plan("native", target, environment, candidate)
+        mark = self.bin / "kubectl.not-ready"
+        mark.touch()
+        applied = self.apply("native", target, plan)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        uid = json.loads(registration.read_text())["kubeSystemUid"]
+        self.assertEqual(uid, "fixture-kube-system-uid")
+        self.assertIn("Run the reviewed bootstrap before verify", applied.stdout)
+        self.assertFalse(plan.with_name("verified.json").exists())
+        self.assertFalse((plan.parent.parent / "active-apply.json").exists())
+
+        mark.unlink()
+        observed = [
+            (
+                "control-plane",
+                {"workload": "control-plane", "node-role.kubernetes.io/control-plane": ""},
+            ),
+            ("worker", {"workload": "performance-generator", "perfeng.io/node-type": "generator"}),
+            ("worker2", {"workload": "sut", "perfeng.io/node-type": "generator"}),
+        ]
+        nodes: list[dict] = [
+            {
+                "metadata": {
+                    "name": f"perfeng-fixture-{node}",
+                    "labels": labels
+                    | {
+                        "k8s-infrastructure.io/consumer": "perfeng-checkout",
+                        "k8s-infrastructure.io/role": (
+                            "control-plane" if node == "control-plane" else "worker"
+                        ),
+                    },
+                },
+                "status": {"conditions": [{"type": "Ready", "status": "True"}]},
+            }
+            for node, labels in observed
+        ]
+        path = self.bin / "kubectl.nodes"
+        self.write_json(path, {"items": nodes})
+        refused = self.operation("native", "verify", target, str(plan))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("role placement", refused.stderr)
+        nodes[2]["metadata"]["labels"]["perfeng.io/node-type"] = "sut"
+        self.write_json(path, {"items": nodes})
+        verified = self.operation("native", "verify", target, str(plan))
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertEqual(
+            json.loads(plan.with_name("verified.json").read_text())["repeatPlanExit"], 0
+        )
 
     def test_recovery_qualification_registers_only_reviewed_disposable_audit_inputs(self):
         target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")

@@ -108,10 +108,15 @@ qualification_runtime() {
   [[ "$(ENVIRONMENT="$PROVIDER" clean_revision)" == "$PROVIDER_REVISION" ]] ||
     refuse 'Qualification bootstrap requires the clean checkout of the reviewed provider pin.'
   [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
+  local -a profile_files=() profile_args=()
+  if [[ "$PROFILE" == kind-perfeng-checkout ]]; then
+    profile_files+=(clusters/local-kind/iac-pilot/rehearsal/probes.yaml)
+    profile_args+=("$PROFILE")
+  fi
   stage_registered_runtime \
     clusters/local-kind/isolated-network-local/releases.json \
     clusters/local-kind/isolated-network-local/cilium-values.yaml \
-    clusters/local-kind/isolated-local/addons/argo/releases.json
+    clusters/local-kind/isolated-local/addons/argo/releases.json "${profile_files[@]}"
   mkdir -- "$RUNTIME/tmp"
   (
     cd -- "$RUNTIME/source" || exit
@@ -127,9 +132,9 @@ sys.path.insert(0, os.getcwd())
 from scripts.providers.local_kind.registered_qualification import main
 raise SystemExit(main())
 " "$@"
-      ' qualification "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$QUALIFICATION_DIR" \
-      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "$AUDIT_POLICY_PATH" \
-      "$APPROVED_TEMPLATES" "$@"
+      ' qualification "${profile_args[@]}" "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$QUALIFICATION_DIR" \
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "${AUDIT_POLICY_PATH:-}" \
+      "${APPROVED_TEMPLATES:-[]}" "$@"
   )
 }
 
@@ -141,14 +146,14 @@ qualification_directory() {
 # Install and qualify pinned substrate capabilities with the registered lock held.
 run_registered_qualification() {
   check_managed_identity
-  check_audit_policy "$AUDIT_POLICY_PATH"
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
   qualification_directory
   mkdir -p -- "$QUALIFICATION_DIR"
   private_dir "$QUALIFICATION_DIR"
   qualification_runtime 1200s > "$PLAN_DIR/qualification.log" 2>&1 ||
     refuse "Registered substrate qualification stopped. Inspect the private phase receipt in $QUALIFICATION_DIR."
   check_managed_identity
-  check_audit_policy "$AUDIT_POLICY_PATH"
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
   cp -- "$QUALIFICATION_DIR/substrate-qualification.json" "$PLAN_DIR/substrate-qualification.json"
 }
 

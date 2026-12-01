@@ -14,8 +14,9 @@
 - Reconcile the pinned Argo CD overlay with `bootstrap`. For reviewed disposable
   targets, save and approve a separate encrypted plan before `destroy`.
 - Use the baseline qualification procedure for DNS, storage, repeat bootstrap
-  and verified teardown. Select the disposable recovery profile for Cilium,
-  Gateway, Retain storage, Workflows and scoped native audit evidence.
+  and verified teardown. Select the Perfeng checkout profile for the three-node
+  Cilium and Gateway topology. The recovery profile adds Retain storage,
+  Workflows and scoped native audit evidence.
 - Use the [reviewed legacy revision](https://github.com/stanimirivanov/k8s-infrastructure/tree/86ddee734de4903136459f7c6369d3610c1f7242)
   and its [runbook](https://github.com/stanimirivanov/k8s-infrastructure/blob/86ddee734de4903136459f7c6369d3610c1f7242/docs/local-kind-opentofu.md)
   for existing targets until their individual cutovers are reviewed.
@@ -105,8 +106,8 @@ private CLI configuration that installs only the locked kind provider from
 that mirror. The target lock stays held while the procedure checks the
 registration, verifies the daemon, stages the inputs, and saves the plan.
 Creation requires a reservation without a UID and vacancy of the registered
-state, kubeconfig, backend sidecars, exact kind cluster label, and both baseline
-container names. Once a UID is registered, use `verify` with the applied plan.
+state, kubeconfig, backend sidecars, exact kind cluster label, and all node
+container names for the selected profile. Once a UID is registered, use `verify` with the applied plan.
 OpenTofu embeds prior state in a saved plan, and the kind state holds kubeconfig
 credentials. Verification runs a repeat plan without writing a saved plan.
 
@@ -235,6 +236,143 @@ On watchdog expiry (exit 124 or 137), inspect the private delegation evidence
 path on stderr before retrying. A running child retains the target lock until
 it exits or its own watchdog stops it. An operation refusal retains its
 separate exit status and diagnostic.
+
+## Qualify the Perfeng checkout profile
+
+Select `kind-perfeng-checkout` for a new disposable target on the local Linux
+amd64 Docker daemon. The reviewed environment declaration selects the exact
+Infrastructure commit through its provider pin.
+
+```json
+{
+  "profile": "kind-perfeng-checkout",
+  "clusterName": "perfeng-checkout-sandbox",
+  "disposable": true,
+  "providerPin": "deployments/infrastructure.json",
+  "httpsPort": 18455
+}
+```
+
+Choose a vacant name and an integer TCP port from 11000 through 29999. The
+range sits above the pinned Kubernetes and Cilium node TCP listeners and below
+the default NodePort range. Check the selected host port for existing bindings.
+[Kubernetes ports and protocols](https://v1-35.docs.kubernetes.io/docs/reference/networking/ports-and-protocols/) ·
+[Cilium system requirements](https://docs.cilium.io/en/stable/operations/system_requirements/#firewall-rules)
+
+The dedicated API endpoint binds to loopback. The SUT worker publishes the
+single loopback HTTPS port and runs the private Cilium Gateway listener on the
+same port. Use that same port in the consumer's HTTPS URL and Gateway listener.
+The consumer owns DNS records, Gateway and Route resources, workload policies
+and certificates. The registered profile uses the Perfeng workload labels and
+the `k8s-infrastructure.io/consumer=perfeng-checkout` placement label.
+
+| Node suffix | `workload` | `perfeng.io/node-type` |
+|:--|:--|:--|
+| `-control-plane` | `control-plane` | |
+| `-worker` | `performance-generator` | `generator` |
+| `-worker2` | `sut` | `sut` |
+
+### Observe host readiness
+
+Use the exact local Unix Docker endpoint reviewed in the candidate. Set
+`DOCKER_HOST`, `HTTPS_PORT`, and `TARGET_STATE_DIR` to that socket URL, the
+declared port, and the private state directory. From the same host and
+operator account, record these read-only observations before approving creation.
+
+```bash
+docker --host "$DOCKER_HOST" info --format 'daemon={{.ID}} cpu={{.NCPU}} memoryBytes={{.MemTotal}} os={{.OSType}} architecture={{.Architecture}}'
+nproc
+awk '/^(MemTotal|MemAvailable):/ { print }' /proc/meminfo
+docker_root=$(docker --host "$DOCKER_HOST" info --format '{{.DockerRootDir}}')
+df -h -- "$docker_root" "$TARGET_STATE_DIR"
+df -i -- "$docker_root" "$TARGET_STATE_DIR"
+ss -H -ltn "sport = :$HTTPS_PORT"
+docker --host "$DOCKER_HOST" ps --format '{{.Ports}}'
+sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches
+uv run --locked --offline python -c 'from scripts.providers.local_kind.iac_pilot.runtime import Runtime; Runtime.report_inotify_usage()'
+```
+
+The Python command uses the existing read-only observer from the bootstrapped
+provider checkout. It reports visible inotify file descriptors and inaccessible
+process counts for the operator and root UIDs. Visible descriptors are a lower
+bound on descriptor references for those UIDs. Shared descriptors and hidden
+processes prevent an exact count of inotify instances or watches. Ask the host
+owner to repeat the observation with access to the relevant Docker and kubelet
+processes when visibility is limited.
+
+- If Docker is inaccessible or reports a different daemon ID, verify the reviewed
+  socket and have the host owner restore access to the expected daemon.
+- If memory is tight, let concurrent work finish or arrange for its owner to
+  release memory. If disk space or inodes are tight, have the owners retire
+  confirmed disposable data or expand the affected filesystem.
+- If the listener is occupied by a loopback or wildcard socket, a Docker port
+  publication or another reservation, select a new reviewed port before creation.
+  Docker reserves the binding during apply.
+- Treat kubelet inotify exhaustion as a host readiness failure. Ask the host owner
+  to identify heavy users and restore headroom.
+
+Rerun the observations after remediation and use registered recovery for any
+partial target. Record the observed headroom and three-node rehearsal outcomes
+before publishing supported host prerequisites.
+
+### Review, qualify and retire
+
+Run `make kind-perfeng-checkout-check` with the initialized pinned provider.
+Use the normal `register` and `plan` procedure. In the private review, expect
+one create at `kind_cluster.baseline`, the three nodes above, the loopback
+API, Cilium bootstrap settings and one HTTPS mapping on `-worker2`. Stop
+for approval of the exact absolute saved plan and SHA-256. After the approved
+apply, the registration must contain the live kube-system UID. Nodes may wait
+for Cilium before reporting Ready.
+
+Authorize `bootstrap` for the reviewed target and provider pin. Use the clean
+pinned checkout, `make bootstrap`, and the documented pinned tools and upstream
+assets. It checks the live UID, installs Cilium and Gateway API, and uses the
+existing neutral fixtures to check exact placement, Service DNS, allowed
+generator-to-SUT traffic and denied direct traffic from an unrelated consumer.
+It observes trust and routing through both the host loopback and the SUT's
+private Gateway address using the same HTTPS URL. The neutral hostname uses
+an explicit resolver mapping in both probes. The Environment owns its Q13
+split DNS and installation-specific trust acceptance.
+
+Bootstrap also runs the pinned DNS and standard PVC Jobs, confirms a bound
+claim and a write/read pass, and removes successful neutral fixtures by UID.
+It then reconciles the pinned Argo CD overlay. Run `verify` with the same create
+plan for exact Ready roles and a zero-change repeat plan. Run `bootstrap` a
+second time and compare the Argo CD receipt's UID, manifest digest, rollouts
+and empty server-side diff.
+
+Retain the private `substrate-qualification.json`, both `bootstrapped.json`
+receipts, and `verified.json` with the reviewed pin and readiness and repeat
+plan evidence. If qualification stops, the attempt retains `qualification.log`
+and reports the directory containing the live phase receipt. The receipt's
+`fixtureIdentities` records the names and create-time UIDs of the two network
+namespaces, the neutral Gateway, the storage namespace and the PVC as each
+create succeeds.
+
+1. With the target lock held for Operations recovery, verify the recorded
+   daemon, dedicated kubeconfig and exact context. Check that the live
+   `kube-system` UID matches the registration and receipt. Inspect workload,
+   Gateway and Job conditions using that same connection.
+2. Compare surviving objects with the recorded names and UIDs. If cleanup is
+   approved, require matching UID preconditions for each recorded fixture and
+   confirm namespace contents before removing the namespace. Preserve any
+   ambiguous fixtures, including an object whose create returned without a
+   usable receipt or whose UID now differs.
+3. Retry `bootstrap` for the same target and provider pin after the unfinished
+   phase's fixture names are vacant. It reuses completed phases from the same
+   UID and revision. To abandon qualification, retain the receipt, registration
+   and state. If the disposable target must be removed, use the separate
+   teardown approval.
+
+For teardown, use a distinct approved encrypted destroy plan, verify the live
+UID, and retain the retirement and verified absence records. The review
+validates a single delete of the checked-out topology, including all three
+node roles, labels and the SUT loopback HTTPS mapping. Publish a
+sanitized handoff with the exact provider revision, selected profile, HTTPS
+port, observed CPU, memory, disk and inotify headroom, and qualification and
+teardown outcomes. Keep private plan, state, access and trust material in
+Operations custody.
 
 ## Qualify a disposable recovery target
 

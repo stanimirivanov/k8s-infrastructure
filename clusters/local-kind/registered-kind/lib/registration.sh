@@ -161,11 +161,13 @@ load_registration() {
       "environment", "kubeconfig", "lock", "schemaVersion", "state", "target"])
     and (if has("kubeSystemUid") then (.kubeSystemUid | strings | test("^[a-zA-Z0-9][a-zA-Z0-9-]*$")) else true end)
     and (if has("qualification") then (.qualification |
-      (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
-      and (if has("approvedTemplates") then (.approvedTemplates | type == "array") else true end)
-      and (.consumer | strings | test("^[a-z][a-z0-9-]{0,30}[a-z0-9]$"))
-      and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
-      and (.auditPolicySha256 | strings | test("^[a-f0-9]{64}$"))) else true end)
+      (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
+      and ((keys == ["consumer", "httpsPort"] and .consumer == "perfeng-checkout"
+        and (.httpsPort >= 11000 and .httpsPort <= 29999)) or (
+        (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
+        and (if has("approvedTemplates") then (.approvedTemplates | type == "array") else true end)
+        and (.consumer | strings | test("^[a-z][a-z0-9-]{0,30}[a-z0-9]$"))
+        and (.auditPolicySha256 | strings | test("^[a-f0-9]{64}$"))))) else true end)
     and .schemaVersion == 1 and .target == $target
     and (.clusterName | strings | test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
     and .context == ("kind-" + .clusterName)
@@ -232,8 +234,9 @@ check_vacancy() {
 # Outputs: Diagnostics on STDERR.
 # Returns: 0 when both searches are empty. Exits 1 on refusal.
 check_nodes_absent() {
-  local filter containers
-  for filter in "label=io.x-k8s.kind.cluster=$CLUSTER" "name=^/$CLUSTER-(control-plane|worker)$"; do
+  local filter containers roles='control-plane|worker'
+  if [[ "$PROFILE" == kind-perfeng-checkout ]]; then roles+='|worker2'; fi
+  for filter in "label=io.x-k8s.kind.cluster=$CLUSTER" "name=^/$CLUSTER-($roles)$"; do
     containers=$(timeout --kill-after=5s 15s docker --host "$DOCKER_HOST" ps -a \
       --filter "$filter" --format '{{.Names}}') || refuse 'Could not verify Docker node absence.'
     [[ -z "$containers" ]] || refuse "$1"
@@ -414,12 +417,17 @@ select_target_inputs() {
   unset DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 }
 
-# Resolve the reviewed disposable profile and bind its immutable audit scope.
+# Cilium targets need the API UID before their nodes can become Ready.
+requires_cni_bootstrap() {
+  [[ "$PROFILE" == kind-recovery-qualification || "$PROFILE" == kind-perfeng-checkout ]]
+}
+
+# Resolve the reviewed disposable profile and bind its immutable capability inputs.
 select_profile() {
   local policy_size
   PROFILE=$(jq -r .profile <<< "$DECLARATION")
   MODULE="clusters/local-kind/$PROFILE"
-  QUALIFICATION=null
+  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH=''
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=$(jq -r .consumer <<< "$DECLARATION")
@@ -444,6 +452,10 @@ select_profile() {
       --argjson port "$HTTPS_PORT" --argjson templates "$APPROVED_TEMPLATES" '
       {auditPolicySha256: $digest, consumer: $consumer, httpsPort: $port}
       + (if $templates == [] then {} else {approvedTemplates: $templates} end)')
+  elif [[ "$PROFILE" == kind-perfeng-checkout ]]; then
+    HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
+    CONSUMER=perfeng-checkout
+    QUALIFICATION=$(jq -cnS --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT"       '{consumer: $consumer, httpsPort: $port}')
   fi
 }
 
@@ -467,6 +479,10 @@ read_reviewed_inputs() {
     length == 1 and (.[0] |
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
+      elif .profile == "kind-perfeng-checkout" then
+        keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"]
+        and .disposable == true and .clusterName != "perfeng-local"
+        and (.httpsPort | numbers | . == floor and . >= 11000 and . <= 29999)
       elif .profile == "kind-recovery-qualification" then
         (del(.approvedTemplates) | keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"])
         and .disposable == true

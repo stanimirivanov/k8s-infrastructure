@@ -14,10 +14,11 @@ def kube(
     documents: list[dict] | None = None,
     *,
     request_timeout: int = 30,
+    input_data: bytes | None = None,
 ) -> str:
     """Run kubectl with the target config, context, and time limits.
 
-    Send supplied documents as a Kubernetes List on stdin. The
+    Send supplied documents as a Kubernetes List, or raw input, on stdin. The
     provider runtime bounds the command by the active operation
     deadline and keeps private output out of diagnostics.
     """
@@ -30,10 +31,26 @@ def kube(
         f"--request-timeout={request_timeout}s",
         *args,
     ]
-    return runtime.command(
-        target,
-        command,
-        input_data=json.dumps({"apiVersion": "v1", "kind": "List", "items": documents}).encode()
-        if documents is not None
-        else None,
-    )
+    if documents is not None:
+        if input_data is not None:
+            raise ValueError("Select Kubernetes documents or raw input")
+        input_data = json.dumps({"apiVersion": "v1", "kind": "List", "items": documents}).encode()
+    return runtime.command(target, command, input_data=input_data)
+
+
+def create_identified(target: DelegationTarget, item: dict) -> dict:
+    """Create one object and verify the identity returned in the create response."""
+    response = json.loads(kube(target, ["create", "-f", "-", "-o", "json"], [item]))
+    [created] = response.get("items", [response])
+    expected = item["metadata"]
+    actual = created["metadata"]
+    if (
+        created.get("kind") != item["kind"]
+        or created.get("apiVersion") != item["apiVersion"]
+        or actual.get("name") != expected["name"]
+        or actual.get("namespace") != expected.get("namespace")
+        or not isinstance(actual.get("uid"), str)
+        or not actual["uid"]
+    ):
+        raise ValueError("Created Kubernetes fixture has an unexpected identity")
+    return created

@@ -42,7 +42,7 @@ load_destroy_key() {
 }
 
 # Require encrypted plan bytes and validate a single bound baseline deletion.
-# Globals: Reads CLUSTER, BINDING_SHA256, and PROVIDER_ADDRESS.
+# Globals: Reads CLUSTER, BINDING_SHA256, PROVIDER_ADDRESS, PROFILE, and HTTPS_PORT.
 # Arguments: $1 is the path to the encrypted plan or its private snapshot.
 # Outputs: Refusals on STDERR. Decrypted plan details are checked internally.
 # Returns: 0 for a matching encrypted destroy plan. Exits 1 on refusal.
@@ -58,9 +58,9 @@ check_destroy_plan() {
   ' "$sealed_plan" >/dev/null 2>&1 || refuse 'The saved destroy plan must be an encrypted OpenTofu plan.'
   # Prior state in show JSON contains credentials. Only retain the result of checking the expected delete.
   run_tofu 60s show -json "$sealed_plan" 2>/dev/null |
-    jq -e --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
+    jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
       --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
-      .variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding
+      select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding
       and ($profile == "kind-baseline" or (.variables | with_entries(.value |= .value)) == $variables)
       and .configuration.provider_config ==
         {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}}
@@ -73,9 +73,9 @@ check_destroy_plan() {
         .address == "kind_cluster.baseline" and .mode == "managed" and .provider_name == $provider
         and .previous_address == null and .deposed == null and .change.importing == null
         and .change.actions == ["delete"] and .change.after == null
-        and .change.before.name == $cluster and .change.before.networking.api_server_address == "127.0.0.1"
-        and (.change.before.node | map(.role) == ["control-plane", "worker"])))
-    ' >/dev/null 2>&1 || refuse 'OpenTofu did not save the expected bound baseline destroy plan.'
+        and .change.before.name == $cluster and .change.before.networking.api_server_address == "127.0.0.1")))
+      | .resource_changes[0].change.before
+    ' 2>/dev/null | check_profile_topology >/dev/null 2>&1 || refuse 'OpenTofu did not save the expected bound baseline destroy plan.'
 }
 
 # Confirm the exact state bytes are still the ones selected during destroy planning.

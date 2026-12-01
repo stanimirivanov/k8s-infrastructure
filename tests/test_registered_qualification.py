@@ -1,4 +1,4 @@
-"""Check the registered capability bootstrap before its first mutation."""
+"""Exercise registered capability bootstrap and its private evidence."""
 
 import json
 from dataclasses import replace
@@ -128,6 +128,365 @@ class RegisteredQualificationTests(TestCase):
                 database.assert_called_once_with(target)
                 workflows.assert_called_once_with(target)
                 self.assertEqual(audit.call_count, 2)
+
+    def checkout_target(self, path):
+        return replace(
+            self.target(),
+            state_root=Path(path),
+            consumer="perfeng-checkout",
+            https_port=18455,
+            registered_profile=qualification.PERFENG_CHECKOUT,
+        )
+
+    def test_checkout_refuses_reserved_or_untyped_port_before_starting_phases(self):
+        for port in (10250, 30000, "18455", 18455.5, True, None):
+            with (
+                self.subTest(port=port),
+                TemporaryDirectory() as path,
+                patch.object(qualification.runtime, "incarnation") as incarnation,
+            ):
+                with self.assertRaisesRegex(ValueError, "11000 through 29999"):
+                    qualification.qualify(
+                        replace(self.checkout_target(path), https_port=port), None
+                    )
+                incarnation.assert_not_called()
+                self.assertEqual(list(Path(path).iterdir()), [])
+
+    def test_checkout_network_proves_placement_policy_and_private_tls_on_exact_uid(self):
+        for mode in ("success", "private-tls-failure", "replacement-uid"):
+            with self.subTest(mode=mode):
+                self._assert_checkout_network(mode)
+
+    def _assert_checkout_network(self, mode):
+        with TemporaryDirectory() as path:
+            target = self.checkout_target(path)
+            receipt = target.directory / "substrate-qualification.json"
+            selected, foreign = "perfeng-checkout-net-a", "perfeng-checkout-net-b"
+            expected_placement = {
+                (selected, "echo"): "neutral-qualification-worker2",
+                (selected, "client"): "neutral-qualification-worker",
+                (foreign, "echo"): "neutral-qualification-control-plane",
+                (foreign, "client"): "neutral-qualification-control-plane",
+            }
+            external = "https://qualification.invalid:18455"
+            expected_uids = [f"uid-{selected}", f"uid-{foreign}", "uid-neutral-https"]
+            uid = target.expected_uid
+            created_namespaces = set()
+            observed_probes = []
+            deleted = []
+            policy_installed = False
+
+            def kubectl(_target, command, *, input_data=None):
+                nonlocal policy_installed, uid
+                self.assertEqual(
+                    command[:5],
+                    [
+                        "kubectl",
+                        "--kubeconfig",
+                        str(target.path("kubeconfig")),
+                        "--context",
+                        target.context,
+                    ],
+                )
+                args = command[6:]
+                if args == ["create", "-f", "-", "-o", "json"]:
+                    assert isinstance(input_data, bytes)
+                    [item] = json.loads(input_data)["items"]
+                    metadata = item["metadata"]
+                    name = metadata["name"]
+                    if item["kind"] == "Namespace":
+                        if name == foreign:
+                            evidence = json.loads(receipt.read_text())
+                            self.assertEqual(
+                                evidence["fixtureIdentities"]["network"][0]["uid"],
+                                expected_uids[0],
+                            )
+                        created_namespaces.add(name)
+                    else:
+                        self.assertEqual(item["kind"], "Gateway")
+                        self.assertEqual(item["spec"]["listeners"][0]["port"], 18455)
+                    metadata["uid"] = f"uid-{name}"
+                    return json.dumps(item)
+                if args == ["create", "-f", "-"]:
+                    assert isinstance(input_data, bytes)
+                    items = json.loads(input_data)["items"]
+                    for item in items:
+                        if item["kind"] == "Pod" and item["metadata"]["namespace"] == selected:
+                            expected = {"echo": "sut", "client": "generator"}
+                            self.assertEqual(
+                                item["spec"]["nodeSelector"]["perfeng.io/node-type"],
+                                expected[item["metadata"]["name"]],
+                            )
+                    policy_installed |= any(item["kind"] == "NetworkPolicy" for item in items)
+                    return ""
+                if args[:2] == ["get", "namespace"]:
+                    return f"uid-{args[2]}" if args[2] in created_namespaces else ""
+                if args[:3] == ["get", "node", "neutral-qualification-worker2"]:
+                    return "172.20.0.4"
+                if args[2:4] == ["get", "pod"]:
+                    return expected_placement[(args[1], args[4])]
+                if args[2:4] == ["get", "service"]:
+                    return "10.96.5.8"
+                if args[2:4] == ["exec", "client"]:
+                    observed_probes.append((args[1], args[-1], policy_installed))
+                    return "28 000" if policy_installed and args[1] == foreign else "0 200"
+                if args[2:5] == ["exec", "-i", "client"]:
+                    evidence = json.loads(receipt.read_text())
+                    self.assertEqual(
+                        [item["uid"] for item in evidence["fixtureIdentities"]["network"]],
+                        expected_uids,
+                    )
+                    self.assertEqual(command[5], "--request-timeout=15s")
+                    self.assertEqual(args[1], foreign)
+                    self.assertEqual(
+                        args[args.index("--resolve") + 1],
+                        "qualification.invalid:18455:172.20.0.4",
+                    )
+                    self.assertEqual(args[args.index("--cacert") + 1], "/dev/stdin")
+                    self.assertEqual(args[-1], external + "/status/200")
+                    assert isinstance(input_data, bytes)
+                    self.assertIn(b"BEGIN CERTIFICATE", input_data)
+                    self.assertNotIn(b"PRIVATE KEY", input_data)
+                    if mode == "replacement-uid":
+                        uid = "replacement-kube-system-uid"
+                    return "503" if mode == "private-tls-failure" else "200"
+                if args[2:4] in (["get", "gateway"], ["get", "httproute"]):
+                    gateway = args[3] == "gateway"
+                    conditions = [
+                        {
+                            "type": "Programmed" if gateway else "Accepted",
+                            "status": "True" if args[1] == selected else "False",
+                            "observedGeneration": 1,
+                        }
+                    ]
+                    status = (
+                        {"conditions": conditions}
+                        if gateway
+                        else {
+                            "parents": [{"conditions": conditions}],
+                        }
+                    )
+                    return json.dumps({"metadata": {"generation": 1}, "status": status})
+                if args[0] == "delete":
+                    assert isinstance(input_data, bytes)
+                    deleted.append(json.loads(input_data)["preconditions"]["uid"])
+                    return ""
+                if args[0] == "wait" or args[2] == "wait":
+                    return ""
+                self.fail(f"unexpected kubectl invocation {args}")
+
+            def request(_context, hostname, port, resource, headers=None):
+                self.assertEqual((hostname, port), ("qualification.invalid", 18455))
+                if headers == {"Host": "unselected.invalid"}:
+                    return 404, [], b""
+                if resource.startswith("/response-headers?"):
+                    return (
+                        200,
+                        [
+                            (
+                                "Set-Cookie",
+                                "network-probe=neutral; Secure; HttpOnly; SameSite=Lax",
+                            )
+                        ],
+                        b"",
+                    )
+                self.assertEqual(headers, {"Origin": external, "Cookie": "network-probe=neutral"})
+                return (
+                    200,
+                    [],
+                    json.dumps(
+                        {"headers": {"Host": "qualification.invalid:18455", **(headers or {})}}
+                    ).encode(),
+                )
+
+            with (
+                patch.object(qualification.runtime, "incarnation", side_effect=lambda _: uid),
+                patch.object(qualification.runtime, "command", side_effect=kubectl),
+                patch.object(qualification.database_probe, "command", side_effect=kubectl),
+                patch.object(qualification.network, "require_fresh_cni"),
+                patch.object(qualification.network_assets, "download", return_value=()),
+                patch.object(
+                    qualification.network_assets, "render", return_value=([], [])
+                ) as render,
+                patch.object(qualification.network, "install_apis"),
+                patch.object(
+                    qualification.network,
+                    "observe",
+                    return_value={
+                        "ciliumVersion": "1.20.3",
+                        "gatewayAPIVersion": "1.6.3",
+                        "gatewayClass": "cilium",
+                    },
+                ),
+                patch.object(qualification, "observe_nodes", return_value={}),
+                patch.object(qualification.network_probe, "request", side_effect=request),
+                patch.object(qualification.network_probe, "rejection"),
+                patch.object(
+                    qualification.network_probe, "wrong_host_rejection", return_value="sni"
+                ),
+                patch.object(
+                    qualification, "qualify_storage", return_value={"claimPhase": "Bound"}
+                ) as storage,
+            ):
+                if mode == "success":
+                    result = qualification.qualify(target, None)
+                    self.assertEqual(result["outcome"], "qualified")
+                    network = result["capabilities"]["network"]
+                    self.assertEqual(network["https"]["privateTrustedTLS"], "observed")
+                    self.assertEqual(network["https"]["origin"], external)
+                    self.assertEqual(network["listener"]["privateAddress"], "172.20.0.4")
+                    self.assertEqual(deleted, [expected_uids[2], *expected_uids[:2]])
+                    storage.assert_called_once()
+                else:
+                    with self.assertRaises(qualification.failure.Failure):
+                        qualification.qualify(target, None)
+                    result = json.loads(receipt.read_text())
+                    self.assertEqual(result["outcome"], "failed")
+                    self.assertEqual(
+                        result["failure"],
+                        {"phase": "network", "category": "dependency-failure"},
+                    )
+                    self.assertEqual(result["capabilities"], {})
+                    self.assertEqual(deleted, [])
+                    storage.assert_not_called()
+                render.assert_called_once_with(
+                    target, gateway_node_labels={"perfeng.io/node-type": "sut"}
+                )
+            self.assertEqual(
+                [item["uid"] for item in result["fixtureIdentities"]["network"]], expected_uids
+            )
+            service = f"http://echo.{selected}.svc.cluster.local:8080/status/200"
+            direct = "http://10.96.5.8:8080/status/200"
+            self.assertEqual(
+                observed_probes,
+                [
+                    (selected, service, False),
+                    (foreign, service, False),
+                    (foreign, direct, False),
+                    (selected, service, True),
+                    (foreign, direct, True),
+                ],
+            )
+            self.assertNotIn("PRIVATE KEY", receipt.read_text())
+
+    def test_checkout_storage_persists_create_uids_before_wait_and_retains_failure(self):
+        for mode in ("success", "wait-failure", "replaced-claim"):
+            with self.subTest(mode=mode):
+                self._assert_checkout_storage(mode)
+
+    def _assert_checkout_storage(self, mode):
+        with TemporaryDirectory() as path:
+            target = self.checkout_target(path)
+            receipt = target.directory / "substrate-qualification.json"
+            identities = [
+                {
+                    "apiVersion": "v1",
+                    "kind": "Namespace",
+                    "name": "kind-rehearsal",
+                    "uid": "created-namespace",
+                },
+                {
+                    "apiVersion": "v1",
+                    "kind": "PersistentVolumeClaim",
+                    "namespace": "kind-rehearsal",
+                    "name": "probe-data",
+                    "uid": "created-claim",
+                },
+            ]
+            resources = {}
+            deleted = []
+
+            def kubectl(_target, command, *, input_data=None):
+                self.assertEqual(
+                    command[:5],
+                    [
+                        "kubectl",
+                        "--kubeconfig",
+                        str(target.path("kubeconfig")),
+                        "--context",
+                        target.context,
+                    ],
+                )
+                args = command[6:]
+                items = json.loads(input_data)["items"] if input_data else []
+                if args == ["create", "-f", "-", "-o", "json"]:
+                    [item] = items
+                    kind = item["kind"]
+                    uid = "created-namespace" if kind == "Namespace" else "created-claim"
+                    item["metadata"]["uid"] = uid
+                    resources[kind] = item
+                    return json.dumps(item)
+                if args[:3] == ["get", "namespace", "kind-rehearsal"]:
+                    return resources["Namespace"]["metadata"]["uid"]
+                if args == ["create", "-f", "-"]:
+                    self.assertEqual(
+                        [(i["kind"], i["metadata"]["name"]) for i in items],
+                        [("Job", "dns"), ("Job", "pvc")],
+                    )
+                    return ""
+                if args[:4] == ["-n", "kind-rehearsal", "wait", "--for=condition=Complete"]:
+                    recorded = json.loads(receipt.read_text())
+                    self.assertEqual(args[-2:], ["job/dns", "job/pvc"])
+                    self.assertEqual(recorded["fixtureIdentities"]["storage"], identities)
+                    if mode == "wait-failure":
+                        raise TimeoutError("neutral Job timed out")
+                    return ""
+                if args[2:5] == ["get", "pvc", "probe-data"]:
+                    claim = resources["PersistentVolumeClaim"]
+                    claim["status"] = {"phase": "Bound"}
+                    if mode == "replaced-claim":
+                        claim["metadata"]["uid"] = "replacement-claim"
+                    return json.dumps(claim)
+                if args == [
+                    "wait",
+                    "--for=delete",
+                    "namespace/kind-rehearsal",
+                    "--timeout=120s",
+                ]:
+                    return ""
+                self.fail(f"unexpected kubectl invocation {args}")
+
+            def delete(_target, item):
+                deleted.append(item["metadata"]["uid"])
+
+            with (
+                patch.object(
+                    qualification.runtime, "incarnation", return_value=target.expected_uid
+                ),
+                patch.object(qualification.runtime, "command", side_effect=kubectl),
+                patch.object(
+                    qualification, "qualify_network", return_value={"clusterDNS": True}
+                ) as network,
+                patch.object(qualification.database_probe, "uid_delete", side_effect=delete),
+            ):
+                if mode == "success":
+                    result = qualification.qualify(target, None)
+                    self.assertEqual(result["outcome"], "qualified")
+                    self.assertEqual(
+                        result["capabilities"]["storage"],
+                        {
+                            "storageClass": "standard",
+                            "claimPhase": "Bound",
+                            "persistentReadWrite": True,
+                            "serviceDNS": True,
+                        },
+                    )
+                    self.assertEqual(deleted, ["created-namespace"])
+                    self.assertEqual(qualification.qualify(target, None), result)
+                else:
+                    with self.assertRaises(qualification.failure.Failure):
+                        qualification.qualify(target, None)
+                    result = json.loads(receipt.read_text())
+                    self.assertEqual(result["outcome"], "failed")
+                    expected_failure = {"phase": "storage", "category": "dependency-failure"}
+                    if mode == "wait-failure":
+                        expected_failure.update(category="timeout", timedOut=True)
+                    self.assertEqual(result["failure"], expected_failure)
+                    self.assertEqual(set(result["capabilities"]), {"network"})
+                    self.assertEqual(deleted, [])
+            self.assertEqual(result["fixtureIdentities"]["storage"], identities)
+            self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
+            network.assert_called_once()
 
     def test_private_handoff_binds_the_exact_registered_target(self):
         target = self.target()

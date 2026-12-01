@@ -172,7 +172,7 @@ def policies(target: Target) -> list[dict]:
     ]
 
 
-def routes(target: Target, hostname: str) -> list[dict]:
+def routes(target: Target, hostname: str, *, listener_port: int = 8443) -> list[dict]:
     a, b = namespaces(target)
     gateway = resource(
         "Gateway",
@@ -184,7 +184,7 @@ def routes(target: Target, hostname: str) -> list[dict]:
                 {
                     "name": "https",
                     "hostname": hostname,
-                    "port": 8443,
+                    "port": listener_port,
                     "protocol": "HTTPS",
                     "tls": {
                         "mode": "Terminate",
