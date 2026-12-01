@@ -78,6 +78,20 @@ def deadline(seconds: int) -> Iterator[None]:
         _DEADLINE.reset(token)
 
 
+@contextmanager
+def cleanup_deadline(seconds: int) -> Iterator[None]:
+    """Bound revocation even after the primary operation deadline expires.
+
+    Preserve the registered lock and cancellation state.
+    """
+    token = _DEADLINE.set(None)
+    try:
+        with deadline(seconds):
+            yield
+    finally:
+        _DEADLINE.reset(token)
+
+
 def remaining_timeout(cap: int = COMMAND_TIMEOUT) -> int:
     """Round down the command timeout to the remaining deadline."""
     if type(cap) is not int or cap <= 0:

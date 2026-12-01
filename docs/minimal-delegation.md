@@ -345,10 +345,17 @@ live API server policy before it creates the status proof namespace. The
 issuer has one named, namespace-local TokenRequest grant. A separate witness
 can create TokenReviews. Review uses the test audience
 `urn:k8s-infrastructure:qualification:status` and the 600-second minimum
-TokenRequest lifetime in Kubernetes 1.35. The Job launch window stays at
-120 seconds. The credential is bound to the exact UID of a disposable empty
-Secret. It stays in process memory and on private command input and preparation
-sockets. Native audit records credential operations at the Metadata level.
+TokenRequest lifetime in Kubernetes 1.35. The proof checks the reported
+issuance and signed issuance against the observed request and uses the
+earlier expiry for delivery. The credential is bound to the exact UID of a
+disposable empty Secret. It stays in process memory and on private command
+input and preparation sockets. Native audit records credential operations at
+the Metadata level.
+
+Issuance, delivery, retirement and audit finish during reviewed preparation
+before the gated launch starts. The private receipt records the same reviewed
+operation digest for the status proof and the gated launch. The Job launch
+window stays at 120 seconds and starts from the original observer binding.
 
 The neutral child inherits one Unix socket and authenticates its request with
 kernel-supplied process credentials. The fixture checks refusal for a sibling
@@ -362,13 +369,16 @@ The receipt holds the bound identities, audience, expiry, refusals and
 redacted native audit rows and identifiers. Keep the receipt and native audit in
 Operations custody.
 
-The proof removes only fixture UIDs it created. It checks refusal with the
-original authenticated issuer after its binding is withdrawn and uses the
-witness to verify retirement before expiry after removing the bound Secret.
-If the proof stops, inspect the private receipt for the last completed phase
-and exact fixture UIDs. Retry only on a fresh disposable registration after
-separately approved cleanup. The registered proof supplies evidence for the
-credential-validator decision.
+The proof checks the live cluster and fixture UIDs before each UID-conditioned
+delete. It verifies refusal with the original authenticated issuer after its
+binding is withdrawn and uses the witness to verify retirement before expiry
+after removing the bound Secret. If a step fails, bounded cleanup attempts
+independent revocations, including the issuer binding, the bound Secret and
+the witness binding. Cleanup stops after cancellation or a verified cluster UID
+change. The private receipt records the initiating failure, cleanup outcomes
+and fixture UIDs whose removal could not be verified. Review those records
+before separately approved cleanup and retry on a fresh disposable registration.
+The registered proof supplies evidence for the credential-validator decision.
 
 ## Disposable qualification and evidence
 

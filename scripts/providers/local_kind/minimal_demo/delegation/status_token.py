@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..... import bootstrap_failure as failure
 from .....capabilities.database.qualification import uid_delete
 from .....capabilities.delegated_argo.policy import resource
 from .....local_kind import CommandFailure
@@ -88,6 +89,10 @@ def _message(channel: socket.socket) -> tuple[bytes, tuple[int, int, int]]:
         if (level, kind) != (socket.SOL_SOCKET, socket.SCM_CREDENTIALS) or not payload:
             raise ValueError
         return payload, _PEER.unpack(value)
+    except TimeoutError:
+        raise TimeoutError(
+            "The private status preparation process did not respond in time"
+        ) from None
     except (OSError, ValueError, struct.error):
         raise ValueError("The private status preparation process did not authenticate") from None
 
@@ -102,13 +107,20 @@ class StatusRecipient:
         self.peer = (process.pid, os.geteuid(), os.getegid())
         self.delivered = False
 
-    def _respond(self, channel: socket.socket, credential: bytes | None) -> bool:
+    def _respond(
+        self, channel: socket.socket, credential: bytes | None, expires_at: datetime | None = None
+    ) -> bool:
         request, peer = _message(channel)
         response = (
             _DELIVERED + credential
             if peer == self.peer and request == self.attempt.encode("ascii") and credential
             else _REFUSED
         )
+        if response != _REFUSED and expires_at is not None:
+            seconds_left = (expires_at - datetime.now(UTC)).total_seconds()
+            if seconds_left <= 0:
+                raise ValueError("The reviewed status credential expired before private delivery")
+            channel.settimeout(min(runtime.remaining_timeout(5), seconds_left))
         channel.sendall(response)
         return response != _REFUSED
 
@@ -121,13 +133,13 @@ class StatusRecipient:
                 raise ValueError("Unapproved process received private status delivery")
         return True
 
-    def deliver(self, credential: bytes) -> dict:
+    def deliver(self, credential: bytes, *, expires_at: datetime | None = None) -> dict:
         """Require wrong-attempt refusal and exact acknowledgment of delivery."""
         if self.delivered or not 0 < len(credential) <= _CREDENTIAL_LIMIT:
             raise ValueError("Status credential delivery requires one bounded credential")
-        if self._respond(self.channel, credential):
+        if self._respond(self.channel, credential, expires_at):
             raise ValueError("A wrong attempt received the status credential")
-        if not self._respond(self.channel, credential):
+        if not self._respond(self.channel, credential, expires_at):
             raise ValueError("The reviewed status attempt did not receive the credential")
         if _message(self.channel) != (hashlib.sha256(credential).digest(), self.peer):
             raise ValueError("The reviewed status process did not acknowledge the credential")
@@ -232,10 +244,14 @@ def _fixtures(namespace: str) -> list[dict]:
     ]
 
 
+class _TargetChanged(failure.IdentityMismatch):
+    """Stop fixture cleanup after a confirmed change of incarnation."""
+
+
 def _check_incarnation(target: RegisteredKindTarget) -> None:
     live = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
     if live["metadata"]["uid"] != target.reviewed_identity()["kubeSystemUid"]:
-        raise ValueError("The live cluster UID differs from the status preparation")
+        raise _TargetChanged("The live cluster UID differs from the status preparation")
 
 
 def _request_body(namespace: str, name: str, uid: str, bound_uid: str) -> dict:
@@ -276,12 +292,15 @@ def _refuse_issuance(client: RegisteredKindTarget, path: str, request: dict) -> 
     try:
         _post(client, path, request)
     except CommandFailure as error:
-        if error.denial == ("authorization", "forbidden"):
+        if not error.timed_out and error.denial == ("authorization", "forbidden"):
             return
-    raise ValueError("Scoped status TokenRequest did not receive authorization denial") from None
+        raise
+    raise ValueError("Scoped status TokenRequest did not receive authorization denial")
 
 
-def _issued_credential(response: dict, expected: dict) -> tuple[str, dict]:
+def _issued_credential(
+    response: dict, expected: dict, requested_at: datetime, received_at: datetime
+) -> tuple[str, dict]:
     try:
         meta, spec, status = (response[field] for field in ("metadata", "spec", "status"))
         account = expected["metadata"]
@@ -303,8 +322,6 @@ def _issued_credential(response: dict, expected: dict) -> tuple[str, dict]:
         claimed_scope = claims["kubernetes.io"]
         issued = datetime.fromisoformat(meta["creationTimestamp"])
         reported = datetime.fromisoformat(status["expirationTimestamp"])
-        # The API timestamps its response before computing JWT claims.
-        # Their whole-second values can differ across a clock tick.
         if (
             claims["aud"] not in (AUDIENCE, [AUDIENCE])
             or claims["sub"] != username(account["namespace"], account["name"])
@@ -316,16 +333,23 @@ def _issued_credential(response: dict, expected: dict) -> tuple[str, dict]:
             or reported.utcoffset() is None
             or type(claims["iat"]) is not int
             or type(claims["exp"]) is not int
-            or claims["exp"] - claims["iat"] != spec["expirationSeconds"]
+            or not 0 < claims["exp"] - claims["iat"] <= spec["expirationSeconds"]
             or (reported - issued).total_seconds() != spec["expirationSeconds"]
-            or not 0 <= claims["exp"] - reported.timestamp() <= 1
-            or not issued <= datetime.now(UTC) < reported
         ):
+            raise ValueError
+        signed_at = datetime.fromtimestamp(claims["iat"], UTC)
+        expires_at = datetime.fromtimestamp(claims["exp"], UTC)
+        # Kubernetes timestamps the response before admission and the bound
+        # Secret lookup, then samples the clock again for the JWT claims.
+        if not requested_at.replace(
+            microsecond=0
+        ) <= issued <= signed_at <= received_at or received_at >= min(reported, expires_at):
             raise ValueError
         return token, {
             "issuedAt": issued.isoformat(),
+            "signedIssuedAt": signed_at.isoformat(),
             "reportedExpiration": reported.isoformat(),
-            "effectiveExpiration": datetime.fromtimestamp(claims["exp"], UTC).isoformat(),
+            "effectiveExpiration": expires_at.isoformat(),
         }
     except (AttributeError, TypeError, KeyError, ValueError, OverflowError):
         raise ValueError(
@@ -360,23 +384,62 @@ def _expect_review_rejection(status: dict, error: str) -> None:
         raise ValueError("The independent witness did not verify the expected credential refusal")
 
 
-def _withdraw(
-    target: RegisteredKindTarget,
-    item: dict,
-) -> None:
+def _withdraw(target: RegisteredKindTarget, item: dict) -> str:
     _check_incarnation(target)
-    uid_delete(target, item)
     metadata = item["metadata"]
-    kube(
-        target,
-        [
-            "wait",
-            "--for=delete",
-            item["kind"].lower() + "/" + metadata["name"],
-            *(["-n", metadata["namespace"]] if metadata.get("namespace") else []),
-            "--timeout=15s",
-        ],
-    )
+    ref = [item["kind"].lower(), metadata["name"]]
+    namespace = metadata.get("namespace")
+    if namespace:
+        ref.extend(("-n", namespace))
+    live_uid = kube(
+        target, ["get", *ref, "--ignore-not-found", "-o", "jsonpath={.metadata.uid}"]
+    ).strip()
+    if not live_uid:
+        return "already-absent"
+    if live_uid != metadata["uid"]:
+        raise failure.IdentityMismatch("Status fixture UID changed before withdrawal")
+    uid_delete(target, item)
+    kube(target, ["wait", "--for=delete", *ref, "--timeout=15s"])
+    return "removed"
+
+
+def _remove_recorded(
+    target: RegisteredKindTarget, name: str, original: dict, cleanup: dict
+) -> None:
+    cleanup["outcomes"][name] = {"outcome": _withdraw(target, original[name])}
+    del original[name]
+
+
+def _cleanup_fixtures(
+    target: RegisteredKindTarget, namespace: str, original: dict[str, dict], cleanup: dict
+) -> None:
+    priority = ("status-issuance", RETIREMENT, namespace + "-witness")
+    order = [*priority, *(name for name in reversed(original) if name not in priority)]
+    # Leave room to save evidence before the registered launcher watchdog.
+    with runtime.cleanup_deadline(30):
+        for name in order:
+            if "stop" in cleanup:
+                break
+            if name not in original:
+                continue
+            item = original[name]
+            if item["kind"] == "Namespace" and (
+                "uncertainCreate" in cleanup
+                or any(doc["metadata"].get("namespace") == namespace for doc in original.values())
+            ):
+                # A namespace delete would cascade to unverified objects.
+                cleanup["outcomes"][name] = {"outcome": "retained"}
+                continue
+            try:
+                # A stalled revocation must leave time for the next one.
+                with runtime.deadline(15 if item["kind"] == "Namespace" else 8):
+                    _remove_recorded(target, name, original, cleanup)
+            except (Exception, KeyboardInterrupt) as error:
+                safe = failure.evidence(error, "status-cleanup", "dependency-failure")
+                cleanup["outcomes"][name] = {"outcome": "unconfirmed", "failure": safe}
+                if isinstance(error, (KeyboardInterrupt, _TargetChanged)):
+                    cleanup["stop"] = safe
+    cleanup["unconfirmedUIDs"] = [item["metadata"]["uid"] for item in original.values()]
 
 
 def qualify(
@@ -385,7 +448,15 @@ def qualify(
     """Exercise reviewed status issuance, delivery, independent review and cleanup."""
     namespace = fixture_namespace(target.consumer)
     original: dict[str, dict] = {}
-    receipt.update(incomplete(), namespace=namespace, neutralFixtureVerified=False, fixtures=[])
+    cleanup: dict = {"outcomes": {}}
+    receipt.update(
+        incomplete(),
+        namespace=namespace,
+        neutralFixtureVerified=False,
+        fixtures=[],
+        fixturesRemoved=False,
+        cleanup=cleanup,
+    )
     if (
         not target.consumer.startswith("qual-")
         or not target.provider_revision
@@ -395,7 +466,12 @@ def qualify(
     _check_incarnation(target)
     try:
         for document in _fixtures(namespace):
+            cleanup["uncertainCreate"] = {
+                "kind": document["kind"],
+                "name": document["metadata"]["name"],
+            }
             created = create_identified(target, document)
+            del cleanup["uncertainCreate"]
             meta = created["metadata"]
             original[meta["name"]] = created
             receipt["fixtures"].append(
@@ -411,14 +487,18 @@ def qualify(
             ):
                 raise ValueError("The created status fixture differs from reviewed authority")
         _prove(target, namespace, attempt, original, receipt, publish)
+    except (Exception, KeyboardInterrupt) as error:
+        safe = failure.evidence(error, "status-credential", "dependency-failure")
+        receipt["failure"] = safe
+        if isinstance(error, (KeyboardInterrupt, _TargetChanged)):
+            cleanup["stop"] = safe
+        raise
     finally:
-        # Relinquish status issuance and invalidate any credential first.
-        for name in ("status-issuance", RETIREMENT):
-            if name in original:
-                _withdraw(target, original.pop(name))
-        for item in reversed(list(original.values())):
-            _withdraw(target, item)
-    receipt.update(neutralFixtureVerified=True, fixturesRemoved=True)
+        _cleanup_fixtures(target, namespace, original, cleanup)
+        receipt["fixturesRemoved"] = not original and "uncertainCreate" not in cleanup
+    if not receipt["fixturesRemoved"]:
+        raise ValueError("Status credential fixture withdrawal is incomplete")
+    receipt["neutralFixtureVerified"] = True
     publish("status-cleaned")
 
 
@@ -471,7 +551,9 @@ def _prove(
             namespace, OUTSIDER, original[OUTSIDER]["metadata"]["uid"], retirement_uid
         )
         _refuse_issuance(issuer, issuance_endpoint(namespace, OUTSIDER), other)
-        credential, expiry = _issued_credential(_post(issuer, path, request), request)
+        requested_at = datetime.now(UTC)
+        response = _post(issuer, path, request)
+        credential, expiry = _issued_credential(response, request, requested_at, datetime.now(UTC))
         verified = _review(witness, credential, AUDIENCE)
         reviewed_identity = {"username": username(namespace, ACCOUNT), "uid": account_uid}
         if (
@@ -494,24 +576,25 @@ def _prove(
             "unapprovedCallerDenied": True,
         }
         publish("status-witnessed")
-        if datetime.now(UTC) >= datetime.fromisoformat(expiry["reportedExpiration"]):
+        delivery_cutoff = min(
+            datetime.fromisoformat(expiry["reportedExpiration"]),
+            datetime.fromisoformat(expiry["effectiveExpiration"]),
+        )
+        if datetime.now(UTC) >= delivery_cutoff:
             raise ValueError("The reviewed status credential expired before private delivery")
         credential_bytes = credential.encode("ascii")
         unapproved_process_denied = recipient.prove_unauthorized_process(credential_bytes)
         receipt["delivery"] = {
-            **recipient.deliver(credential_bytes),
+            **recipient.deliver(credential_bytes, expires_at=delivery_cutoff),
             "unapprovedProcessDenied": unapproved_process_denied,
         }
         del credential_bytes
         publish("status-delivered")
         unavailable = recipient.retire()
-        binding = original["status-issuance"]
-        _withdraw(target, binding)
-        del original["status-issuance"]
+        _remove_recorded(target, "status-issuance", original, receipt["cleanup"])
         probe._authenticate(issuer, username(namespace, ISSUER))
         _refuse_issuance(issuer, path, request)
-        _withdraw(target, original[RETIREMENT])
-        del original[RETIREMENT]
+        _remove_recorded(target, RETIREMENT, original, receipt["cleanup"])
         reviews = _verify_revocation(witness, credential, expiry["effectiveExpiration"])
         receipt["retirement"] = {
             "deliveryUnavailable": unavailable,

@@ -67,11 +67,9 @@ def render_namespaces(target: DelegationTarget) -> list[dict]:
     return documents
 
 
-def check_prerequisites(target: DelegationTarget) -> None:
-    desired = database_assets.storage_class(target)
-    actual = database_runtime.inventory(target, [desired]).get(reference(desired))
-    if actual is None:
-        raise ValueError("Expected existing provider local-retained StorageClass")
+def _validate_storage_class(desired: dict, actual: dict) -> None:
+    if any(actual.get(field) != desired[field] for field in ("apiVersion", "kind")):
+        raise ValueError("Expected the reviewed Kubernetes StorageClass API")
     for field in ("provisioner", "reclaimPolicy", "volumeBindingMode", "allowVolumeExpansion"):
         if desired[field] != actual.get(field):
             raise ValueError("Expected provider local-retained provisioning and Retain semantics")
@@ -85,6 +83,14 @@ def check_prerequisites(target: DelegationTarget) -> None:
         raise ValueError(
             "Retained storage exposure and placement options differ from provider contract"
         )
+
+
+def check_prerequisites(target: DelegationTarget) -> None:
+    desired = database_assets.storage_class(target)
+    actual = database_runtime.inventory(target, [desired]).get(reference(desired))
+    if actual is None:
+        raise ValueError("Expected existing provider local-retained StorageClass")
+    _validate_storage_class(desired, actual)
     for item in render_namespaces(target):
         name = item["metadata"]["name"]
         found = json.loads(kube(target, ["get", "namespace", name, "-o", "json"]))
@@ -1489,12 +1495,7 @@ def qualify_registered(
         if audit_inputs is not None and reference(fixtures[0]) in inventory:
             storage = fixtures.pop(0)
             installed = inventory.pop(reference(storage))
-            if any(
-                installed.get(key) != value for key, value in storage.items() if key != "metadata"
-            ):
-                raise ValueError(
-                    "Existing qualification StorageClass differs from the reviewed class"
-                )
+            _validate_storage_class(storage, installed)
         if inventory:
             raise ValueError("Existing demo fixtures refuse disposable qualification")
         path = minimal_network.reserve_receipt(target, capability="delegation")
@@ -1528,24 +1529,27 @@ def qualify_registered(
                 configure_recorded(target, operation, incarnation)
                 publish("delegation")
             verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
-            with failure.phase("launch-gate", "dependency-failure"):
-                gated, interrupted, delayed = [
-                    qualification_operation(
-                        target, image, observer=observer, name=name, launch_window_seconds=120
-                    )
-                    for name in (
-                        "delegation-gated-job",
-                        "delegation-gated-interrupt",
-                        "delegation-gated-delay",
-                    )
-                ]
-                receipt["launchGate"] = probe.prove_launch_gate(
-                    target, gated, (interrupted, delayed), configure_recorded, withdraw
+            gated, interrupted, delayed = [
+                qualification_operation(
+                    target, image, observer=observer, name=name, launch_window_seconds=120
                 )
-                publish("launch-gate")
+                for name in (
+                    "delegation-gated-job",
+                    "delegation-gated-interrupt",
+                    "delegation-gated-delay",
+                )
+            ]
             if audit_inputs is not None:
                 with failure.phase("status-credential", "dependency-failure"):
                     qualify_status_credential(target, gated, audit_inputs, receipt, publish)
+            with failure.phase("launch-gate", "dependency-failure"):
+                receipt["launchGate"] = {
+                    **probe.prove_launch_gate(
+                        target, gated, (interrupted, delayed), configure_recorded, withdraw
+                    ),
+                    "operationDigest": gated.digest,
+                }
+                publish("launch-gate")
             with failure.phase("completion", "identity-mismatch"):
                 inspect(target, render(target))
                 live = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
