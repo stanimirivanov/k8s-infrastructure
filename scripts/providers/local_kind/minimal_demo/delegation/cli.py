@@ -41,7 +41,7 @@ from ...profile import (
 from ...state import read_bounded
 from .. import bootstrap as minimal_bootstrap
 from .. import network as minimal_network
-from . import launch_gate, probe
+from . import launch_gate, probe, status_token
 from .policy import (
     ATTEMPT_LABEL,
     JOB_LABELS,
@@ -67,11 +67,9 @@ def render_namespaces(target: DelegationTarget) -> list[dict]:
     return documents
 
 
-def check_prerequisites(target: DelegationTarget) -> None:
-    desired = database_assets.storage_class(target)
-    actual = database_runtime.inventory(target, [desired]).get(reference(desired))
-    if actual is None:
-        raise ValueError("Expected existing provider local-retained StorageClass")
+def _validate_storage_class(desired: dict, actual: dict) -> None:
+    if any(actual.get(field) != desired[field] for field in ("apiVersion", "kind")):
+        raise ValueError("Expected the reviewed Kubernetes StorageClass API")
     for field in ("provisioner", "reclaimPolicy", "volumeBindingMode", "allowVolumeExpansion"):
         if desired[field] != actual.get(field):
             raise ValueError("Expected provider local-retained provisioning and Retain semantics")
@@ -85,6 +83,14 @@ def check_prerequisites(target: DelegationTarget) -> None:
         raise ValueError(
             "Retained storage exposure and placement options differ from provider contract"
         )
+
+
+def check_prerequisites(target: DelegationTarget) -> None:
+    desired = database_assets.storage_class(target)
+    actual = database_runtime.inventory(target, [desired]).get(reference(desired))
+    if actual is None:
+        raise ValueError("Expected existing provider local-retained StorageClass")
+    _validate_storage_class(desired, actual)
     for item in render_namespaces(target):
         name = item["metadata"]["name"]
         found = json.loads(kube(target, ["get", "namespace", name, "-o", "json"]))
@@ -1463,7 +1469,12 @@ def operate(
     }
 
 
-def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
+def qualify_registered(
+    target: RegisteredKindTarget,
+    incarnation: str,
+    *,
+    audit_inputs: tuple[Path, str, str, int] | None = None,
+) -> dict:
     """Exercise the neutral delegation fixture on a registered disposable baseline."""
     if not target.consumer.startswith("qual-"):
         raise ValueError("Demo delegation qualification requires a disposable qual- target")
@@ -1479,8 +1490,15 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
         *render_namespaces(target),
         resource("Namespace", foreign, None),
     ]
-    with runtime.deadline(580):
-        if database_runtime.inventory(target, [*fixtures, *render(target, operation)]):
+    # Audited recovery adds issuance, independent review and revocation before
+    # the native gate cases, which still exercise the full 120-second cutoffs.
+    with runtime.deadline(1080 if audit_inputs is not None else 580):
+        inventory = database_runtime.inventory(target, [*fixtures, *render(target, operation)])
+        if audit_inputs is not None and reference(fixtures[0]) in inventory:
+            storage = fixtures.pop(0)
+            installed = inventory.pop(reference(storage))
+            _validate_storage_class(storage, installed)
+        if inventory:
             raise ValueError("Existing demo fixtures refuse disposable qualification")
         path = minimal_network.reserve_receipt(target, capability="delegation")
         receipt = {
@@ -1494,6 +1512,11 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
             "outcome": "running",
             "installedAttemptObserverQualified": False,
             "installedAcceptance": False,
+            "statusCredential": status_token.incomplete(
+                "The registered recovery audit and installed recipient boundary are required."
+            )
+            if audit_inputs is None
+            else status_token.incomplete(),
         }
 
         def publish(phase: str) -> None:
@@ -1508,20 +1531,26 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
                 configure_recorded(target, operation, incarnation)
                 publish("delegation")
             verify_attempt_observer(target, operation, foreign, incarnation, receipt, publish)
-            with failure.phase("launch-gate", "dependency-failure"):
-                gated, interrupted, delayed = [
-                    qualification_operation(
-                        target, image, observer=observer, name=name, launch_window_seconds=120
-                    )
-                    for name in (
-                        "delegation-gated-job",
-                        "delegation-gated-interrupt",
-                        "delegation-gated-delay",
-                    )
-                ]
-                receipt["launchGate"] = probe.prove_launch_gate(
-                    target, gated, (interrupted, delayed), configure_recorded, withdraw
+            gated, interrupted, delayed = [
+                qualification_operation(
+                    target, image, observer=observer, name=name, launch_window_seconds=120
                 )
+                for name in (
+                    "delegation-gated-job",
+                    "delegation-gated-interrupt",
+                    "delegation-gated-delay",
+                )
+            ]
+            if audit_inputs is not None:
+                with failure.phase("status-credential", "dependency-failure"):
+                    qualify_status_credential(target, gated, audit_inputs, receipt, publish)
+            with failure.phase("launch-gate", "dependency-failure"):
+                receipt["launchGate"] = {
+                    **probe.prove_launch_gate(
+                        target, gated, (interrupted, delayed), configure_recorded, withdraw
+                    ),
+                    "operationDigest": gated.digest,
+                }
                 publish("launch-gate")
             with failure.phase("completion", "identity-mismatch"):
                 inspect(target, render(target))
@@ -1538,13 +1567,61 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
             raise failure.Failure(safe) from None
 
 
+def qualify_status_credential(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    audit_inputs: tuple[Path, str, str, int],
+    receipt: dict,
+    publish: Callable[[str], None],
+) -> None:
+    """Run the status credential proof inside the same registered preparation."""
+    from ... import registered_audit
+    from ...registered_qualification import QualificationTarget
+
+    policy, policy_digest, docker_host, https_port = audit_inputs
+    identity = target.reviewed_identity()
+    audited_target = QualificationTarget(
+        consumer=target.consumer,
+        docker_context="default",
+        state_root=target.directory,
+        profile="isolated-network-local",
+        https_port=https_port,
+        registration=identity["registration"],
+        cluster=target.name,
+        provider_revision=target.provider_revision or "",
+        selected_kubeconfig=target.path("kubeconfig"),
+        expected_uid=identity["kubeSystemUid"],
+        docker_host=docker_host,
+    )
+    registered_audit.qualify_status(
+        audited_target,
+        policy,
+        policy_digest,
+        operation.digest,
+        receipt["statusCredential"],
+        publish,
+    )
+
+
 def registered_main() -> int:
     """Run the capability with the registered kind launcher's lock held."""
     cancelled = Event()
     try:
-        action, consumer, cluster, registration, revision, evidence, config, uid, reviewed = (
-            sys.argv[1:]
-        )
+        (
+            action,
+            consumer,
+            cluster,
+            registration,
+            revision,
+            evidence,
+            config,
+            uid,
+            reviewed,
+            *audit,
+        ) = sys.argv[1:]
+        if audit and (action != "qualify" or len(audit) != 4):
+            raise ValueError("Audit inputs require the registered disposable qualification")
+        audit_inputs = (Path(audit[0]), audit[1], audit[2], int(audit[3])) if audit else None
         target = RegisteredKindTarget(
             consumer,
             cluster,
@@ -1560,7 +1637,13 @@ def registered_main() -> int:
         # The Bash launcher acquires the target lock on descriptor 9.
         with runtime.registered_operation(9, cancelled), redirect_stdout(sys.stderr):
             if action == "qualify" and operation is None:
-                result = qualify_registered(target, uid)
+                result = qualify_registered(target, uid, audit_inputs=audit_inputs)
+                status = result["statusCredential"]
+                result["statusCredential"] = {
+                    **status_token.incomplete(status["custodyGap"]),
+                    "neutralFixtureVerified": status.get("neutralFixtureVerified", False),
+                    "metadataAuditVerified": "audit" in status,
+                }
             else:
                 with runtime.deadline(240):
                     if action == "configure" and operation and operation.launch_window_seconds:

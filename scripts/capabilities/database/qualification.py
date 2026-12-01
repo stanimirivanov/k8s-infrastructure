@@ -100,6 +100,12 @@ def uid_delete(target: DelegationTarget, item: dict) -> None:
         "ConfigMap": "configmaps",
         "Gateway": "gateways",
         "Namespace": "namespaces",
+        "Secret": "secrets",
+        "ServiceAccount": "serviceaccounts",
+        "Role": "roles",
+        "RoleBinding": "rolebindings",
+        "ClusterRole": "clusterroles",
+        "ClusterRoleBinding": "clusterrolebindings",
     }
     metadata = item["metadata"]
     prefix = "/api/v1" if item["apiVersion"] == "v1" else "/apis/" + item["apiVersion"]

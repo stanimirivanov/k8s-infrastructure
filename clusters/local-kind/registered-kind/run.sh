@@ -183,13 +183,20 @@ collect_registered_audit() {
 # Arguments: $1 is the action, $2 the consumer, and $3 an optional private
 # reviewed operation file. Outputs JSON only after rechecking target identity.
 run_delegation() {
-  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff
+  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff watchdog=620s
+  local -a audit_inputs=() qualification_env=()
   if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
   case "$action:$#" in
     configure:2|configure:3|health:2|health:3|withdraw:3) ;;
     qualify:2)
       [[ "$consumer" == qual-* ]] && jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null ||
-        refuse 'Delegation qualification requires a reviewed disposable target and qual- consumer.' ;;
+        refuse 'Delegation qualification requires a reviewed disposable target and qual- consumer.'
+      if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+        [[ "$consumer" == "$CONSUMER" ]] || refuse 'Qualification requires the reviewed recovery consumer.'
+        check_audit_policy "$AUDIT_POLICY_PATH"
+        audit_inputs=("$AUDIT_POLICY_PATH" "$AUDIT_POLICY_SHA256" "$DOCKER_HOST" "$HTTPS_PORT")
+        watchdog=1120s
+      fi ;;
     *) refuse "$USAGE" ;;
   esac
   if [[ $# == 3 ]]; then
@@ -203,6 +210,7 @@ run_delegation() {
   prepare_plan_root
   PLAN_DIR=$PLAN_ROOT
   RUNTIME=$(mktemp -d "$PLAN_ROOT/.runtime.XXXXXX")
+  if ((${#audit_inputs[@]})); then qualification_env=("TMPDIR=$RUNTIME"); fi
   arm_runtime_cleanup
   check_managed_identity
   evidence="$PLAN_ROOT/delegation.$EXPECTED_UID"
@@ -213,9 +221,9 @@ run_delegation() {
   stage_registered_runtime
   if (
     cd -- "$RUNTIME/source" || exit
-    timeout --kill-after=5s 620s env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
+    timeout --kill-after=5s "$watchdog" env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
       UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
-      KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
+      KUBECACHEDIR="$RUNTIME/kubectl" "${qualification_env[@]}" bash -c '
         uv --no-config sync --check --locked --offline || exit
         exec uv --no-config run --locked --offline --no-sync \
           "$UV_PROJECT_ENVIRONMENT/bin/python" -I -B -c "
@@ -226,7 +234,7 @@ from scripts.providers.local_kind.minimal_demo.delegation.cli import registered_
 raise SystemExit(registered_main())
 " "$@"
       ' delegation "$action" "$consumer" "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$evidence" \
-      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$operation"
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$operation" "${audit_inputs[@]}"
   ) > "$RUNTIME/delegation.json"; then
     :
   else

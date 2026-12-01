@@ -1676,7 +1676,7 @@ exec /usr/bin/mv "$@"
     def test_root_aliases_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle()
 
-    def applied_delegation_target(self, source: str | None = None):
+    def applied_delegation_target(self, source: str | None = None, *, recovery: bool = False):
         shutil.copytree(
             REPO / "scripts",
             self.provider / "scripts",
@@ -1699,10 +1699,47 @@ exec /usr/bin/mv "$@"
             (self.provider / DELEGATION_CLI).write_text(source)
         self.provider_revision = self.commit(self.provider)
         target, environment, candidate = self.prepare_target("demo", "demo-sandbox")
+        action, consumer = "health", "demo"
+        if recovery:
+            action, consumer = "qualify", "qual-recovery"
+            declaration = environment / "targets/sandbox.json"
+            self.write_json(
+                declaration,
+                json.loads(declaration.read_text())
+                | {
+                    "profile": "kind-recovery-qualification",
+                    "consumer": consumer,
+                    "httpsPort": 18453,
+                    "audit": {
+                        "namespace": "rehearsal",
+                        "jobCreatorNamespace": "witness",
+                        "metadataUsers": ["system:serviceaccount:rehearsal:neutral-reader"],
+                    },
+                },
+            )
+            self.commit(environment)
         registration, plan = self.approved_plan("bash", target, environment, candidate)
         applied = self.apply("bash", target, plan)
         self.assertEqual(applied.returncode, 0, applied.stderr)
-        return registration, ("delegation", target, str(environment), "health", "demo")
+        return registration, ("delegation", target, str(environment), action, consumer)
+
+    def test_audited_delegation_watchdog_leaves_time_for_provider_cleanup(self):
+        _, arguments = self.applied_delegation_target(recovery=True)
+        self.write_tool(
+            "timeout",
+            """#!/bin/bash
+set -eu
+if [[ " $* " == *' UV_PROJECT_ENVIRONMENT='* ]]; then
+  printf '%s\\n' "$2" > "$0.delegation-watchdog"
+  exit 124
+fi
+exec /usr/bin/timeout "$@"
+""",
+        )
+        result = self.operation("bash", *arguments)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("watchdog expired", result.stderr)
+        self.assertEqual((self.bin / "timeout.delegation-watchdog").read_text().strip(), "1120s")
 
     def test_delegation_preserves_watchdog_and_dependency_exit_status(self):
         _, arguments = self.applied_delegation_target()
