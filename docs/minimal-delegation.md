@@ -302,6 +302,122 @@ Pods are accounted for. Close the watch and repeat the same withdrawal once
 the Job is terminal. An attempt that never recorded activation intent can be
 withdrawn as unused.
 
+### Registered read-only refresh
+
+Run one refresh from the reviewed provider checkout as the approved Linux
+operator. Use the registration key and the 64 lowercase hexadecimal digits
+from the reviewed operation digest.
+
+```sh
+just kind delegation "$TARGET" refresh "$ATTEMPT_SHA256"
+```
+
+The launcher needs Just, Bash, GNU coreutils and Linux Python 3.12 or later.
+Refresh uses a dedicated Unix stream socket and works without Docker, sudo,
+the private registry, a provider kubeconfig or a Python dependency environment.
+The request has no activation, issuance, client control or Kubernetes mutation
+verb. Access to those functions remains with the separately authorized
+Operations identities. An operator can run refresh again after the original
+invocation exits.
+
+#### Publish the handoff
+
+Operations publishes root-owned JSON outside the checkout and registry at the
+fixed path `/run/registered-kind/delegation-refresh/<owner>/<target>/`.
+Keep the authority directories root-owned and free of group or other write
+access. Give the approved operator directory traversal and group or ACL read
+access to the two regular files. Use file mode `0640` or stricter and publish
+atomic replacements. Symlinks and multiply linked files are refused.
+
+- `current.json` contains `version` (integer `1`), `target` (the registration
+  key) and `kubeSystemUid` (the current verified `kube-system` namespace UID).
+- `<attempt-sha256>.json` contains those fields and `attemptDigest` (the
+  64-digit operation digest), `operatorUid` (the authorized Linux UID),
+  `serviceUid` (the distinct status endpoint UID), and the approved absolute
+  `socket` and `receipt` paths.
+
+Keep publication synchronized with the Operations-owned target lifecycle.
+Verify the live UID using the registered provider identity before publishing.
+Invalidate `current.json` before retiring or replacing the cluster. Publish
+the replacement UID only after verifying the new registration. A historical
+attempt is refused when its bound UID differs from the current record. The
+launcher also rechecks the handoff before returning verdicts. When the endpoint
+is down, the protected current record is the source of target identity, so an
+out-of-band cluster change requires Operations to invalidate that record
+before refresh resumes.
+
+Give the approved operator connect permission on the dedicated socket, for
+example with mode `0660` and a restricted group. The approved service UID
+owns the running socket peer. The socket and receipt may be held in directories
+owned by root or the approved service UID with no group or other write
+access. Use real paths. Keep the receipt credential-free and readable by the
+approved operator without allowing operator writes, for example mode `0640`
+with the approved service UID as owner. The publisher preserves the previous
+complete receipt if an atomic replacement fails. Keep the provider checkout
+under Operations control when using its output as qualification evidence.
+
+#### Request and evidence
+
+The socket carries one line-delimited UTF-8 JSON request and reply, up to 8192
+bytes per record. The request contains `version`, `target`, `kubeSystemUid`,
+`attemptDigest` and `budgetMs`. The latter is the remaining request time in
+milliseconds. The launcher checks the local real and effective caller UID and
+checks the connected peer UID using Linux `SO_PEERCRED`. The endpoint must
+independently check the caller's kernel UID, current live cluster UID and
+reviewed attempt before returning verdicts. It must report the identity it
+verified. If it has evidence of a mismatch, return the actual binding so the
+launcher can refuse all verdicts.
+
+The reply contains the same four binding fields, `execution`, `projection`
+and `custody` (`recorded` or `write-failed`). Each verdict contains `verdict`,
+`reason` and `observedAt` (UTC date and time ending in `Z`, or null for an
+unresolved observation). Use only the following reason codes.
+
+| Verdict field | Verdict | Reason codes |
+|:--|:--|:--|
+| Execution | `exited-zero` or `exited-nonzero` | `job-terminal` |
+| Execution | `unresolved` | `job-unverified`, `job-timeout`, `job-unavailable` |
+| Projection | `verified` | `projection-verified` |
+| Projection | `unresolved` | `credential-unavailable`, `job-unverified`, `projection-reply-mismatch`, `projection-timeout`, `projection-unavailable`, `projection-unverified` |
+
+The trusted receipt uses the same binding and verdicts with `withdrawnAt`
+(UTC or null) in place of `custody`. Publish a withdrawal time only when
+Operations has verified the end of live observation.
+
+The command returns JSON with two independently evaluated verdicts and an
+`observation` field. The whole invocation has a 15-second watchdog. The
+socket can use up to 14 seconds so the launcher can check evidence and return
+a result.
+
+- `live` reports both endpoint verdicts and its separate custody result.
+  Investigate `write-failed` under Operations authority before relying on
+  a later retained result.
+- `unavailable` reports projection as unresolved. A matching receipt
+  preserves the last verified execution verdict and its observation time.
+  Missing, untrusted or mismatched receipt evidence leaves execution unresolved.
+- `withdrawn` reports the verified withdrawal time and ends live observation.
+  The historical execution verdict and its observation time remain available.
+
+A missing or invalid handoff, unexpected caller, redirected endpoint or
+mismatched reply fails without verdicts. Check the target key, current UID,
+reviewed digest, directory ownership and read/connect permissions with
+Operations. A complete invalid reply fails closed. An unavailable endpoint
+can use the retained execution verdict. Run the existing registered management
+or native Job observation separately for those lifecycles.
+
+#### Neutral qualification
+
+Run `make kind-plan-check` with the pinned Just binary for existing management
+and launcher verification. The distinct-UID refresh tests also require a Linux
+test environment where the fixture can assign temporary process and file
+identities. In an isolated environment with a disposable `/run`, select
+`KIND_REFRESH_PROOF=isolated-run` and filter the existing unittest file with
+`-k DelegationRefreshTests` to test the fixed production lookup. This is a
+qualification fixture for Operations and does not create Linux accounts,
+start a cluster, or carry a product credential. Retain the restricted UID,
+verdict/refusal outcomes, elapsed time, fixture isolation, and merged provider
+commit with the evidence used by the downstream custody proof.
+
 ### Registered qualification
 
 For the provider's neutral fixture, select a separately authorized fresh

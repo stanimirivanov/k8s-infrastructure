@@ -29,6 +29,7 @@ Commands
   bootstrap TARGET ENVIRONMENT
   collect-audit TARGET ENVIRONMENT
   delegation TARGET ENVIRONMENT configure|health|withdraw|qualify CONSUMER [OPERATION]
+  delegation TARGET refresh ATTEMPT_SHA256
   plan-destroy TARGET ENVIRONMENT
   destroy TARGET PLAN SHA256 APPROVER APPROVAL_UTC
 
@@ -70,6 +71,20 @@ export GIT_NO_LAZY_FETCH=1
 launcher=$(realpath -e -- "${BASH_SOURCE[0]}")
 launcher_dir=${launcher%/*}
 PROVIDER=$(realpath -e -- "$launcher_dir/../../..")
+
+# A refresh has a separate read-only handoff and needs no lifecycle access.
+if [[ ${1:-} == delegation && ${3:-} == refresh ]] &&
+  ! [[ ( $# == 5 || $# == 6 ) && -n ${5:-} && ${4:-} =~ ^(configure|health|withdraw|qualify)$ ]]; then
+  refresh_arguments=("${@:4}")
+  # Just supplies empty placeholders for the optional management arguments.
+  if [[ $# == 6 && -z $5 && -z $6 ]]; then refresh_arguments=("$4"); fi
+  exec timeout --signal=KILL 15s python3 -I -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from scripts.providers.local_kind.minimal_demo.delegation.refresh import main
+raise SystemExit(main(sys.argv[2:]))
+' "$PROVIDER" "$2" "${refresh_arguments[@]}"
+fi
 
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
 for library in registration plans apply argocd teardown; do
