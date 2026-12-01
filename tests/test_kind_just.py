@@ -1530,8 +1530,24 @@ class DelegationRefreshTests(unittest.TestCase):
                         outgoing.send((caller_uid, None))
                         return
                     with conn.makefile("rb") as request:
-                        payload = json.loads(request.readline())
+                        line = request.readline(8194)
+                    if len(line) > 8193 or not line.endswith(b"\n"):
+                        return
+                    try:
+                        payload = json.loads(line.decode("utf-8"))
+                    except (ValueError, RecursionError):
+                        return
                     outgoing.send((caller_uid, payload))
+                    if (
+                        not isinstance(payload, dict)
+                        or payload.keys() != self.identity.keys() | {"budgetMs"}
+                        or type(payload["version"]) is not int
+                        or any(payload[key] != value for key, value in self.identity.items())
+                        or type(payload["budgetMs"]) is not int
+                        or not 0 < payload["budgetMs"] <= 14_000
+                    ):
+                        conn.sendall(b'{"version":1,"refusal":"binding-mismatch"}\n')
+                        return
                     if wait is not None:
                         wait.wait(16)
                     if reply is not None:
@@ -1577,6 +1593,66 @@ class DelegationRefreshTests(unittest.TestCase):
     def assert_refused(self, result):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
+
+    def call_endpoint_directly(self, uid, payload=None):
+        return subprocess.run(
+            [
+                str(self.tools / "python3"),
+                "-I",
+                "-B",
+                "-c",
+                """
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+    conn.settimeout(3)
+    conn.connect(sys.argv[1])
+    request = sys.stdin.buffer.read()
+    if request:
+        conn.sendall(request + b"\\n")
+    with conn.makefile("rb") as response:
+        sys.stdout.buffer.write(response.readline(8194))
+""",
+                str(self.endpoint),
+            ],
+            input="" if payload is None else json.dumps(payload),
+            user=uid,
+            group=self.operator,
+            extra_groups=[],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=4,
+            check=True,
+        ).stdout
+
+    def test_endpoint_refuses_unapproved_uid_with_socket_access(self):
+        events, _ = self.serve(self.live_reply())
+        unauthorized_uid = self.operator + 2
+        self.assertEqual(self.call_endpoint_directly(unauthorized_uid), "")
+        self.assertTrue(events.poll(2), "endpoint saw no kernel caller")
+        self.assertEqual(events.recv(), (unauthorized_uid, None))
+
+    def test_endpoint_refuses_wrong_binding_from_approved_uid(self):
+        for changes in (
+            {"target": "other/sandbox"},
+            {"kubeSystemUid": "different-uid"},
+            {"attemptDigest": "b" * 64},
+        ):
+            with self.subTest(changes=changes):
+                events, service = self.serve(self.live_reply())
+                request = {**self.identity, "budgetMs": 1000, **changes}
+                try:
+                    self.assertEqual(
+                        json.loads(self.call_endpoint_directly(self.operator, request)),
+                        {"version": 1, "refusal": "binding-mismatch"},
+                    )
+                    self.assertTrue(events.poll(2), "endpoint saw no binding request")
+                    self.assertEqual(events.recv(), (self.operator, request))
+                finally:
+                    service.join(timeout=3)
+                    self.endpoint.unlink()
+                self.assertEqual(service.exitcode, 0)
 
     def test_refuses_missing_redirected_or_mismatched_handoff_and_wrong_operator(self):
         self.receipt_for()
@@ -1656,6 +1732,11 @@ class DelegationRefreshTests(unittest.TestCase):
                 service.join(timeout=3)
                 self.assertEqual(service.exitcode, 0)
                 self.endpoint.unlink()
+
+    def test_refuses_fallback_when_operations_invalidates_current_binding(self):
+        self.receipt_for()
+        self.current.unlink()
+        self.assert_refused(self.invoke())
 
     def test_refuses_replaced_cluster_even_without_an_endpoint(self):
         self.receipt_for()
@@ -2051,10 +2132,15 @@ exec /usr/bin/mv "$@"
                 '#!/bin/bash\nprintf "%s\\n" "$0" >> "${0%/*}/unexpected-refresh-tool"\nexit 99\n',
             )
 
-        if (REPO / DELEGATION_REFRESH).is_file():
-            refresh = self.provider / DELEGATION_REFRESH
-            refresh.parent.mkdir(parents=True)
-            shutil.copyfile(REPO / DELEGATION_REFRESH, refresh)
+        refresh = self.provider / DELEGATION_REFRESH
+        refresh.parent.mkdir(parents=True)
+        source = (REPO / DELEGATION_REFRESH).read_text(encoding="utf-8")
+        refresh.write_text(
+            source.replace(
+                "/run/registered-kind/delegation-refresh", str(self.root / "missing-handoff")
+            ),
+            encoding="utf-8",
+        )
         self.env.pop("KIND_REGISTRATIONS")
         self.env.pop("KIND_PROVIDER_MIRROR")
         for interface, arguments, message in (

@@ -223,10 +223,11 @@ inputs and target remain stable.
 
 ## Configure minimal-demo delegation
 
-After exact-plan verification, the [minimal-demo delegation procedure](minimal-delegation.md#registered-kind-targets)
-uses the same target registration, lock and kubeconfig. Run `make bootstrap`
-in the clean provider checkout at the reviewed pin, then run `just kind delegation`
-or pass `delegation` to the Bash launcher. The launcher stages the reviewed
+After exact-plan verification, the [minimal-demo delegation management procedure](minimal-delegation.md#registered-kind-targets)
+uses the same target registration, lock and kubeconfig. For `configure`,
+`health`, `withdraw` and `qualify`, run `make bootstrap` in the clean
+provider checkout at the reviewed pin. Then run the management command with
+`just kind delegation` or the Bash launcher. The launcher stages the reviewed
 Python sources and locked project metadata from the pinned commit and uses
 the prepared dependency environment offline. Qualification uses a reviewed
 disposable target and a provider-owned neutral Job to exercise the observer's
@@ -236,6 +237,10 @@ On watchdog expiry (exit 124 or 137), inspect the private delegation evidence
 path on stderr before retrying. A running child retains the target lock until
 it exits or its own watchdog stops it. An operation refusal retains its
 separate exit status and diagnostic.
+
+To inspect the execution and projection verdicts for an exact reviewed
+attempt, follow the [registered read-only refresh procedure](minimal-delegation.md#registered-read-only-refresh)
+using the approved Linux operator identity and Operations handoff.
 
 ## Qualify the Perfeng checkout profile
 

@@ -336,15 +336,19 @@ atomic replacements. Symlinks and multiply linked files are refused.
   `serviceUid` (the distinct status endpoint UID), and the approved absolute
   `socket` and `receipt` paths.
 
-Keep publication synchronized with the Operations-owned target lifecycle.
-Verify the live UID using the registered provider identity before publishing.
-Invalidate `current.json` before retiring or replacing the cluster. Publish
-the replacement UID only after verifying the new registration. A historical
-attempt is refused when its bound UID differs from the current record. The
-launcher also rechecks the handoff before returning verdicts. When the endpoint
-is down, the protected current record is the source of target identity, so an
-out-of-band cluster change requires Operations to invalidate that record
-before refresh resumes.
+Hold the existing registered target lock across live UID verification with
+the registered provider identity and atomic publication. Invalidate
+`current.json` under that lock before a registered retirement or replacement.
+Keep it invalid until the replacement UID is verified and published under the
+lock. Refresh refuses a historical attempt if the current record is missing
+or its UID differs from the attempt's UID, even with a matching retained
+receipt. The launcher rechecks the handoff before returning verdicts.
+
+When the endpoint is down, the protected current record supplies target
+identity. If a replacement bypasses the registered lifecycle while the
+endpoint is unavailable, refresh sees the last published UID until Operations
+invalidates or updates that record. Invalidate it under the target lock
+before relying on further refresh results.
 
 Give the approved operator connect permission on the dedicated socket, for
 example with mode `0660` and a restricted group. The approved service UID
@@ -365,8 +369,11 @@ milliseconds. The launcher checks the local real and effective caller UID and
 checks the connected peer UID using Linux `SO_PEERCRED`. The endpoint must
 independently check the caller's kernel UID, current live cluster UID and
 reviewed attempt before returning verdicts. It must report the identity it
-verified. If it has evidence of a mismatch, return the actual binding so the
-launcher can refuse all verdicts.
+verified. If the binding cannot be verified or differs from the request,
+return a complete refusal record such as
+`{"version":1,"refusal":"binding-mismatch"}`. The launcher refuses all
+verdicts on this response. It treats an interrupted stream before a complete
+response as an unavailable endpoint.
 
 The reply contains the same four binding fields, `execution`, `projection`
 and `custody` (`recorded` or `write-failed`). Each verdict contains `verdict`,
@@ -407,8 +414,9 @@ or native Job observation separately for those lifecycles.
 
 #### Neutral qualification
 
-Run `make kind-plan-check` with the pinned Just binary for existing management
-and launcher verification. The distinct-UID refresh tests also require a Linux
+Run `make test` for portable protocol and verdict checks. Run
+`make kind-plan-check` with the pinned Just binary for management and launcher
+verification. The distinct-UID refresh tests also require a Linux
 test environment where the fixture can assign temporary process and file
 identities. In an isolated environment with a disposable `/run`, select
 `KIND_REFRESH_PROOF=isolated-run` and filter the existing unittest file with

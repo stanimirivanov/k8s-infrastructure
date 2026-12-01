@@ -93,7 +93,7 @@ def _trusted_parent(path: Path, owners: set[int]) -> Iterator[int]:
         os.close(directory)
 
 
-def _read_record(path: Path, owners: set[int], fields: set[str]) -> dict:
+def _read_protected(path: Path, owners: set[int]) -> bytes:
     with _trusted_parent(path, owners) as directory:
         descriptor = os.open(
             path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
@@ -108,7 +108,11 @@ def _read_record(path: Path, owners: set[int], fields: set[str]) -> dict:
                 or info.st_size > MAX_DOCUMENT
             ):
                 raise InvalidEvidence()
-            return _decode(stream.read(MAX_DOCUMENT + 1), fields)
+            return stream.read(MAX_DOCUMENT + 1)
+
+
+def _read_record(path: Path, owners: set[int], fields: set[str]) -> dict:
+    return _decode(_read_protected(path, owners), fields)
 
 
 def _approved_path(value: object) -> Path:
@@ -226,29 +230,35 @@ def _request(connection: socket.socket, binding: dict, deadline: float) -> dict:
     raise InvalidEvidence()
 
 
-def _live(handoff: dict, binding: dict, deadline: float) -> dict | None:
+@contextmanager
+def _connect(handoff: dict, deadline: float) -> Iterator[socket.socket]:
     approved_uid = handoff["serviceUid"]
     path = handoff["socket"]
-    try:
-        with (
-            _trusted_parent(path, {0, approved_uid}) as directory,
-            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
+    with (
+        _trusted_parent(path, {0, approved_uid}) as directory,
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
+    ):
+        info = os.stat(path.name, follow_symlinks=False, dir_fd=directory)
+        if (
+            not stat.S_ISSOCK(info.st_mode)
+            or info.st_uid not in {0, approved_uid}
+            or info.st_mode & 0o007
         ):
-            info = os.stat(path.name, follow_symlinks=False, dir_fd=directory)
-            if (
-                not stat.S_ISSOCK(info.st_mode)
-                or info.st_uid not in {0, approved_uid}
-                or info.st_mode & 0o007
-            ):
-                raise InvalidEvidence()
-            connection.settimeout(_remaining(deadline))
-            # Anchor connect to the vetted directory. Peer credentials verify
-            # the accepting service even if it replaced its socket meanwhile.
-            connection.connect(f"/proc/self/fd/{directory}/{path.name}")
-            credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
-            _, peer_uid, _ = struct.unpack("iII", credentials)
-            if peer_uid != approved_uid:
-                raise InvalidEvidence()
+            raise InvalidEvidence()
+        connection.settimeout(_remaining(deadline))
+        # Anchor connect to the vetted directory. Peer credentials verify
+        # the accepting service even if it replaced its socket meanwhile.
+        connection.connect(f"/proc/self/fd/{directory}/{path.name}")
+        credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+        _, peer_uid, _ = struct.unpack("iII", credentials)
+        if peer_uid != approved_uid:
+            raise InvalidEvidence()
+        yield connection
+
+
+def _live(handoff: dict, binding: dict, deadline: float) -> dict | None:
+    try:
+        with _connect(handoff, deadline) as connection:
             try:
                 reply = _request(connection, binding, deadline)
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):

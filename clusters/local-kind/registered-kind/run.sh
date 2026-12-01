@@ -36,8 +36,12 @@ Commands
 TARGET is an owner/target key. ENVIRONMENT is the reviewed environment
 checkout. CANDIDATE is the private registration JSON file.
 
-Set KIND_REGISTRATIONS to the private Operations registry. For plan and
-plan-destroy, set KIND_PROVIDER_MIRROR to the qualified local provider mirror.
+For lifecycle and delegation management commands, set KIND_REGISTRATIONS to
+the private Operations registry. For plan and plan-destroy, set
+KIND_PROVIDER_MIRROR to the qualified local provider mirror.
+
+Delegation refresh uses the approved Operations handoff and Linux operator
+UID. See Registered read-only refresh in docs/minimal-delegation.md.
 
 Apply and destroy need separate approval for the absolute PLAN path and its
 exact SHA256. Use YYYY-MM-DDTHH:MM:SSZ for APPROVAL_UTC. Use verify with the
@@ -72,9 +76,18 @@ launcher=$(realpath -e -- "${BASH_SOURCE[0]}")
 launcher_dir=${launcher%/*}
 PROVIDER=$(realpath -e -- "$launcher_dir/../../..")
 
+# Recognize the management form even when its environment is named refresh.
+is_delegation_management_form() {
+  [[ $# == 2 || $# == 3 ]] || return 1
+  case "$1" in
+    configure|health|withdraw|qualify) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # A refresh has a separate read-only handoff and needs no lifecycle access.
 if [[ ${1:-} == delegation && ${3:-} == refresh ]] &&
-  ! [[ ( $# == 5 || $# == 6 ) && -n ${5:-} && ${4:-} =~ ^(configure|health|withdraw|qualify)$ ]]; then
+  ! { [[ -n ${5:-} ]] && is_delegation_management_form "${@:4}"; }; then
   refresh_arguments=("${@:4}")
   # Just supplies empty placeholders for the optional management arguments.
   if [[ $# == 6 && -z $5 && -z $6 ]]; then refresh_arguments=("$4"); fi
@@ -200,12 +213,13 @@ collect_registered_audit() {
 run_delegation() {
   local action=$1 consumer=$2 operation=${3:-} evidence status cutoff
   if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
-  case "$action:$#" in
-    configure:2|configure:3|health:2|health:3|withdraw:3) ;;
-    qualify:2)
+  is_delegation_management_form "$@" || refuse "$USAGE"
+  case "$action" in
+    withdraw) [[ $# == 3 ]] || refuse "$USAGE" ;;
+    qualify)
+      [[ $# == 2 ]] || refuse "$USAGE"
       [[ "$consumer" == qual-* ]] && jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null ||
         refuse 'Delegation qualification requires a reviewed disposable target and qual- consumer.' ;;
-    *) refuse "$USAGE" ;;
   esac
   if [[ $# == 3 ]]; then
     private_file "$operation"
