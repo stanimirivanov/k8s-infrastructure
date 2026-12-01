@@ -11,6 +11,8 @@ from ...kube.objects import reference as reference
 from .config import LABEL, Delegation, labels, selection
 from .policy import admission, binding, delegated_roles, resource, stamp
 
+ARGO_CD_RESPECT_RBAC = "normal"
+
 
 def render(
     delegation: Delegation,
@@ -100,7 +102,12 @@ def controllers(
                     raise ValueError("Unexpected upstream role subject")
                 subject["namespace"] = namespace
         if kind in {"Deployment", "StatefulSet"}:
-            pod = item["spec"]["template"]["spec"]
+            template = item["spec"]["template"]
+            if not workflows and name == "argocd-application-controller":
+                # Argo CD reads this setting when it constructs the cluster cache.
+                annotations = template.setdefault("metadata", {}).setdefault("annotations", {})
+                annotations["k8s-infrastructure.io/argocd-respect-rbac"] = ARGO_CD_RESPECT_RBAC
+            pod = template["spec"]
             pod["nodeSelector"] = {
                 LABEL: delegation.consumer,
                 "k8s-infrastructure.io/role": "worker",
@@ -154,6 +161,7 @@ def controllers(
                     {
                         "admin.enabled": "false",
                         "users.anonymous.enabled": "false",
+                        "resource.respectRBAC": ARGO_CD_RESPECT_RBAC,
                         "application.sync.requireOverridePrivilegeForRevisionSync": "true",
                         "accounts.release-releaser": "apiKey",
                         "accounts.release-viewer": "apiKey",
