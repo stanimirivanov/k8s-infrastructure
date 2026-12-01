@@ -103,7 +103,10 @@ check_plan_shape() {
 # Outputs: Expected node topology JSON on STDOUT.
 # Returns: 0 on match, nonzero on any difference.
 check_profile_topology() {
-  jq -ce --arg profile "$PROFILE" --arg cluster "$CLUSTER" --argjson port "${HTTPS_PORT:-null}" '
+  local port=null
+  # Only the checkout topology compares a listener with the reviewed port.
+  if [[ "$PROFILE" == kind-perfeng-checkout ]]; then port=$HTTPS_PORT; fi
+  jq -ce --arg profile "$PROFILE" --arg cluster "$CLUSTER" --argjson port "$port" '
     if $profile == "kind-perfeng-checkout" then
       select(.networking.disable_default_cni == true and .networking.kube_proxy_mode == "none"
         and .wait_for_ready == 0 and .wait_for_nodes_ready == false)
