@@ -352,6 +352,27 @@ class DelegatedArgoTests(unittest.TestCase):
             "templateReferencing: Secure\n",
         )
 
+    def test_delegated_discovery_respects_existing_rbac(self):
+        _, documents = render(self.delegation, fixture_assets())
+        objects = {reference(item): item for item in documents}
+        settings = objects["ConfigMap", "argocd-cm", self.delegation.gitops]["data"]
+        self.assertEqual(settings.get("resource.respectRBAC"), "normal")
+        controller = objects["StatefulSet", "argocd-application-controller", self.delegation.gitops]
+        annotations = controller["spec"]["template"].get("metadata", {}).get("annotations", {})
+        self.assertEqual(annotations.get("k8s-infrastructure.io/argocd-respect-rbac"), "normal")
+
+        registration = objects["Secret", "delegated-in-cluster", self.delegation.gitops][
+            "stringData"
+        ]
+        self.assertEqual(registration["namespaces"], "consumer-a-apps,consumer-a-releases")
+        self.assertEqual(registration["clusterResources"], "false")
+
+        workload_rules = objects["Role", "delegated-argocd", "consumer-a-apps"]["rules"]
+        self.assertEqual(
+            [rule["resources"] for rule in workload_rules if "apps" in rule["apiGroups"]],
+            [["deployments", "replicasets", "statefulsets", "daemonsets"]],
+        )
+
     def test_inventory_refuses_foreign_and_incompatible_shared_apis(self):
         shared, _ = render(self.delegation, fixture_assets())
         expected = shared[0]

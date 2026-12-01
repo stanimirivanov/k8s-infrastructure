@@ -51,6 +51,13 @@ reconcile application Secrets there; Workflows controllers/executors cannot read
 those namespaces. Later artifact/evidence credentials belong to the consumer's
 release boundary, not an application database credential reused for recovery.
 
+Delegated Argo CD sets `resource.respectRBAC: "normal"` so a denied list request
+for a kind outside the namespace's grants, such as `ControllerRevision` in an
+application namespace, does not fail cluster discovery. This mode uses the list
+response without a `SelfSubjectAccessReview`. Kubernetes RBAC still authorizes
+each request, and the AppProject still limits reconciliation.
+[Argo CD RBAC-aware discovery](https://argo-cd.readthedocs.io/en/release-3.5/operator-manual/declarative-setup/#auto-respect-rbac-for-controller)
+
 ## Commands and offline preview
 
 Use an operator-private state root and reviewed delegation file outside Git.
@@ -190,6 +197,10 @@ request. Do not force-remove workflow finalizers to work around a policy defect.
   never apply competing versions or delete CRDs as repair.
 - **Admission warnings/pending:** stop before release roles; inspect compilation.
   Do not disable failurePolicy or change to audit-only.
+- **Argo CD discovery reports a denied list:** check the reviewed provider
+  revision and the application controller rollout. The controller reads the
+  setting when it creates its cache, so provider apply rolls the application
+  controller when the discovery setting changes.
 - **Apply/rollout/capacity failure:** retain state, diagnose and retry identical
   reviewed inputs. No forced conflict, limit increase, rotation or auto-delete.
   First-time shared APIs are installed sequentially, with a bounded 120-second
