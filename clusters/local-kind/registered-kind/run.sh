@@ -183,7 +183,7 @@ collect_registered_audit() {
 # Arguments: $1 is the action, $2 the consumer, and $3 an optional private
 # reviewed operation file. Outputs JSON only after rechecking target identity.
 run_delegation() {
-  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff
+  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff watchdog=620s
   local -a audit_inputs=() qualification_env=()
   if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
   case "$action:$#" in
@@ -195,6 +195,7 @@ run_delegation() {
         [[ "$consumer" == "$CONSUMER" ]] || refuse 'Qualification requires the reviewed recovery consumer.'
         check_audit_policy "$AUDIT_POLICY_PATH"
         audit_inputs=("$AUDIT_POLICY_PATH" "$AUDIT_POLICY_SHA256" "$DOCKER_HOST" "$HTTPS_PORT")
+        watchdog=1120s
       fi ;;
     *) refuse "$USAGE" ;;
   esac
@@ -220,7 +221,7 @@ run_delegation() {
   stage_registered_runtime
   if (
     cd -- "$RUNTIME/source" || exit
-    timeout --kill-after=5s 620s env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
+    timeout --kill-after=5s "$watchdog" env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
       UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
       KUBECACHEDIR="$RUNTIME/kubectl" "${qualification_env[@]}" bash -c '
         uv --no-config sync --check --locked --offline || exit

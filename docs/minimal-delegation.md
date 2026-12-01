@@ -356,6 +356,10 @@ Issuance, delivery, retirement and audit finish during reviewed preparation
 before the gated launch starts. The private receipt records the same reviewed
 operation digest for the status proof and the gated launch. The Job launch
 window stays at 120 seconds and starts from the original observer binding.
+The audited rehearsal has a 1,080-second overall deadline to cover credential
+preparation and the full native cutoff checks. The registered launcher caps
+it at 1,120 seconds, allowing for startup and bounded cleanup. The baseline
+rehearsal retains its 580-second deadline and 620-second launcher watchdog.
 
 The neutral child inherits one Unix socket and authenticates its request with
 kernel-supplied process credentials. The fixture checks refusal for a sibling

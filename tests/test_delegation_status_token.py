@@ -386,6 +386,7 @@ class RegisteredStatusPreparationTests(unittest.TestCase):
 
     def test_audits_the_same_attempt_before_the_launch_gate(self):
         completed = []
+        elapsed = 0
 
         def audit(_target, _policy, _digest, attempt, receipt, publish):
             receipt.update(review={"operationDigest": attempt}, audit={})
@@ -393,12 +394,17 @@ class RegisteredStatusPreparationTests(unittest.TestCase):
             publish("status-audited")
 
         def gate(_target, operation, other_attempts, _configure, _withdraw):
+            nonlocal elapsed
             self.assertEqual(operation.launch_window_seconds, 120)
             self.assertEqual([a.launch_window_seconds for a in other_attempts], [120, 120])
             self.assertEqual(completed, [("audited", operation.digest)])
+            # The live run reached delayed readiness after more than eight minutes.
+            elapsed = 498
+            self.assertEqual(runtime.remaining_timeout(120), 120)
             return {"normal": {"jobUID": "original-job-uid"}}
 
         with (
+            patch.object(runtime.time, "monotonic", side_effect=lambda: elapsed),
             patch.object(
                 cli.database_runtime,
                 "inventory",

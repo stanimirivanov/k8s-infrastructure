@@ -1490,7 +1490,9 @@ def qualify_registered(
         *render_namespaces(target),
         resource("Namespace", foreign, None),
     ]
-    with runtime.deadline(580):
+    # Audited recovery adds issuance, independent review and revocation before
+    # the native gate cases, which still exercise the full 120-second cutoffs.
+    with runtime.deadline(1080 if audit_inputs is not None else 580):
         inventory = database_runtime.inventory(target, [*fixtures, *render(target, operation)])
         if audit_inputs is not None and reference(fixtures[0]) in inventory:
             storage = fixtures.pop(0)
