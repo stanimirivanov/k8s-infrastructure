@@ -3,11 +3,15 @@
 import hashlib
 import io
 import json
+import multiprocessing
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
+import time
 import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +28,7 @@ PERFENG_CHECKOUT = Path("clusters/local-kind/kind-perfeng-checkout")
 REGISTERED_LIFECYCLE = Path("clusters/local-kind/registered-kind")
 REGISTERED_LAUNCHER = REGISTERED_LIFECYCLE / "run.sh"
 DELEGATION_CLI = Path("scripts/providers/local_kind/minimal_demo/delegation/cli.py")
+DELEGATION_REFRESH = DELEGATION_CLI.with_name("refresh.py")
 QUALIFIED_PROVIDER_REVISION = "4366ea8bafea40fb61ef585da5da012c54ef407e"
 PRE_EXTRACTION_REVISION = "192d18d457fb898fdd47a5ac5463f90aadb89d4b"
 REGISTERED_TOOLS = (
@@ -1386,6 +1391,418 @@ class KindJustTests(unittest.TestCase):
             self.assertIn("sending signal KILL", evidence)
 
 
+@unittest.skipUnless(JUST and os.geteuid() == 0, "needs pinned Just and Linux test UIDs")
+class DelegationRefreshTests(unittest.TestCase):
+    operator = 22601
+    service = 22602
+    target = "neutral/sandbox"
+    digest = "a" * 64
+    identity = {
+        "version": 1,
+        "target": target,
+        "kubeSystemUid": "neutral-cluster-uid",
+        "attemptDigest": digest,
+    }
+    execution = {
+        "verdict": "exited-zero",
+        "reason": "job-terminal",
+        "observedAt": "2026-12-01T22:00:00Z",
+    }
+    projection = {
+        "verdict": "verified",
+        "reason": "projection-verified",
+        "observedAt": "2026-12-01T22:00:01Z",
+    }
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="kr-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.root.chmod(0o755)
+        self.checkout = self.root / "provider"
+        self.checkout.mkdir()
+        shutil.copyfile(REPO / "justfile", self.checkout / "justfile")
+        shutil.copytree(REPO / REGISTERED_LIFECYCLE, self.checkout / REGISTERED_LIFECYCLE)
+        self.registry = self.root / "private-registry"
+        self.registry.mkdir(mode=0o700)
+        self.tools = self.root / "tools"
+        self.tools.mkdir()
+        self.just = self.tools / "just"
+        shutil.copyfile(JUST or "just", self.just)
+        self.just.chmod(0o755)
+        for tool in ("bash", "python3", "realpath", "timeout"):
+            self.tools.joinpath(tool).symlink_to(shutil.which(tool) or "")
+        handoff_root = self.root / "handoff"
+        if os.environ.get("KIND_REFRESH_PROOF") == "isolated-run":
+            handoff_root = Path("/run/registered-kind/delegation-refresh")
+            self.target = f"neutral-{self.root.name.replace('_', '')}/sandbox"
+            self.identity = {**self.identity, "target": self.target}
+        self.handoff = handoff_root / self.target
+        self.handoff.mkdir(parents=True, exist_ok=False)
+        if handoff_root.is_relative_to(Path("/run")):
+            self.addCleanup(shutil.rmtree, self.handoff.parent)
+        if (REPO / DELEGATION_REFRESH).is_file():
+            shutil.copytree(
+                REPO / "scripts",
+                self.checkout / "scripts",
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
+            if not handoff_root.is_relative_to(Path("/run")):
+                refresh = self.checkout / DELEGATION_REFRESH
+                source = refresh.read_text(encoding="utf-8")
+                refresh.write_text(
+                    source.replace("/run/registered-kind/delegation-refresh", str(handoff_root)),
+                    encoding="utf-8",
+                )
+        self.endpoint = self.root / "runtime" / "s"
+        self.endpoint.parent.mkdir(mode=0o755)
+        os.chown(self.endpoint.parent, self.service, self.operator)
+        self.receipt = self.root / "receipt.json"
+        self.current = self.handoff / "current.json"
+        self.attempt = self.handoff / f"{self.digest}.json"
+        self.publish(self.current, {k: v for k, v in self.identity.items() if k != "attemptDigest"})
+        self.publish(
+            self.attempt,
+            {
+                **self.identity,
+                "operatorUid": self.operator,
+                "serviceUid": self.service,
+                "socket": str(self.endpoint),
+                "receipt": str(self.receipt),
+            },
+        )
+
+    def publish(self, path: Path, value: dict):
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(value), encoding="utf-8")
+        os.chown(temporary, 0, self.operator)
+        temporary.chmod(0o640)
+        temporary.replace(path)
+
+    def invoke(self, *, uid=None, digest=None, extra=()):
+        user = self.operator if uid is None else uid
+        registry = str(self.registry)
+        # An empty supplementary group list drops all host group authority.
+        return subprocess.run(
+            [
+                str(self.just),
+                "kind",
+                "delegation",
+                self.target,
+                "refresh",
+                digest or self.digest,
+                *extra,
+            ],
+            cwd=self.checkout,
+            env={"PATH": str(self.tools), "HOME": str(self.root), "KIND_REGISTRATIONS": registry},
+            user=user,
+            group=self.operator,
+            extra_groups=[],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=17,
+            check=False,
+        )
+
+    def serve(self, reply, *, wait=None):
+        context = multiprocessing.get_context("fork")
+        events, outgoing = context.Pipe(duplex=False)
+        self.addCleanup(events.close)
+
+        def listen():
+            os.setgroups([])
+            os.setgid(self.operator)
+            os.setuid(self.service)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                listener.bind(str(self.endpoint))
+                self.endpoint.chmod(0o660)
+                listener.listen(1)
+                listener.settimeout(16)
+                outgoing.send("ready")
+                conn, _ = listener.accept()
+                with conn:
+                    conn.settimeout(16)
+                    _, caller_uid, _ = struct.unpack(
+                        "3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                    )
+                    # Match the caller the same way a status endpoint must.
+                    if caller_uid != self.operator:
+                        outgoing.send((caller_uid, None))
+                        return
+                    with conn.makefile("rb") as request:
+                        line = request.readline(8194)
+                    if len(line) > 8193 or not line.endswith(b"\n"):
+                        return
+                    try:
+                        payload = json.loads(line.decode("utf-8"))
+                    except (ValueError, RecursionError):
+                        return
+                    outgoing.send((caller_uid, payload))
+                    if (
+                        not isinstance(payload, dict)
+                        or payload.keys() != self.identity.keys() | {"budgetMs"}
+                        or type(payload["version"]) is not int
+                        or any(payload[key] != value for key, value in self.identity.items())
+                        or type(payload["budgetMs"]) is not int
+                        or not 0 < payload["budgetMs"] <= 14_000
+                    ):
+                        conn.sendall(b'{"version":1,"refusal":"binding-mismatch"}\n')
+                        return
+                    if wait is not None:
+                        wait.wait(16)
+                    if reply is not None:
+                        conn.sendall(json.dumps(reply).encode() + b"\n")
+
+        process = context.Process(target=listen, daemon=True)
+        process.start()
+        self.addCleanup(self.stop_service, process)
+        outgoing.close()
+        self.assertTrue(events.poll(3), "neutral refresh endpoint did not become ready")
+        self.assertEqual(events.recv(), "ready")
+        return events, process
+
+    @staticmethod
+    def stop_service(process):
+        process.join(timeout=0.1)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=3)
+        process.close()
+
+    def receipt_for(self, **changes):
+        self.publish(
+            self.receipt,
+            {
+                **self.identity,
+                "execution": self.execution,
+                "projection": self.projection,
+                "withdrawnAt": None,
+                **changes,
+            },
+        )
+
+    def live_reply(self, **changes):
+        return {
+            **self.identity,
+            "execution": self.execution,
+            "projection": self.projection,
+            "custody": "recorded",
+            **changes,
+        }
+
+    def assert_refused(self, result):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+    def call_endpoint_directly(self, uid, payload=None):
+        return subprocess.run(
+            [
+                str(self.tools / "python3"),
+                "-I",
+                "-B",
+                "-c",
+                """
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+    conn.settimeout(3)
+    conn.connect(sys.argv[1])
+    request = sys.stdin.buffer.read()
+    if request:
+        conn.sendall(request + b"\\n")
+    with conn.makefile("rb") as response:
+        sys.stdout.buffer.write(response.readline(8194))
+""",
+                str(self.endpoint),
+            ],
+            input="" if payload is None else json.dumps(payload),
+            user=uid,
+            group=self.operator,
+            extra_groups=[],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=4,
+            check=True,
+        ).stdout
+
+    def test_endpoint_refuses_unapproved_uid_with_socket_access(self):
+        events, _ = self.serve(self.live_reply())
+        unauthorized_uid = self.operator + 2
+        self.assertEqual(self.call_endpoint_directly(unauthorized_uid), "")
+        self.assertTrue(events.poll(2), "endpoint saw no kernel caller")
+        self.assertEqual(events.recv(), (unauthorized_uid, None))
+
+    def test_endpoint_refuses_wrong_binding_from_approved_uid(self):
+        for changes in (
+            {"target": "other/sandbox"},
+            {"kubeSystemUid": "different-uid"},
+            {"attemptDigest": "b" * 64},
+        ):
+            with self.subTest(changes=changes):
+                events, service = self.serve(self.live_reply())
+                request = {**self.identity, "budgetMs": 1000, **changes}
+                try:
+                    self.assertEqual(
+                        json.loads(self.call_endpoint_directly(self.operator, request)),
+                        {"version": 1, "refusal": "binding-mismatch"},
+                    )
+                    self.assertTrue(events.poll(2), "endpoint saw no binding request")
+                    self.assertEqual(events.recv(), (self.operator, request))
+                finally:
+                    service.join(timeout=3)
+                    self.endpoint.unlink()
+                self.assertEqual(service.exitcode, 0)
+
+    def test_refuses_missing_redirected_or_mismatched_handoff_and_wrong_operator(self):
+        self.receipt_for()
+        original = json.loads(self.attempt.read_text(encoding="utf-8"))
+        self.assert_refused(self.invoke(uid=self.operator + 2))
+        self.assert_refused(self.invoke(digest="b" * 64))
+        self.assert_refused(self.invoke(extra=(str(self.receipt),)))
+
+        self.attempt.unlink()
+        self.assert_refused(self.invoke())
+        redirected = self.handoff / "redirected.json"
+        self.publish(redirected, original)
+        self.attempt.symlink_to(redirected)
+        self.assert_refused(self.invoke())
+        self.attempt.unlink()
+
+        for changes in (
+            {"target": "other/sandbox"},
+            {"kubeSystemUid": "different-uid"},
+            {"attemptDigest": "b" * 64},
+        ):
+            with self.subTest(changes=changes):
+                self.publish(self.attempt, {**original, **changes})
+                self.assert_refused(self.invoke())
+        self.publish(self.attempt, original)
+        self.attempt.chmod(0o660)
+        self.assert_refused(self.invoke())
+
+    def test_unavailable_endpoint_leaves_only_matching_retained_execution_resolved(self):
+        self.receipt_for()
+        original = self.receipt.read_bytes()
+
+        started = time.monotonic()
+        result = self.invoke()
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdicts = json.loads(result.stdout)
+        self.assertEqual(verdicts["execution"], self.execution)
+        self.assertEqual(verdicts["projection"]["verdict"], "unresolved")
+        self.assertEqual(verdicts["observation"], "unavailable")
+        self.assertEqual(self.receipt.read_bytes(), original)
+
+        self.receipt_for(attemptDigest="b" * 64)
+        for missing in (False, True):
+            with self.subTest(missing=missing):
+                if missing:
+                    self.receipt.unlink()
+                result = self.invoke()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                verdicts = json.loads(result.stdout)
+                self.assertEqual(verdicts["execution"]["verdict"], "unresolved")
+                self.assertEqual(verdicts["projection"]["verdict"], "unresolved")
+
+    def test_verified_withdrawal_ends_live_observation(self):
+        withdrawn = "2026-12-01T22:02:00Z"
+        self.receipt_for(withdrawnAt=withdrawn)
+        # A stale path must not be used once withdrawal has been verified.
+        self.endpoint.symlink_to("/non-existent")
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdicts = json.loads(result.stdout)
+        self.assertEqual(verdicts["execution"], self.execution)
+        self.assertEqual(verdicts["projection"]["verdict"], "unresolved")
+        self.assertEqual(verdicts["observation"], "withdrawn")
+        self.assertEqual(verdicts["withdrawnAt"], withdrawn)
+
+    def test_refuses_endpoint_mismatch_despite_matching_retained_execution(self):
+        self.receipt_for()
+        for changes in (
+            {"kubeSystemUid": "replacement-cluster-uid"},
+            {"attemptDigest": "b" * 64},
+            {"execution": {**self.execution, "reason": "unrecognized-payload"}},
+        ):
+            with self.subTest(changes=changes):
+                _, service = self.serve(self.live_reply(**changes))
+                self.assert_refused(self.invoke())
+                service.join(timeout=3)
+                self.assertEqual(service.exitcode, 0)
+                self.endpoint.unlink()
+
+    def test_refuses_fallback_when_operations_invalidates_current_binding(self):
+        self.receipt_for()
+        self.current.unlink()
+        self.assert_refused(self.invoke())
+
+    def test_refuses_replaced_cluster_even_without_an_endpoint(self):
+        self.receipt_for()
+        current = json.loads(self.current.read_text(encoding="utf-8"))
+        self.publish(self.current, {**current, "kubeSystemUid": "replacement-cluster-uid"})
+        self.assert_refused(self.invoke())
+
+    def test_refuses_cluster_replacement_during_a_live_refresh(self):
+        current = json.loads(self.current.read_text(encoding="utf-8"))
+        release = multiprocessing.get_context("fork").Event()
+        events, _ = self.serve(self.live_reply(), wait=release)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            invocation = executor.submit(self.invoke)
+            try:
+                self.assertTrue(events.poll(3), "endpoint saw no approved caller")
+                self.publish(self.current, {**current, "kubeSystemUid": "replacement-cluster-uid"})
+            finally:
+                release.set()
+            self.assert_refused(invocation.result())
+
+    def test_endpoint_lost_before_reply_uses_the_retained_execution(self):
+        self.receipt_for()
+        self.serve(None)
+
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdicts = json.loads(result.stdout)
+        self.assertEqual(verdicts["execution"], self.execution)
+        self.assertEqual(verdicts["projection"]["verdict"], "unresolved")
+        self.assertEqual(verdicts["observation"], "unavailable")
+
+    def test_silent_endpoint_returns_retained_execution_within_the_refresh_budget(self):
+        self.receipt_for()
+        release = multiprocessing.get_context("fork").Event()
+        self.serve(None, wait=release)
+        started = time.monotonic()
+        try:
+            result = self.invoke()
+        finally:
+            release.set()
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdicts = json.loads(result.stdout)
+        self.assertEqual(verdicts["execution"], self.execution)
+        self.assertEqual(verdicts["projection"]["verdict"], "unresolved")
+
+    def test_approved_restricted_caller_gets_separate_verdicts(self):
+        reply = self.live_reply(custody="write-failed")
+        events, _ = self.serve(reply)
+
+        started = time.monotonic()
+        result = self.invoke()
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        verdicts = json.loads(result.stdout)
+        self.assertEqual(verdicts, {**reply, "observation": "live"})
+        self.assertTrue(events.poll(2), "endpoint saw no approved caller")
+        caller, request = events.recv()
+        self.assertEqual(caller, self.operator)
+        time_budget = request.pop("budgetMs")
+        self.assertGreater(time_budget, 0)
+        self.assertLess(time_budget, 15_000)
+        self.assertEqual(request, self.identity)
+
+
 @unittest.skipUnless(JUST, "set KIND_TEST_JUST to the pinned Linux AMD64 just binary")
 class RegisteredKindTests(unittest.TestCase):
     def setUp(self):
@@ -1540,8 +1957,8 @@ exec /usr/bin/mv "$@"
             checkout, "fetch", "--depth=1", "--update-shallow", "--no-tags", str(source), revision
         )
 
-    def prepare_target(self, owner: str, cluster: str):
-        directory = self.root / f"{owner} environment"
+    def prepare_target(self, owner: str, cluster: str, *, environment_name: str | None = None):
+        directory = self.root / (environment_name or f"{owner} environment")
         directory.mkdir()
         self.git(directory, "init", "-q")
         declaration = directory / "targets" / "sandbox.json"
@@ -1676,7 +2093,9 @@ exec /usr/bin/mv "$@"
     def test_root_aliases_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle()
 
-    def applied_delegation_target(self, source: str | None = None):
+    def applied_delegation_target(
+        self, source: str | None = None, *, environment_name: str | None = None
+    ):
         shutil.copytree(
             REPO / "scripts",
             self.provider / "scripts",
@@ -1698,11 +2117,51 @@ exec /usr/bin/mv "$@"
         if source is not None:
             (self.provider / DELEGATION_CLI).write_text(source)
         self.provider_revision = self.commit(self.provider)
-        target, environment, candidate = self.prepare_target("demo", "demo-sandbox")
+        target, environment, candidate = self.prepare_target(
+            "demo", "demo-sandbox", environment_name=environment_name
+        )
         registration, plan = self.approved_plan("bash", target, environment, candidate)
         applied = self.apply("bash", target, plan)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         return registration, ("delegation", target, str(environment), "health", "demo")
+
+    def test_delegation_refresh_refuses_without_entering_the_private_lifecycle(self):
+        for tool in ("docker", "git", "kind", "kubectl", "tofu", "uv", "sudo", "systemctl"):
+            self.write_tool(
+                tool,
+                '#!/bin/bash\nprintf "%s\\n" "$0" >> "${0%/*}/unexpected-refresh-tool"\nexit 99\n',
+            )
+
+        refresh = self.provider / DELEGATION_REFRESH
+        refresh.parent.mkdir(parents=True)
+        source = (REPO / DELEGATION_REFRESH).read_text(encoding="utf-8")
+        refresh.write_text(
+            source.replace(
+                "/run/registered-kind/delegation-refresh", str(self.root / "missing-handoff")
+            ),
+            encoding="utf-8",
+        )
+        self.env.pop("KIND_REGISTRATIONS")
+        self.env.pop("KIND_PROVIDER_MIRROR")
+        for interface, arguments, message in (
+            (
+                "just",
+                ("kind", "delegation", "demo/sandbox", "refresh", "a" * 64),
+                "Operations refresh handoff",
+            ),
+            ("bash", ("delegation", "demo/sandbox", "refresh"), "reviewed attempt SHA256"),
+            (
+                "bash",
+                ("delegation", "demo/sandbox", "refresh", "a" * 64, "/redirected"),
+                "reviewed attempt SHA256",
+            ),
+        ):
+            with self.subTest(interface=interface, arguments=arguments):
+                result = self.operation(interface, *arguments)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(message, result.stderr)
+        self.assertFalse((self.bin / "unexpected-refresh-tool").exists())
 
     def test_delegation_preserves_watchdog_and_dependency_exit_status(self):
         _, arguments = self.applied_delegation_target()
@@ -1818,7 +2277,7 @@ exec "$@"
         self.assertIn("unreviewed", source.read_text())
 
     def test_delegation_requires_the_registered_uid_and_runs_under_the_target_lock(self):
-        registration, arguments = self.applied_delegation_target()
+        registration, arguments = self.applied_delegation_target(environment_name="refresh")
         record = json.loads(registration.read_text())
         self.write_tool(
             "uv",
@@ -1858,6 +2317,23 @@ printf 'invoked\n' >> "$0.called"
                 result = self.operation(interface, *command)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), {"outcome": "observed"})
+
+        relative = (*arguments[:2], "refresh", *arguments[3:])
+        operation_file = self.root / "reviewed attempt with spaces.json"
+        self.write_json(operation_file, {})
+        for args in (relative, (*relative, str(operation_file))):
+            result = self.command(
+                JUST or "just",
+                "--justfile",
+                str(self.provider / "justfile"),
+                "--working-directory",
+                str(self.root),
+                "kind",
+                *args,
+                cwd=self.root,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {"outcome": "observed"})
 
     def test_namespaced_recipes_forward_lifecycle_arguments_and_results(self):
         self.assert_just_lifecycle("kind")

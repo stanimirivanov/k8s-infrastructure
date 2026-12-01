@@ -26,9 +26,9 @@ bootstrap TARGET ENVIRONMENT: (_kind launcher "bootstrap" TARGET ENVIRONMENT)
 [group: 'Qualification evidence']
 collect-audit TARGET ENVIRONMENT: (_kind launcher "collect-audit" TARGET ENVIRONMENT)
 
-# Configure, inspect, withdraw or qualify minimal-demo delegation
+# Delegation TARGET ENVIRONMENT ACTION CONSUMER [OPERATION] or TARGET refresh ATTEMPT_SHA256
 [group: 'Delegation']
-delegation TARGET ENVIRONMENT ACTION CONSUMER OPERATION="": (_kind launcher "delegation" TARGET ENVIRONMENT ACTION CONSUMER OPERATION)
+delegation TARGET ENVIRONMENT_OR_REFRESH ACTION_OR_DIGEST="" CONSUMER="" OPERATION="": (_kind launcher "delegation" TARGET ENVIRONMENT_OR_REFRESH ACTION_OR_DIGEST CONSUMER OPERATION)
 
 # Save a distinct encrypted destroy plan for a disposable registered target
 [group: 'Teardown']
