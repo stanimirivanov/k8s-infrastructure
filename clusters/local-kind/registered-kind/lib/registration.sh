@@ -162,7 +162,8 @@ load_registration() {
     and (if has("kubeSystemUid") then (.kubeSystemUid | strings | test("^[a-zA-Z0-9][a-zA-Z0-9-]*$")) else true end)
     and (if has("qualification") then (.qualification |
       (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
-      and ((keys == ["consumer", "httpsPort"] and .consumer == "perfeng-checkout") or (
+      and ((keys == ["consumer", "httpsPort"] and .consumer == "perfeng-checkout"
+        and (.httpsPort >= 11000 and .httpsPort <= 29999)) or (
         (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
         and (if has("approvedTemplates") then (.approvedTemplates | type == "array") else true end)
         and (.consumer | strings | test("^[a-z][a-z0-9-]{0,30}[a-z0-9]$"))
@@ -481,7 +482,7 @@ read_reviewed_inputs() {
       elif .profile == "kind-perfeng-checkout" then
         keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"]
         and .disposable == true and .clusterName != "perfeng-local"
-        and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
+        and (.httpsPort | numbers | . == floor and . >= 11000 and . <= 29999)
       elif .profile == "kind-recovery-qualification" then
         (del(.approvedTemplates) | keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"])
         and .disposable == true

@@ -55,6 +55,26 @@ run "rejects_privileged_checkout_port" {
   expect_failures = [var.https_port]
 }
 
+run "rejects_kubelet_port" {
+  command = plan
+
+  variables {
+    https_port = 10250
+  }
+
+  expect_failures = [var.https_port]
+}
+
+run "rejects_default_nodeport_range" {
+  command = plan
+
+  variables {
+    https_port = 30000
+  }
+
+  expect_failures = [var.https_port]
+}
+
 run "rejects_retained_cluster_name" {
   command = plan
 

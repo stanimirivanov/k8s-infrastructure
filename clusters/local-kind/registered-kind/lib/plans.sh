@@ -94,27 +94,37 @@ check_plan_shape() {
         and .change.after.networking.api_server_address == "127.0.0.1"
         and .change.actions == ["create"])
       | .change.after
-      | if $profile == "kind-perfeng-checkout" then
-          select(.networking.disable_default_cni and .networking.kube_proxy_mode == "none"
-            and .wait_for_ready == 0 and .wait_for_nodes_ready == false)
-          | .node as $nodes
-          | select(($nodes | map(.role)) == ["control-plane", "worker", "worker"])
-          | select(($nodes | map(.labels)) == ([
-              {workload: "control-plane", "k8s-infrastructure.io/role": "control-plane"},
-              {workload: "performance-generator", "perfeng.io/node-type": "generator", "k8s-infrastructure.io/role": "worker"},
-              {workload: "sut", "perfeng.io/node-type": "sut", "k8s-infrastructure.io/role": "worker"}
-            ] | map(. + {"k8s-infrastructure.io/consumer": "perfeng-checkout"})))
-          | select(all($nodes[]; (.extra_mounts // []) == [] and (.kubeadm_config_patches // []) == []))
-          | select(($nodes | map(.extra_port_mappings // [])) == [[], [], [{
-              container_port: $variables.https_port, host_port: $variables.https_port,
-              listen_address: "127.0.0.1", protocol: "TCP"
-            }]])
-          | .node
-        else .node | select(map(.role) == ["control-plane", "worker"])
-        end
-      | to_entries | map({name: ($cluster + "-" + .value.role + (if .key == 2 then "2" else "" end)),
-             role: .value.role, labels: ((.value.labels // {}) + (if .value.role == "control-plane"
-               then {"node-role.kubernetes.io/control-plane": ""} else {} end))})
+  ' | check_profile_topology
+}
+
+# Check the reviewed topology in a create plan's after or a destroy plan's before.
+# Globals: Reads PROFILE, CLUSTER, and HTTPS_PORT.
+# Arguments: None. Reads the selected cluster resource on STDIN.
+# Outputs: Expected node topology JSON on STDOUT.
+# Returns: 0 on match, nonzero on any difference.
+check_profile_topology() {
+  jq -ce --arg profile "$PROFILE" --arg cluster "$CLUSTER" --argjson port "${HTTPS_PORT:-null}" '
+    if $profile == "kind-perfeng-checkout" then
+      select(.networking.disable_default_cni == true and .networking.kube_proxy_mode == "none"
+        and .wait_for_ready == 0 and .wait_for_nodes_ready == false)
+      | .node as $nodes
+      | select(($nodes | map(.role)) == ["control-plane", "worker", "worker"])
+      | select(($nodes | map(.labels)) == ([
+          {workload: "control-plane", "k8s-infrastructure.io/role": "control-plane"},
+          {workload: "performance-generator", "perfeng.io/node-type": "generator", "k8s-infrastructure.io/role": "worker"},
+          {workload: "sut", "perfeng.io/node-type": "sut", "k8s-infrastructure.io/role": "worker"}
+        ] | map(. + {"k8s-infrastructure.io/consumer": "perfeng-checkout"})))
+      | select(all($nodes[]; (.extra_mounts // []) == [] and (.kubeadm_config_patches // []) == []))
+      | select(($nodes | map(.extra_port_mappings // [])) == [[], [], [{
+          container_port: $port, host_port: $port,
+          listen_address: "127.0.0.1", protocol: "TCP"
+        }]])
+      | .node
+    else .node | select(map(.role) == ["control-plane", "worker"])
+    end
+    | to_entries | map({name: ($cluster + "-" + .value.role + (if .key == 2 then "2" else "" end)),
+         role: .value.role, labels: ((.value.labels // {}) + (if .value.role == "control-plane"
+           then {"node-role.kubernetes.io/control-plane": ""} else {} end))})
   '
 }
 

@@ -253,13 +253,18 @@ Infrastructure commit through its provider pin.
 }
 ```
 
-Choose a vacant name and TCP port from 1024 through 65535. The dedicated API
-endpoint binds to loopback. The SUT worker publishes the single loopback HTTPS
-port and runs the private Cilium Gateway listener on the same port. Use that
-same port in the consumer's HTTPS URL and Gateway listener. The consumer owns
-DNS records, Gateway and Route resources, workload policies and certificates.
-The registered profile uses the Perfeng workload labels and the
-`k8s-infrastructure.io/consumer=perfeng-checkout` placement label.
+Choose a vacant name and an integer TCP port from 11000 through 29999. The
+range sits above the pinned Kubernetes and Cilium node TCP listeners and below
+the default NodePort range. Check the selected host port for existing bindings.
+[Kubernetes ports and protocols](https://v1-35.docs.kubernetes.io/docs/reference/networking/ports-and-protocols/) ·
+[Cilium system requirements](https://docs.cilium.io/en/stable/operations/system_requirements/#firewall-rules)
+
+The dedicated API endpoint binds to loopback. The SUT worker publishes the
+single loopback HTTPS port and runs the private Cilium Gateway listener on the
+same port. Use that same port in the consumer's HTTPS URL and Gateway listener.
+The consumer owns DNS records, Gateway and Route resources, workload policies
+and certificates. The registered profile uses the Perfeng workload labels and
+the `k8s-infrastructure.io/consumer=perfeng-checkout` placement label.
 
 | Node suffix | `workload` | `perfeng.io/node-type` |
 |:--|:--|:--|
@@ -284,18 +289,31 @@ df -i -- "$docker_root" "$TARGET_STATE_DIR"
 ss -H -ltn "sport = :$HTTPS_PORT"
 docker --host "$DOCKER_HOST" ps --format '{{.Ports}}'
 sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches
+uv run --locked --offline python -c 'from scripts.providers.local_kind.iac_pilot.runtime import Runtime; Runtime.report_inotify_usage()'
 ```
 
-Verify daemon access and review available memory, disk and inodes on both
-filesystems. An occupied loopback or wildcard socket, a Docker publication
-for the selected host port, or a duplicate reservation requires choosing a
-new reviewed port before creation. Docker reserves the actual binding during
-apply. Inotify limits are per user and may already be partly used by other
-processes. Treat a kubelet inotify exhaustion error as a host readiness failure.
-Ask the host owner to restore headroom, rerun the observations, and use the
-registered recovery procedure for any partial target. Record the observed
-headroom and actual outcomes from the three-node rehearsal before publishing
-supported host prerequisites.
+The Python command uses the existing read-only observer from the bootstrapped
+provider checkout. It reports visible inotify file descriptors and inaccessible
+process counts for the operator and root UIDs. Visible descriptors are a lower
+bound on descriptor references for those UIDs. Shared descriptors and hidden
+processes prevent an exact count of inotify instances or watches. Ask the host
+owner to repeat the observation with access to the relevant Docker and kubelet
+processes when visibility is limited.
+
+- If Docker is inaccessible or reports a different daemon ID, verify the reviewed
+  socket and have the host owner restore access to the expected daemon.
+- If memory is tight, let concurrent work finish or arrange for its owner to
+  release memory. If disk space or inodes are tight, have the owners retire
+  confirmed disposable data or expand the affected filesystem.
+- If the listener is occupied by a loopback or wildcard socket, a Docker port
+  publication or another reservation, select a new reviewed port before creation.
+  Docker reserves the binding during apply.
+- Treat kubelet inotify exhaustion as a host readiness failure. Ask the host owner
+  to identify heavy users and restore headroom.
+
+Rerun the observations after remediation and use registered recovery for any
+partial target. Record the observed headroom and three-node rehearsal outcomes
+before publishing supported host prerequisites.
 
 ### Review, qualify and retire
 
@@ -314,8 +332,8 @@ existing neutral fixtures to check exact placement, Service DNS, allowed
 generator-to-SUT traffic and denied direct traffic from an unrelated consumer.
 It observes trust and routing through both the host loopback and the SUT's
 private Gateway address using the same HTTPS URL. The neutral hostname uses
-an explicit resolver mapping in the probes. The Environment qualifies its
-installation-specific DNS and trust settings.
+an explicit resolver mapping in both probes. The Environment owns its Q13
+split DNS and installation-specific trust acceptance.
 
 Bootstrap also runs the pinned DNS and standard PVC Jobs, confirms a bound
 claim and a write/read pass, and removes successful neutral fixtures by UID.
@@ -326,13 +344,31 @@ and empty server-side diff.
 
 Retain the private `substrate-qualification.json`, both `bootstrapped.json`
 receipts, and `verified.json` with the reviewed pin and readiness and repeat
-plan evidence. If qualification stops, inspect the private `qualification.log`,
-the phase receipt, and the retained neutral workload or Job conditions. A
-failed phase may leave fixtures for inspection. Use the existing recovery
-procedure and confirm their identity before cleanup or retry.
+plan evidence. If qualification stops, the attempt retains `qualification.log`
+and reports the directory containing the live phase receipt. The receipt's
+`fixtureIdentities` records the names and create-time UIDs of the two network
+namespaces, the neutral Gateway, the storage namespace and the PVC as each
+create succeeds.
+
+1. With the target lock held for Operations recovery, verify the recorded
+   daemon, dedicated kubeconfig and exact context. Check that the live
+   `kube-system` UID matches the registration and receipt. Inspect workload,
+   Gateway and Job conditions using that same connection.
+2. Compare surviving objects with the recorded names and UIDs. If cleanup is
+   approved, require matching UID preconditions for each recorded fixture and
+   confirm namespace contents before removing the namespace. Preserve any
+   ambiguous fixtures, including an object whose create returned without a
+   usable receipt or whose UID now differs.
+3. Retry `bootstrap` for the same target and provider pin after the unfinished
+   phase's fixture names are vacant. It reuses completed phases from the same
+   UID and revision. To abandon qualification, retain the receipt, registration
+   and state. If the disposable target must be removed, use the separate
+   teardown approval.
 
 For teardown, use a distinct approved encrypted destroy plan, verify the live
-UID, and retain the retirement and verified absence records. Publish a
+UID, and retain the retirement and verified absence records. The review
+validates a single delete of the checked-out topology, including all three
+node roles, labels and the SUT loopback HTTPS mapping. Publish a
 sanitized handoff with the exact provider revision, selected profile, HTTPS
 port, observed CPU, memory, disk and inotify headroom, and qualification and
 teardown outcomes. Keep private plan, state, access and trust material in

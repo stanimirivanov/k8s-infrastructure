@@ -6,8 +6,10 @@ import ipaddress
 import json
 import sys
 import uuid
+from collections.abc import Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from threading import Event
 from typing import cast
@@ -30,13 +32,12 @@ from ...capabilities.network import fixtures as network_fixtures
 from ...capabilities.network import qualification as network_probe
 from ...capabilities.network import runtime as network
 from . import registered_audit, runtime
-from .kubernetes import kube
+from .kubernetes import create_identified, kube
 from .minimal_demo import network as private_evidence
 from .profile import LABEL, Target
 
 PROFILE = "kind-recovery-qualification"
 PERFENG_CHECKOUT = "kind-perfeng-checkout"
-PHASES = ("network", "database", "workflows", "audit")
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,14 @@ class QualificationTarget(Target):
     docker_host: str = ""
     approved_templates: tuple[str, ...] = ()
     registered_profile: str = PROFILE
+
+    def __post_init__(self) -> None:
+        port = self.https_port
+        if self.registered_profile == PERFENG_CHECKOUT and (
+            not isinstance(port, int) or not 11000 <= port <= 29999
+        ):
+            raise ValueError("Use a checkout HTTPS TCP port from 11000 through 29999")
+        super().__post_init__()
 
     @property
     def name(self) -> str:
@@ -116,7 +125,9 @@ def observe_nodes(target: QualificationTarget) -> dict:
     }
 
 
-def qualify_network(target: QualificationTarget) -> dict:
+def qualify_network(
+    target: QualificationTarget, *, fixture_created: Callable[[dict], None] | None = None
+) -> dict:
     """Install verified Cilium inputs and exercise the real loopback Gateway."""
     checkout = target.registered_profile == PERFENG_CHECKOUT
     network.require_fresh_cni(target)
@@ -140,7 +151,9 @@ def qualify_network(target: QualificationTarget) -> dict:
             if item["kind"] == "Pod" and item["metadata"]["namespace"] == selected:
                 node_type = "sut" if item["metadata"]["name"] == "echo" else "generator"
                 item["spec"]["nodeSelector"]["perfeng.io/node-type"] = node_type
-    namespaces = network_probe.create_fixtures(target, documents=workloads)
+    namespaces = network_probe.create_fixtures(
+        target, documents=workloads, namespace_created=fixture_created
+    )
     placement = {
         (selected, "echo"): sut,
         (selected, "client"): generator,
@@ -170,6 +183,12 @@ def qualify_network(target: QualificationTarget) -> dict:
     network_probe.expect_probe(target, foreign, scoped_endpoint, (28, 0))
     hostname = "qualification.invalid"
     gateways: list[dict] = []
+
+    def remember_gateway(item: dict) -> None:
+        if fixture_created is not None:
+            fixture_created(item)
+        gateways.append(item)
+
     listener_port = 8443
     private_address = None
     if checkout:
@@ -189,12 +208,12 @@ def qualify_network(target: QualificationTarget) -> dict:
         tls = network_probe.tls(
             target,
             hostname,
-            gateway_created=gateways.append,
+            gateway_created=remember_gateway,
             listener_port=listener_port,
             private_address=private_address,
         )
     else:
-        tls = network_probe.tls(target, hostname, gateway_created=gateways.append)
+        tls = network_probe.tls(target, hostname, gateway_created=remember_gateway)
     # Withdraw the neutral listener so the consumer can reconcile its Gateway.
     verify_incarnation(target)
     [gateway] = gateways
@@ -230,40 +249,42 @@ def qualify_network(target: QualificationTarget) -> dict:
     return evidence
 
 
-def qualify_storage(target: QualificationTarget) -> dict:
+def qualify_storage(
+    target: QualificationTarget, *, fixture_created: Callable[[dict], None]
+) -> dict:
     """Run the pinned Kubernetes DNS and standard persistent-volume Jobs."""
     fixtures = list(
         yaml.safe_load_all(Path("clusters/local-kind/iac-pilot/rehearsal/probes.yaml").read_text())
     )
     namespace, *documents = fixtures
+    [claim] = (item for item in documents if item["kind"] == "PersistentVolumeClaim")
     name = namespace["metadata"]["name"]
-    response = json.loads(kube(target, ["create", "-f", "-", "-o", "json"], [namespace]))
-    [created] = response.get("items", [response])
-    uid = created["metadata"]["uid"]
+    created_namespace = create_identified(target, namespace)
+    fixture_created(created_namespace)
     if (
-        created.get("kind") != "Namespace"
-        or created["metadata"]["name"] != name
-        or not uid
-        or kube(target, ["get", "namespace", name, "-o", "jsonpath={.metadata.uid}"]).strip() != uid
+        kube(target, ["get", "namespace", name, "-o", "jsonpath={.metadata.uid}"]).strip()
+        != created_namespace["metadata"]["uid"]
     ):
         raise ValueError("The storage fixture namespace identity differs")
-    kube(target, ["create", "-f", "-"], documents)
+    created_claim = create_identified(target, claim)
+    fixture_created(created_claim)
+    kube(target, ["create", "-f", "-"], [item for item in documents if item["kind"] == "Job"])
     kube(
         target,
         ["-n", name, "wait", "--for=condition=Complete", "--timeout=150s", "job/dns", "job/pvc"],
         request_timeout=160,
     )
-    pvc_phase = kube(
-        target, ["-n", name, "get", "pvc", "probe-data", "-o", "jsonpath={.status.phase}"]
-    ).strip()
-    if pvc_phase != "Bound":
+    actual = json.loads(kube(target, ["-n", name, "get", "pvc", "probe-data", "-o", "json"]))
+    if actual["metadata"]["uid"] != created_claim["metadata"]["uid"]:
+        raise ValueError("The storage fixture claim identity differs")
+    if actual["status"]["phase"] != "Bound" or actual["spec"]["storageClassName"] != "standard":
         raise ValueError("Neutral standard volume did not bind")
     verify_incarnation(target)
-    database_probe.uid_delete(target, created)
+    database_probe.uid_delete(target, created_namespace)
     kube(target, ["wait", "--for=delete", f"namespace/{name}", "--timeout=120s"])
     return {
         "storageClass": "standard",
-        "claimPhase": pvc_phase,
+        "claimPhase": "Bound",
         "persistentReadWrite": True,
         "serviceDNS": True,
     }
@@ -379,7 +400,18 @@ def qualify_workflows(target: QualificationTarget) -> dict:
     }
 
 
-def _read_receipt(path: Path, identity: dict, phases: tuple[str, ...] = PHASES) -> dict:
+def _recovery_operations(
+    approved_policy: Path,
+) -> tuple[tuple[str, Callable[[QualificationTarget], dict]], ...]:
+    return (
+        ("network", qualify_network),
+        ("database", qualify_database),
+        ("workflows", qualify_workflows),
+        ("audit", partial(registered_audit.qualify, approved_policy=approved_policy)),
+    )
+
+
+def _read_receipt(path: Path, identity: dict, phases: tuple[str, ...]) -> dict:
     evidence = json.loads(registered_audit.read_private(path, 65536))
     if not isinstance(evidence, dict) or any(
         evidence.get(key) != value for key, value in identity.items()
@@ -407,14 +439,41 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
         "kubeconfigPath": str(target.path("kubeconfig")),
         "capabilityEvidencePath": str(receipt),
     }
+
+    def record_fixture(phase: str, item: dict) -> None:
+        metadata = item["metadata"]
+        resource = {
+            "apiVersion": item["apiVersion"],
+            "kind": item["kind"],
+            "name": metadata["name"],
+        }
+        if "namespace" in metadata:
+            resource["namespace"] = metadata["namespace"]
+        recorded = cast(dict[str, list[dict]], evidence.setdefault("fixtureIdentities", {}))
+        existing = recorded.get(phase, [])
+        recorded[phase] = [
+            entry
+            for entry in existing
+            if any(entry.get(key) != value for key, value in resource.items())
+        ] + [resource | {"uid": metadata["uid"]}]
+        private_evidence.save_receipt(receipt, evidence)
+
     if target.registered_profile == PERFENG_CHECKOUT:
         if approved_policy is not None:
             raise ValueError(
                 "The checkout qualification takes only its reviewed network and storage inputs"
             )
         identity["httpsPort"] = target.https_port
-        phases = ("network", "storage")
-        operations = (qualify_network, qualify_storage)
+        operations = (
+            (
+                "network",
+                partial(qualify_network, fixture_created=partial(record_fixture, "network")),
+            ),
+            (
+                "storage",
+                partial(qualify_storage, fixture_created=partial(record_fixture, "storage")),
+            ),
+        )
     else:
         if approved_policy is None:
             raise ValueError("Recovery qualification requires the approved audit policy")
@@ -422,11 +481,8 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
         identity["approvedAuditPolicySha256"] = digest
         access["approvedAuditPolicyPath"] = str(approved_policy)
 
-        def qualify_audit(target: QualificationTarget) -> dict:
-            return registered_audit.qualify(target, approved_policy)
-
-        phases = PHASES
-        operations = (qualify_network, qualify_database, qualify_workflows, qualify_audit)
+        operations = _recovery_operations(approved_policy)
+    phases = tuple(name for name, _ in operations)
     try:
         evidence = _read_receipt(receipt, identity, phases)
     except FileNotFoundError:
@@ -443,7 +499,7 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
 
     try:
         private_evidence.save_receipt(receipt, evidence)
-        for name, run in zip(phases, operations, strict=True):
+        for name, run in operations:
             if name in capabilities:
                 continue
             with failure.phase(name, "dependency-failure"):
@@ -468,7 +524,8 @@ def collect_audit(target: QualificationTarget, approved_policy: Path, destinatio
     verify_incarnation(target)
     _, digest = registered_audit.approved_scope(approved_policy)
     identity = target_identity(target) | {"approvedAuditPolicySha256": digest}
-    receipt = _read_receipt(target.directory / "substrate-qualification.json", identity)
+    phases = tuple(name for name, _ in _recovery_operations(approved_policy))
+    receipt = _read_receipt(target.directory / "substrate-qualification.json", identity, phases)
     if receipt["outcome"] != "qualified":
         raise ValueError("Audit collection requires the exact qualified target receipt")
     audit = receipt["capabilities"]["audit"]

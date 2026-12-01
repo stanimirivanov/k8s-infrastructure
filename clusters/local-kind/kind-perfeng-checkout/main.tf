@@ -34,9 +34,10 @@ variable "https_port" {
   type        = number
   description = "Reviewed HTTPS listener port, shared by the host and in-cluster URL."
 
+  # Leave the pinned node and Cilium listeners below this band and default NodePorts above it.
   validation {
-    condition     = var.https_port >= 1024 && var.https_port <= 65535 && floor(var.https_port) == var.https_port
-    error_message = "Use an unprivileged TCP port from 1024 through 65535."
+    condition     = var.https_port >= 11000 && var.https_port <= 29999 && floor(var.https_port) == var.https_port
+    error_message = "Use a checkout HTTPS TCP port from 11000 through 29999."
   }
 }
 

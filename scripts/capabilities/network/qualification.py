@@ -10,8 +10,7 @@ import time
 from collections.abc import Callable
 from urllib.parse import quote
 
-from ...providers.local_kind import runtime
-from ...providers.local_kind.kubernetes import kube
+from ...providers.local_kind.kubernetes import create_identified, kube
 from ...providers.local_kind.profile import MINIMAL_PROFILE, Target
 from .assets import selection
 from .fixtures import namespaces, policies, routes, workloads
@@ -79,24 +78,12 @@ def wait_condition(
         time.sleep(2)
 
 
-def _create_fixture(target: Target, item: dict) -> dict:
-    response = json.loads(kube(target, ["create", "-f", "-", "-o", "json"], [item]))
-    [created] = response.get("items", [response])
-    expected = item["metadata"]
-    actual = created["metadata"]
-    if (
-        created.get("kind") != item["kind"]
-        or created.get("apiVersion") != item["apiVersion"]
-        or actual.get("name") != expected["name"]
-        or actual.get("namespace") != expected.get("namespace")
-        or not isinstance(actual.get("uid"), str)
-        or not actual["uid"]
-    ):
-        raise ValueError("Created network fixture has an unexpected identity")
-    return created
-
-
-def create_fixtures(target: Target, *, documents: list[dict] | None = None) -> dict[str, dict]:
+def create_fixtures(
+    target: Target,
+    *,
+    documents: list[dict] | None = None,
+    namespace_created: Callable[[dict], None] | None = None,
+) -> dict[str, dict]:
     """Create neutral probe workloads and return the namespace creation identities."""
     documents = workloads(target) if documents is None else documents
     spaces = [item for item in documents if item["kind"] == "Namespace"]
@@ -115,7 +102,12 @@ def create_fixtures(target: Target, *, documents: list[dict] | None = None) -> d
             raise ValueError(
                 "Qualification namespace exists; inspect retained fixtures before retry"
             )
-    created = {item["metadata"]["name"]: _create_fixture(target, item) for item in spaces}
+    created = {}
+    for item in spaces:
+        namespace = create_identified(target, item)
+        if namespace_created is not None:
+            namespace_created(namespace)
+        created[namespace["metadata"]["name"]] = namespace
     for name, namespace in created.items():
         if (
             kube(target, ["get", "namespace", name, "-o", "jsonpath={.metadata.uid}"]).strip()
@@ -186,15 +178,9 @@ def one_header(headers: dict, name: str) -> str:
 
 def private_tls(target: Target, namespace: str, origin: str, resolution: str, ca: str) -> None:
     """Check the same trusted URL from a Pod using the fixture's private address."""
-    result = runtime.command(
+    result = kube(
         target,
         [
-            "kubectl",
-            "--kubeconfig",
-            str(target.path("kubeconfig")),
-            "--context",
-            target.context,
-            "--request-timeout=15s",
             "-n",
             namespace,
             "exec",
@@ -221,6 +207,7 @@ def private_tls(target: Target, namespace: str, origin: str, resolution: str, ca
             "%{http_code}",
             origin + "/status/200",
         ],
+        request_timeout=15,
         input_data=ca.encode(),
     )
     if result.strip() != "200":
@@ -248,7 +235,7 @@ def tls(
     documents = routes(target, hostname, listener_port=listener_port)
     if gateway_created is not None:
         gateway, *documents = documents
-        gateway_created(_create_fixture(target, gateway))
+        gateway_created(create_identified(target, gateway))
     kube(target, ["create", "-f", "-"], documents)
     wait_condition(target, a, "gateway", "neutral-https", "Programmed", "True")
     wait_condition(target, a, "httproute", "neutral-echo", "Accepted", "True")
