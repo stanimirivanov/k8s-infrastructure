@@ -186,13 +186,15 @@ def qualify_network(target: QualificationTarget) -> dict:
                 ],
             ).strip()
         )
-    tls = network_probe.tls(
-        target,
-        hostname,
-        gateway_created=gateways.append,
-        listener_port=listener_port,
-        private_address=private_address,
-    )
+        tls = network_probe.tls(
+            target,
+            hostname,
+            gateway_created=gateways.append,
+            listener_port=listener_port,
+            private_address=private_address,
+        )
+    else:
+        tls = network_probe.tls(target, hostname, gateway_created=gateways.append)
     # Withdraw the neutral listener so the consumer can reconcile its Gateway.
     verify_incarnation(target)
     [gateway] = gateways
