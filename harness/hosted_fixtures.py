@@ -192,6 +192,7 @@ def _check_kind_tofu(scratch: Path) -> None:
             "qualification-module-data",
             "kind-recovery-qualification-check",
         ),
+        ("kind-perfeng-checkout", "perfeng-checkout-module-data", "kind-perfeng-checkout-check"),
     ):
         env["TF_DATA_DIR"] = str(scratch / data_dir)
         _run_native(

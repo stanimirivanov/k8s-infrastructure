@@ -55,6 +55,8 @@ profile_variables() {
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
     qualification=$(jq -n --arg path "$AUDIT_POLICY_PATH" --arg consumer "$CONSUMER" \
       --argjson port "$HTTPS_PORT" '{audit_policy_path: $path, consumer: $consumer, https_port: $port}')
+  elif [[ "$PROFILE" == kind-perfeng-checkout ]]; then
+    qualification=$(jq -n --argjson port "$HTTPS_PORT" '{https_port: $port}')
   fi
   jq -n --arg name "$CLUSTER" --arg digest "$BINDING_SHA256" --argjson qualification "$qualification" '
     {cluster_name: $name, plan_binding_sha256: $digest} + $qualification
@@ -91,10 +93,27 @@ check_plan_shape() {
         and .change.after.name == $cluster
         and .change.after.networking.api_server_address == "127.0.0.1"
         and .change.actions == ["create"])
-      | .change.after.node
-      | select(map(.role) == ["control-plane", "worker"])
-      | map({name: ($cluster + "-" + .role), role: .role,
-             labels: ((.labels // {}) + (if .role == "control-plane"
+      | .change.after
+      | if $profile == "kind-perfeng-checkout" then
+          select(.networking.disable_default_cni and .networking.kube_proxy_mode == "none"
+            and .wait_for_ready == 0 and .wait_for_nodes_ready == false)
+          | .node as $nodes
+          | select(($nodes | map(.role)) == ["control-plane", "worker", "worker"])
+          | select(($nodes | map(.labels)) == ([
+              {workload: "control-plane", "k8s-infrastructure.io/role": "control-plane"},
+              {workload: "performance-generator", "perfeng.io/node-type": "generator", "k8s-infrastructure.io/role": "worker"},
+              {workload: "sut", "perfeng.io/node-type": "sut", "k8s-infrastructure.io/role": "worker"}
+            ] | map(. + {"k8s-infrastructure.io/consumer": "perfeng-checkout"})))
+          | select(all($nodes[]; (.extra_mounts // []) == [] and (.kubeadm_config_patches // []) == []))
+          | select(($nodes | map(.extra_port_mappings // [])) == [[], [], [{
+              container_port: $variables.https_port, host_port: $variables.https_port,
+              listen_address: "127.0.0.1", protocol: "TCP"
+            }]])
+          | .node
+        else .node | select(map(.role) == ["control-plane", "worker"])
+        end
+      | to_entries | map({name: ($cluster + "-" + .value.role + (if .key == 2 then "2" else "" end)),
+             role: .value.role, labels: ((.value.labels // {}) + (if .value.role == "control-plane"
                then {"node-role.kubernetes.io/control-plane": ""} else {} end))})
   '
 }
@@ -342,7 +361,7 @@ load_saved_plan() {
     (del(.priorStateSha256) | keys == ["declarationSha256", "environmentRevision", "intent", "profile", "providerPinSha256",
       "providerRevision", "registrationSha256", "schemaVersion", "target"])
     and .schemaVersion == 1 and .target == $target and
-      (.profile == "kind-baseline" or .profile == "kind-recovery-qualification")
+      (.profile | IN("kind-baseline", "kind-recovery-qualification", "kind-perfeng-checkout"))
     and .intent == $intent
     and (if $intent == "destroy" then (.priorStateSha256 | sha) else (has("priorStateSha256") | not) end)
     and (.environmentRevision | commit) and (.providerRevision | commit)
@@ -449,8 +468,11 @@ save_plan() {
   printf '# Plan review\n\n- Target %s\n- Profile %s\n- Intent %s\n- Environment revision %s\n- Provider revision %s\n- Binding SHA-256 %s\n- Plan %s\n- SHA-256 %s\n' \
     "$TARGET" "$PROFILE" "$INTENT" "$ENV_REVISION" "$PROVIDER_REVISION" "$BINDING_SHA256" "$PLAN" "$PLAN_SHA256" > "$PLAN_DIR/.review"
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
-    printf -- '- Audit policy SHA-256 %s (%s)\n- HTTPS listener 127.0.0.1:%s\n' \
-      "$AUDIT_POLICY_SHA256" "$PLAN_DIR/audit-policy.json" "$HTTPS_PORT" >> "$PLAN_DIR/.review"
+    printf -- '- Audit policy SHA-256 %s (%s)\n' \
+      "$AUDIT_POLICY_SHA256" "$PLAN_DIR/audit-policy.json" >> "$PLAN_DIR/.review"
+  fi
+  if requires_cni_bootstrap; then
+    printf -- '- HTTPS listener 127.0.0.1:%s\n' "$HTTPS_PORT" >> "$PLAN_DIR/.review"
   fi
   mv -T -- "$PLAN_DIR/.review" "$PLAN_DIR/REVIEW.md"
   printf '%s\n' "$PLAN_DIR/REVIEW.md"

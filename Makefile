@@ -1,7 +1,7 @@
 UV_RUN := uv run --locked --offline
 TOFU ?= tofu
 
-.PHONY: help bootstrap doctor fmt fmt-check docs docs-check check test configuration-check workflows-asset-check delegated-argo-asset-check network-asset-check database-asset-check metrics-check iac-pilot-check kind-baseline-check kind-recovery-qualification-check kind-baseline-argo-check kind-plan-check pr-event-check verify supply-chain validate
+.PHONY: help bootstrap doctor fmt fmt-check docs docs-check check test configuration-check workflows-asset-check delegated-argo-asset-check network-asset-check database-asset-check metrics-check iac-pilot-check kind-baseline-check kind-recovery-qualification-check kind-perfeng-checkout-check kind-baseline-argo-check kind-plan-check pr-event-check verify supply-chain validate
 
 help:
 	@echo k8s-infrastructure engineering command surface
@@ -21,6 +21,7 @@ help:
 	@echo "  make iac-pilot-check  Format-check, validate and test the initialized kind module offline"
 	@echo "  make kind-baseline-check  Validate and test the kind-baseline root with the initialized offline provider"
 	@echo "  make kind-recovery-qualification-check  Validate and test the opt-in kind qualification root offline"
+	@echo "  make kind-perfeng-checkout-check  Validate and test the registered three-node Perfeng root offline"
 	@echo "  make kind-baseline-argo-check  Render and check the baseline Argo CD overlay from staged inputs offline"
 	@echo "  make kind-plan-check  Exercise registered and legacy kind fixtures with the supplied KIND_TEST_JUST"
 	@echo "  make pr-event-check  Validate issue linkage in the GitHub PR event"
@@ -87,6 +88,11 @@ kind-recovery-qualification-check:
 	$(TOFU) -chdir=clusters/local-kind/kind-recovery-qualification fmt -check -recursive
 	$(TOFU) -chdir=clusters/local-kind/kind-recovery-qualification validate
 	$(TOFU) -chdir=clusters/local-kind/kind-recovery-qualification test
+
+kind-perfeng-checkout-check:
+	$(TOFU) -chdir=clusters/local-kind/kind-perfeng-checkout fmt -check -recursive
+	$(TOFU) -chdir=clusters/local-kind/kind-perfeng-checkout validate
+	$(TOFU) -chdir=clusters/local-kind/kind-perfeng-checkout test
 
 kind-baseline-argo-check:
 	@test -n "$$KIND_BASELINE_KUBECTL" && test -n "$$KIND_BASELINE_ARGO_INSTALL" || { echo 'Set KIND_BASELINE_KUBECTL and KIND_BASELINE_ARGO_INSTALL to the staged input paths.' >&2; exit 1; }

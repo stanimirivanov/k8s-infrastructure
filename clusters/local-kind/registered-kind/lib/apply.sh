@@ -142,7 +142,7 @@ apply_or_resume() {
   if path_exists "$PENDING"; then
     [[ "$(evidence "$PENDING" | jq -cS .)" == "$(jq -cS . <<< "$attempts")" ]] ||
       refuse 'Another apply is pending for this registered target.'
-  elif [[ "$PROFILE" == kind-recovery-qualification ]]; then
+  elif requires_cni_bootstrap; then
     evidence "$PLAN_DIR/identity-observed.json" >/dev/null
   else
     evidence "$PLAN_DIR/verified.json" >/dev/null
@@ -152,11 +152,11 @@ apply_or_resume() {
     refuse 'The registered state changed after the completed apply.'
   APPLIED=$applied
   record_identity
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+  if requires_cni_bootstrap; then
     # The verified API identity allows separately authorized Cilium bootstrap
     # and retirement even while the nodes are waiting for network readiness.
     if path_exists "$PENDING"; then rm -- "$PENDING"; sync -f -- "$PLAN_ROOT"; fi
-    check_audit_policy "$AUDIT_POLICY_PATH"
+    if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
     if [[ "$OPERATION" == apply ]]; then
       printf 'Registered live identity in %s. Run the reviewed bootstrap before verify.\n' \
         "$PLAN_DIR/identity-observed.json"

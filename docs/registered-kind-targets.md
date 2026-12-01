@@ -14,8 +14,9 @@
 - Reconcile the pinned Argo CD overlay with `bootstrap`. For reviewed disposable
   targets, save and approve a separate encrypted plan before `destroy`.
 - Use the baseline qualification procedure for DNS, storage, repeat bootstrap
-  and verified teardown. Select the disposable recovery profile for Cilium,
-  Gateway, Retain storage, Workflows and scoped native audit evidence.
+  and verified teardown. Select the Perfeng checkout profile for the three-node
+  Cilium and Gateway topology. The recovery profile adds Retain storage,
+  Workflows and scoped native audit evidence.
 - Use the [reviewed legacy revision](https://github.com/stanimirivanov/k8s-infrastructure/tree/86ddee734de4903136459f7c6369d3610c1f7242)
   and its [runbook](https://github.com/stanimirivanov/k8s-infrastructure/blob/86ddee734de4903136459f7c6369d3610c1f7242/docs/local-kind-opentofu.md)
   for existing targets until their individual cutovers are reviewed.
@@ -105,8 +106,8 @@ private CLI configuration that installs only the locked kind provider from
 that mirror. The target lock stays held while the procedure checks the
 registration, verifies the daemon, stages the inputs, and saves the plan.
 Creation requires a reservation without a UID and vacancy of the registered
-state, kubeconfig, backend sidecars, exact kind cluster label, and both baseline
-container names. Once a UID is registered, use `verify` with the applied plan.
+state, kubeconfig, backend sidecars, exact kind cluster label, and all node
+container names for the selected profile. Once a UID is registered, use `verify` with the applied plan.
 OpenTofu embeds prior state in a saved plan, and the kind state holds kubeconfig
 credentials. Verification runs a repeat plan without writing a saved plan.
 
@@ -235,6 +236,107 @@ On watchdog expiry (exit 124 or 137), inspect the private delegation evidence
 path on stderr before retrying. A running child retains the target lock until
 it exits or its own watchdog stops it. An operation refusal retains its
 separate exit status and diagnostic.
+
+## Qualify the Perfeng checkout profile
+
+Select `kind-perfeng-checkout` for a new disposable target on the local Linux
+amd64 Docker daemon. The reviewed environment declaration selects the exact
+Infrastructure commit through its provider pin.
+
+```json
+{
+  "profile": "kind-perfeng-checkout",
+  "clusterName": "perfeng-checkout-sandbox",
+  "disposable": true,
+  "providerPin": "deployments/infrastructure.json",
+  "httpsPort": 18455
+}
+```
+
+Choose a vacant name and TCP port from 1024 through 65535. The dedicated API
+endpoint binds to loopback. The SUT worker publishes the single loopback HTTPS
+port and runs the private Cilium Gateway listener on the same port. Use that
+same port in the consumer's HTTPS URL and Gateway listener. The consumer owns
+DNS records, Gateway and Route resources, workload policies and certificates.
+The registered profile uses the Perfeng workload labels and the
+`k8s-infrastructure.io/consumer=perfeng-checkout` placement label.
+
+| Node suffix | `workload` | `perfeng.io/node-type` |
+|:--|:--|:--|
+| `-control-plane` | `control-plane` | |
+| `-worker` | `performance-generator` | `generator` |
+| `-worker2` | `sut` | `sut` |
+
+### Observe host readiness
+
+Use the exact local Unix Docker endpoint reviewed in the candidate. Set
+`DOCKER_HOST`, `HTTPS_PORT`, and `TARGET_STATE_DIR` to that socket URL, the
+declared port, and the private state directory. From the same host and
+operator account, record these read-only observations before approving creation.
+
+```bash
+docker --host "$DOCKER_HOST" info --format 'daemon={{.ID}} cpu={{.NCPU}} memoryBytes={{.MemTotal}} os={{.OSType}} architecture={{.Architecture}}'
+nproc
+awk '/^(MemTotal|MemAvailable):/ { print }' /proc/meminfo
+docker_root=$(docker --host "$DOCKER_HOST" info --format '{{.DockerRootDir}}')
+df -h -- "$docker_root" "$TARGET_STATE_DIR"
+df -i -- "$docker_root" "$TARGET_STATE_DIR"
+ss -H -ltn "sport = :$HTTPS_PORT"
+docker --host "$DOCKER_HOST" ps --format '{{.Ports}}'
+sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches
+```
+
+Verify daemon access and review available memory, disk and inodes on both
+filesystems. An occupied loopback or wildcard socket, a Docker publication
+for the selected host port, or a duplicate reservation requires choosing a
+new reviewed port before creation. Docker reserves the actual binding during
+apply. Inotify limits are per user and may already be partly used by other
+processes. Treat a kubelet inotify exhaustion error as a host readiness failure.
+Ask the host owner to restore headroom, rerun the observations, and use the
+registered recovery procedure for any partial target. Record the observed
+headroom and actual outcomes from the three-node rehearsal before publishing
+supported host prerequisites.
+
+### Review, qualify and retire
+
+Run `make kind-perfeng-checkout-check` with the initialized pinned provider.
+Use the normal `register` and `plan` procedure. In the private review, expect
+one create at `kind_cluster.baseline`, the three nodes above, the loopback
+API, Cilium bootstrap settings and one HTTPS mapping on `-worker2`. Stop
+for approval of the exact absolute saved plan and SHA-256. After the approved
+apply, the registration must contain the live kube-system UID. Nodes may wait
+for Cilium before reporting Ready.
+
+Authorize `bootstrap` for the reviewed target and provider pin. Use the clean
+pinned checkout, `make bootstrap`, and the documented pinned tools and upstream
+assets. It checks the live UID, installs Cilium and Gateway API, and uses the
+existing neutral fixtures to check exact placement, Service DNS, allowed
+generator-to-SUT traffic and denied direct traffic from an unrelated consumer.
+It observes trust and routing through both the host loopback and the SUT's
+private Gateway address using the same HTTPS URL. The neutral hostname uses
+an explicit resolver mapping in the probes. The Environment qualifies its
+installation-specific DNS and trust settings.
+
+Bootstrap also runs the pinned DNS and standard PVC Jobs, confirms a bound
+claim and a write/read pass, and removes successful neutral fixtures by UID.
+It then reconciles the pinned Argo CD overlay. Run `verify` with the same create
+plan for exact Ready roles and a zero-change repeat plan. Run `bootstrap` a
+second time and compare the Argo CD receipt's UID, manifest digest, rollouts
+and empty server-side diff.
+
+Retain the private `substrate-qualification.json`, both `bootstrapped.json`
+receipts, and `verified.json` with the reviewed pin and readiness and repeat
+plan evidence. If qualification stops, inspect the private `qualification.log`,
+the phase receipt, and the retained neutral workload or Job conditions. A
+failed phase may leave fixtures for inspection. Use the existing recovery
+procedure and confirm their identity before cleanup or retry.
+
+For teardown, use a distinct approved encrypted destroy plan, verify the live
+UID, and retain the retirement and verified absence records. Publish a
+sanitized handoff with the exact provider revision, selected profile, HTTPS
+port, observed CPU, memory, disk and inotify headroom, and qualification and
+teardown outcomes. Keep private plan, state, access and trust material in
+Operations custody.
 
 ## Qualify a disposable recovery target
 

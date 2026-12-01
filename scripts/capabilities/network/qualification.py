@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from urllib.parse import quote
 
+from ...providers.local_kind import runtime
 from ...providers.local_kind.kubernetes import kube
 from ...providers.local_kind.profile import MINIMAL_PROFILE, Target
 from .assets import selection
@@ -183,8 +184,56 @@ def one_header(headers: dict, name: str) -> str:
     return value
 
 
+def private_tls(target: Target, namespace: str, origin: str, resolution: str, ca: str) -> None:
+    """Check the same trusted URL from a Pod using the fixture's private address."""
+    result = runtime.command(
+        target,
+        [
+            "kubectl",
+            "--kubeconfig",
+            str(target.path("kubeconfig")),
+            "--context",
+            target.context,
+            "--request-timeout=15s",
+            "-n",
+            namespace,
+            "exec",
+            "-i",
+            "client",
+            "--",
+            "curl",
+            "--ipv4",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "5",
+            "--silent",
+            "--show-error",
+            "--noproxy",
+            "*",
+            "--cacert",
+            "/dev/stdin",
+            "--resolve",
+            resolution,
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code}",
+            origin + "/status/200",
+        ],
+        input_data=ca.encode(),
+    )
+    if result.strip() != "200":
+        raise ValueError("Trusted neutral HTTPS route did not serve from the private Gateway")
+
+
 def tls(
-    target: Target, hostname: str, *, gateway_created: Callable[[dict], None] | None = None
+    target: Target,
+    hostname: str,
+    *,
+    gateway_created: Callable[[dict], None] | None = None,
+    listener_port: int = 8443,
+    private_address: ipaddress.IPv4Address | None = None,
 ) -> dict:
     """Prove neutral Gateway behavior and optionally retain its creation identity."""
     validate_hostname(hostname)
@@ -196,7 +245,7 @@ def tls(
     ca, secret = fixture_certificate(a, hostname)
     kube(target, ["create", "-f", "-"], [secret])
     del secret
-    documents = routes(target, hostname)
+    documents = routes(target, hostname, listener_port=listener_port)
     if gateway_created is not None:
         gateway, *documents = documents
         gateway_created(_create_fixture(target, gateway))
@@ -248,7 +297,12 @@ def tls(
     )
     if request(context, hostname, port, "/anything", {"Host": "unselected.invalid"})[0] != 404:
         raise ValueError("Gateway routed an unselected HTTP hostname")
+    if private_address is not None:
+        if listener_port != port:
+            raise ValueError("Private and host Gateway URLs must use the same port")
+        private_tls(target, b, origin, f"{hostname}:{port}:{private_address}", ca)
     return {
+        **({"privateTrustedTLS": "observed"} if private_address is not None else {}),
         "origin": origin,
         "trustedTLS": "observed",
         "untrustedTLS": "denied",

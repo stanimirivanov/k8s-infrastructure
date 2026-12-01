@@ -195,11 +195,14 @@ def render(
     *,
     release: dict | None = None,
     timeout: int = 60,
+    gateway_node_labels: dict[str, str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Use upstream Helm templates; no custom operator or Helm release Secret state."""
     release = selection() if release is None else release
     verified(chart, release["cilium"])
     values = values_configuration()
+    if gateway_node_labels:
+        values["gatewayAPI"]["hostNetwork"]["nodes"]["matchLabels"].update(gateway_node_labels)
     values["k8sServiceHost"] = f"{target.name}-control-plane"
     values["nodeSelector"] = {LABEL: target.consumer}
     values["operator"]["nodeSelector"] = {
