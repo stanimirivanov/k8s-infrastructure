@@ -219,7 +219,9 @@ def comparable_spec(item: dict, *, minimal: bool = False) -> dict:
     return spec
 
 
-def observe(target: Target, shared: list[dict], documents: list[dict]) -> dict[str, Any]:
+def observe(
+    target: Target, shared: list[dict], documents: list[dict], *, source: dict | None = None
+) -> dict[str, Any]:
     found = inventory(target, [*shared, *documents])
     for item in [*shared, *documents]:
         actual = found.get(reference(item))
@@ -274,7 +276,7 @@ def observe(target: Target, shared: list[dict], documents: list[dict]) -> dict[s
         "cluster": target.name,
         "context": target.context,
         "incarnation": consumer_runtime.incarnation(target),
-        **consumer_lifecycle.source_identity(target),
+        **(consumer_lifecycle.source_identity(target) if source is None else source),
         "ciliumVersion": selection()["cilium"]["version"],
         "gatewayAPIVersion": selection()["gateway"]["version"],
         "gatewayClass": "cilium",

@@ -214,6 +214,15 @@ def qualify(target: Target, delegation: Delegation) -> dict:
         )
     result = health(target, delegation)
     permissions = permission_checks(target, delegation)
+    return {
+        **result,
+        **qualify_owner_workflow(target, delegation),
+        "authorizationCases": permissions,
+    }
+
+
+def qualify_owner_workflow(target: Target, delegation: Delegation) -> dict:
+    """Prove the managed template and separate submit and approve path."""
     denials = admission_checks(target, delegation)
     template = {
         "apiVersion": "argoproj.io/v1alpha1",
@@ -351,9 +360,7 @@ def qualify(target: Target, delegation: Delegation) -> dict:
     else:
         raise ValueError("Garbage collector changed a release request; no qualification pass")
     return {
-        **result,
         "liveAuthorizationAndExecution": "observed",
-        "authorizationCases": permissions,
         "admissionOverrideDenials": denials + 2,
         "controllerRestart": "observed",
         "fixtureWorkflow": WORKFLOW,

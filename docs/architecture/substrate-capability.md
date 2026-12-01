@@ -112,6 +112,14 @@ against enforced Docker budgets after daemon/eviction reservations. Inflated
 legacy reports fail closed; correction is an explicitly approved operation,
 never a side effect of observation. See [node capacity](../node-capacity.md).
 
+For a [registered recovery qualification](../registered-kind-targets.md#qualify-a-disposable-recovery-target),
+the handoff carries the registration key, cluster name and live kube-system UID
+together. The provider reports neutral substrate capability, source revision,
+exact context and the location of authorized private access and audit evidence.
+The environment uses that identity to bind its own workload, authority and
+status qualification. Replacing the cluster invalidates the previously
+verified handoff.
+
 ## Compatibility and first import
 
 The first local-kind implementation must preserve the existing Perfeng

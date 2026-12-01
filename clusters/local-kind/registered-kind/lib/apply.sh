@@ -116,6 +116,10 @@ apply_or_resume() {
     check_daemon
     check_digest "$PLAN" "$PLAN_SHA256"
     check_vacancy
+    if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+      if ! path_exists "$AUDIT_POLICY_PATH"; then write_record "$AUDIT_POLICY_PATH" "$AUDIT_POLICY"; fi
+      check_audit_policy "$AUDIT_POLICY_PATH"
+    fi
     attempts=$(approved_operation)
     # Publish both journals before starting OpenTofu so an ambiguous attempt blocks retries.
     write_record "$PENDING" "$attempts"
@@ -138,6 +142,8 @@ apply_or_resume() {
   if path_exists "$PENDING"; then
     [[ "$(evidence "$PENDING" | jq -cS .)" == "$(jq -cS . <<< "$attempts")" ]] ||
       refuse 'Another apply is pending for this registered target.'
+  elif [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    evidence "$PLAN_DIR/identity-observed.json" >/dev/null
   else
     evidence "$PLAN_DIR/verified.json" >/dev/null
   fi
@@ -146,6 +152,17 @@ apply_or_resume() {
     refuse 'The registered state changed after the completed apply.'
   APPLIED=$applied
   record_identity
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    # The verified API identity allows separately authorized Cilium bootstrap
+    # and retirement even while the nodes are waiting for network readiness.
+    if path_exists "$PENDING"; then rm -- "$PENDING"; sync -f -- "$PLAN_ROOT"; fi
+    check_audit_policy "$AUDIT_POLICY_PATH"
+    if [[ "$OPERATION" == apply ]]; then
+      printf 'Registered live identity in %s. Run the reviewed bootstrap before verify.\n' \
+        "$PLAN_DIR/identity-observed.json"
+      return
+    fi
+  fi
   verify_plan
 }
 

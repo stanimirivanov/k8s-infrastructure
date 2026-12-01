@@ -29,7 +29,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Toolchain | `make doctor` | Print Git, uv, Python, and Make versions. |
 | Inner loop | `make verify` | Formatting, repository policy, lint, types, unit tests, and local configuration checks. Uses installed dependencies offline. |
 | PR quality | `uv run --locked --offline python -m harness check pr-quality` | Runs the full `make verify` target in the PR validation job. Requires Make, the locked environment, and Helm v4.1.4. |
-| Kind substrate | `make kind-baseline-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
+| Kind substrate | `make kind-baseline-check`, `make kind-recovery-qualification-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `python3 -m harness check kind-plan` | Runs `make kind-plan-check` in the dedicated offline hosted job. See the [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate) for the pinned Just binary and reviewed fixtures. |
 | Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
@@ -133,7 +133,7 @@ group and exits with status 143.
 The workflow then uses [hosted fixture staging](#hosted-fixture-staging) to
 prepare the OpenTofu provider mirror and Argo CD render inputs in private
 scratch directories. It runs `make iac-pilot-check`, `make kind-baseline-check`,
-and `make kind-baseline-argo-check` with those inputs. Use the fixture
+`make kind-recovery-qualification-check`, and `make kind-baseline-argo-check` with those inputs. Use the fixture
 prerequisites in the verification tiers above for an offline replay.
 
 To restore the prior invocation, change the PR quality step in

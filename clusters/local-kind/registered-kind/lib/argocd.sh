@@ -25,7 +25,7 @@ checked_manifest() {
 }
 
 # Reconcile only owned Argo CD resources and record converged rollout evidence.
-# Globals: Reads PLAN_DIR, PROVIDER, PROVIDER_REVISION, MODULE, PATH, RUNTIME, KUBECONFIG_PATH,
+# Globals: Reads PLAN_DIR, PROVIDER, PROVIDER_REVISION, PROFILE, PATH, RUNTIME, KUBECONFIG_PATH,
 #   TARGET, ENV_REVISION, DAEMON, and EXPECTED_UID. Sets MANIFEST and MANIFEST_SHA.
 # Arguments: None. The caller holds the target lock.
 # Outputs: Private bootstrapped.json path on STDOUT. Diagnostics on STDERR and tool output in
@@ -36,7 +36,7 @@ bootstrap_argocd() {
   check_managed_identity
   mkdir -m 700 -- "$PLAN_DIR/overlay"
   for file in kustomization.yaml namespace.yaml redis-pull-policy.yaml; do
-    stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/addons/argocd/$file" > "$PLAN_DIR/overlay/$file"
+    stage_blob "$PROVIDER" "$PROVIDER_REVISION" "clusters/local-kind/kind-baseline/addons/argocd/$file" > "$PLAN_DIR/overlay/$file"
   done
   MANIFEST="$PLAN_DIR/argocd.yaml"
   timeout --kill-after=5s 120s env -i PATH="$PATH" HOME="$RUNTIME" \
@@ -76,8 +76,8 @@ bootstrap_argocd() {
   check_managed_identity
   write_record "$PLAN_DIR/bootstrapped.json" "$(jq -nS --arg target "$TARGET" \
     --arg environment "$ENV_REVISION" --arg provider "$PROVIDER_REVISION" --arg daemon "$DAEMON" \
-    --arg uid "$EXPECTED_UID" --arg manifest "$MANIFEST_SHA" \
-    '{schemaVersion: 1, target: $target, profile: "kind-baseline", environmentRevision: $environment,
+    --arg uid "$EXPECTED_UID" --arg manifest "$MANIFEST_SHA" --arg profile "$PROFILE" \
+    '{schemaVersion: 1, target: $target, profile: $profile, environmentRevision: $environment,
       providerRevision: $provider, daemonId: $daemon, kubeSystemUid: $uid, manifestSha256: $manifest,
       controllerRollouts: 7, emptyServerSideDiff: true}')"
   printf '%s\n' "$PLAN_DIR/bootstrapped.json"
@@ -94,5 +94,6 @@ bootstrap_target() {
   PLAN_DIR=$(mktemp -d "$PLAN_ROOT/bootstrap.XXXXXX")
   RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")
   arm_runtime_cleanup
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then run_registered_qualification; fi
   bootstrap_argocd
 }

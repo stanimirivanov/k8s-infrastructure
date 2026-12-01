@@ -49,6 +49,26 @@ run_tofu() {
     "${logging[@]}" "${encryption[@]}" tofu -chdir="$PLAN_DIR" "$@"
 }
 
+# Produce the reviewed inputs for this attempt's exact OpenTofu plan.
+profile_variables() {
+  local qualification='{}'
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    qualification=$(jq -n --arg path "$AUDIT_POLICY_PATH" --arg consumer "$CONSUMER" \
+      --argjson port "$HTTPS_PORT" '{audit_policy_path: $path, consumer: $consumer, https_port: $port}')
+  fi
+  jq -n --arg name "$CLUSTER" --arg digest "$BINDING_SHA256" --argjson qualification "$qualification" '
+    {cluster_name: $name, plan_binding_sha256: $digest} + $qualification
+  '
+}
+
+# Accept only private policy bytes that match the reviewed declaration.
+check_audit_policy() {
+  local file=$1
+  private_file "$file"
+  [[ "$(digest < "$file")" == "$AUDIT_POLICY_SHA256" ]] ||
+    refuse 'The saved audit policy differs from the reviewed declaration.'
+}
+
 # Accept only the bound single-cluster create plan with the expected node roles.
 # Globals: Reads PLAN, CLUSTER, BINDING_SHA256, and PROVIDER_ADDRESS.
 # Arguments: None.
@@ -56,8 +76,10 @@ run_tofu() {
 # Returns: 0 for the expected plan, nonzero on mismatch or tool error.
 check_plan_shape() {
   run_tofu 60s show -json "$PLAN" |
-    jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" '
+    jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
+      --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
       select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding)
+      | select($profile == "kind-baseline" or (.variables | with_entries(.value |= .value)) == $variables)
       | select(.configuration.provider_config ==
           {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}})
       | select(any(.configuration.root_module.resources[]?;
@@ -127,9 +149,9 @@ check_snapshot() {
         if path_exists "$path"; then refuse 'Unexpected configuration in the saved plan directory.'; fi ;;
     esac
   done
-  jq -e --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" '
-    . == {cluster_name: $cluster, plan_binding_sha256: $binding}
-  ' "$PLAN_DIR/target.auto.tfvars.json" >/dev/null || refuse 'The staged inputs differ from the saved binding.'
+  jq -e --argjson expected "$(profile_variables)" '. == $expected' "$PLAN_DIR/target.auto.tfvars.json" >/dev/null ||
+    refuse 'The staged inputs differ from the saved binding.'
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$PLAN_DIR/audit-policy.json"; fi
   local mirror
   mirror=$(jq -er --arg provider "$PROVIDER_ADDRESS" '
     .provider_installation[0].filesystem_mirror[0].path as $path
@@ -319,7 +341,8 @@ load_saved_plan() {
     def commit: strings | test("^([a-f0-9]{40}|[a-f0-9]{64})$");
     (del(.priorStateSha256) | keys == ["declarationSha256", "environmentRevision", "intent", "profile", "providerPinSha256",
       "providerRevision", "registrationSha256", "schemaVersion", "target"])
-    and .schemaVersion == 1 and .target == $target and .profile == "kind-baseline"
+    and .schemaVersion == 1 and .target == $target and
+      (.profile == "kind-baseline" or .profile == "kind-recovery-qualification")
     and .intent == $intent
     and (if $intent == "destroy" then (.priorStateSha256 | sha) else (has("priorStateSha256") | not) end)
     and (.environmentRevision | commit) and (.providerRevision | commit)
@@ -350,6 +373,8 @@ prepare_saved_operation() {
   local staged_registration current_registration
   [[ "$(jq -r .providerRevision <<< "$BINDING")" == "$PROVIDER_REVISION" ]] ||
     refuse 'The saved provider revision differs from the reviewed environment pin.'
+  [[ "$(jq -r .profile <<< "$BINDING")" == "$PROFILE" ]] ||
+    refuse 'The saved plan profile differs from the reviewed declaration.'
   check_snapshot
   staged_registration=$(load_registration "$PLAN_DIR/registration.json" "$TARGET")
   current_registration=$(jq -cS --arg intent "$INTENT" 'if $intent == "create" then del(.kubeSystemUid) else . end' <<< "$INPUT")
@@ -396,17 +421,19 @@ save_plan() {
   stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$PIN_PATH" > "$PLAN_DIR/provider-pin.json"
   cp -- "$REGISTRATION" "$PLAN_DIR/registration.json"
   jq -nS --arg target "$TARGET" --arg environment "$ENV_REVISION" --arg provider "$PROVIDER_REVISION" \
-    --arg intent "$INTENT" --arg state_sha "$STATE_SHA256" \
+    --arg intent "$INTENT" --arg state_sha "$STATE_SHA256" --arg profile "$PROFILE" \
     --arg registration "$(digest < "$PLAN_DIR/registration.json")" \
     --arg declaration "$(digest < "$PLAN_DIR/declaration.json")" \
     --arg pin "$(digest < "$PLAN_DIR/provider-pin.json")" \
-    '{schemaVersion: 1, target: $target, profile: "kind-baseline", intent: $intent,
+    '{schemaVersion: 1, target: $target, profile: $profile, intent: $intent,
       environmentRevision: $environment, providerRevision: $provider, registrationSha256: $registration,
       declarationSha256: $declaration, providerPinSha256: $pin}
     + (if $intent == "destroy" then {priorStateSha256: $state_sha} else {} end)' > "$PLAN_DIR/binding.json"
   BINDING_SHA256=$(digest < "$PLAN_DIR/binding.json")
-  jq -n --arg name "$CLUSTER" --arg digest "$BINDING_SHA256" \
-    '{cluster_name: $name, plan_binding_sha256: $digest}' > "$PLAN_DIR/target.auto.tfvars.json"
+  profile_variables > "$PLAN_DIR/target.auto.tfvars.json"
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    printf '%s\n' "$AUDIT_POLICY" > "$PLAN_DIR/audit-policy.json"
+  fi
 
   PLAN="$PLAN_DIR/saved.tfplan"
   if [[ "$INTENT" == destroy ]]; then
@@ -419,8 +446,12 @@ save_plan() {
   fi
   PLAN_SHA256=$(digest < "$PLAN")
   printf '%s  saved.tfplan\n' "$PLAN_SHA256" > "$PLAN_DIR/SHA256SUMS"
-  printf '# Plan review\n\n- Target %s\n- Profile kind-baseline\n- Intent %s\n- Environment revision %s\n- Provider revision %s\n- Binding SHA-256 %s\n- Plan %s\n- SHA-256 %s\n' \
-    "$TARGET" "$INTENT" "$ENV_REVISION" "$PROVIDER_REVISION" "$BINDING_SHA256" "$PLAN" "$PLAN_SHA256" > "$PLAN_DIR/.review"
+  printf '# Plan review\n\n- Target %s\n- Profile %s\n- Intent %s\n- Environment revision %s\n- Provider revision %s\n- Binding SHA-256 %s\n- Plan %s\n- SHA-256 %s\n' \
+    "$TARGET" "$PROFILE" "$INTENT" "$ENV_REVISION" "$PROVIDER_REVISION" "$BINDING_SHA256" "$PLAN" "$PLAN_SHA256" > "$PLAN_DIR/.review"
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    printf -- '- Audit policy SHA-256 %s (%s)\n- HTTPS listener 127.0.0.1:%s\n' \
+      "$AUDIT_POLICY_SHA256" "$PLAN_DIR/audit-policy.json" "$HTTPS_PORT" >> "$PLAN_DIR/.review"
+  fi
   mv -T -- "$PLAN_DIR/.review" "$PLAN_DIR/REVIEW.md"
   printf '%s\n' "$PLAN_DIR/REVIEW.md"
 }

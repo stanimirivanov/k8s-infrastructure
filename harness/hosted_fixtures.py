@@ -187,6 +187,11 @@ def _check_kind_tofu(scratch: Path) -> None:
     for module, data_dir, target in (
         ("iac-pilot", "module-data", "iac-pilot-check"),
         ("kind-baseline", "baseline-module-data", "kind-baseline-check"),
+        (
+            "kind-recovery-qualification",
+            "qualification-module-data",
+            "kind-recovery-qualification-check",
+        ),
     ):
         env["TF_DATA_DIR"] = str(scratch / data_dir)
         _run_native(

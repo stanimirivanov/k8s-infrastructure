@@ -157,9 +157,15 @@ load_registration() {
   row=$(read_record "$file")
   jq -e --arg target "$key" '
     def text: strings | length > 0 and (test("[[:cntrl:]]") | not);
-    (del(.kubeSystemUid) | keys == ["clusterName", "context", "daemonId", "declaration", "dockerHost",
+    (del(.kubeSystemUid, .qualification) | keys == ["clusterName", "context", "daemonId", "declaration", "dockerHost",
       "environment", "kubeconfig", "lock", "schemaVersion", "state", "target"])
     and (if has("kubeSystemUid") then (.kubeSystemUid | strings | test("^[a-zA-Z0-9][a-zA-Z0-9-]*$")) else true end)
+    and (if has("qualification") then (.qualification |
+      (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
+      and (if has("approvedTemplates") then (.approvedTemplates | type == "array") else true end)
+      and (.consumer | strings | test("^[a-z][a-z0-9-]{0,30}[a-z0-9]$"))
+      and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
+      and (.auditPolicySha256 | strings | test("^[a-f0-9]{64}$"))) else true end)
     and .schemaVersion == 1 and .target == $target
     and (.clusterName | strings | test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
     and .context == ("kind-" + .clusterName)
@@ -361,7 +367,7 @@ load_candidate() {
 # Globals: Reads REGISTRATION, REGISTRY, OWNER, TARGET, and OPERATION. Sets ENVIRONMENT, INPUT,
 #   LOCK, STATE, KUBECONFIG_PATH, CONTEXT, and EXPECTED_UID. Holds file descriptor 9 through
 #   exit.
-# Arguments: $1 is checked as the environment checkout for plan, plan-destroy, bootstrap and delegation.
+# Arguments: $1 is checked for commands that select an environment checkout.
 # Outputs: Diagnostics on STDERR.
 # Returns: 0 with the verified lock held. Exits nonzero on refusal.
 lock_target() {
@@ -373,7 +379,7 @@ lock_target() {
     refuse 'The registered environment checkout path is unavailable or redirected.'
   outside_checkouts "$REGISTRY"
   INPUT=$(load_registration "$REGISTRATION" "$TARGET")
-  if [[ ( "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == delegation ) &&
+  if [[ ( "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ) &&
       "$(realpath -e -- "$1")" != "$ENVIRONMENT" ]]; then
     refuse 'Use the environment checkout originally selected for this registration.'
   fi
@@ -408,6 +414,39 @@ select_target_inputs() {
   unset DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 }
 
+# Resolve the reviewed disposable profile and bind its immutable audit scope.
+select_profile() {
+  local policy_size
+  PROFILE=$(jq -r .profile <<< "$DECLARATION")
+  MODULE="clusters/local-kind/$PROFILE"
+  QUALIFICATION=null
+  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
+    CONSUMER=$(jq -r .consumer <<< "$DECLARATION")
+    APPROVED_TEMPLATES=$(jq -c '.approvedTemplates // []' <<< "$DECLARATION")
+    AUDIT_POLICY=$(jq -cS '.audit | {
+      apiVersion: "audit.k8s.io/v1",
+      kind: "Policy",
+      omitManagedFields: true,
+      rules: [
+        {level: "Metadata", users: (.metadataUsers | sort)},
+        {level: "RequestResponse", verbs: ["create"], namespaces: [.namespace],
+         userGroups: ["system:serviceaccounts:" + .jobCreatorNamespace],
+         resources: [{group: "batch", resources: ["jobs"]}]},
+        {level: "None"}
+      ]
+    }' <<< "$DECLARATION")
+    policy_size=$(printf '%s\n' "$AUDIT_POLICY" | wc -c)
+    (( policy_size <= 65536 )) || refuse 'The reviewed qualification audit policy exceeds its byte bound.'
+    AUDIT_POLICY_SHA256=$(digest <<< "$AUDIT_POLICY")
+    AUDIT_POLICY_PATH="$PLAN_ROOT/audit-policy.$AUDIT_POLICY_SHA256.json"
+    QUALIFICATION=$(jq -cnS --arg digest "$AUDIT_POLICY_SHA256" --arg consumer "$CONSUMER" \
+      --argjson port "$HTTPS_PORT" --argjson templates "$APPROVED_TEMPLATES" '
+      {auditPolicySha256: $digest, consumer: $consumer, httpsPort: $port}
+      + (if $templates == [] then {} else {approvedTemplates: $templates} end)')
+  fi
+}
+
 # Read the declaration and provider pin from their reviewed Git objects.
 # Globals: Reads ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, INTENT, EXPECTED_UID,
 #   RELATIVE_JSON_PATH, PROVIDER, MODULE, PROFILE_FILES, and OPERATION. Sets DECLARATION,
@@ -419,12 +458,34 @@ read_reviewed_inputs() {
   local file
   DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH")
   jq -es '
+    def synthetic_namespace: strings
+      | test("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+      and . != "default" and (startswith("kube-") | not);
+    def user: strings | length > 0 and (test("[[:cntrl:]*]|^[[:space:]]+$") | not) and . != "system:anonymous";
+    def consumer: strings | length >= 2 and length <= 32
+      and test("^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and . != "perfeng" and . != "perfeng-local";
     length == 1 and (.[0] |
-      keys == ["clusterName", "disposable", "profile", "providerPin"]
-      and .profile == "kind-baseline" and (.disposable | type == "boolean")
+      (if .profile == "kind-baseline" then
+        keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
+      elif .profile == "kind-recovery-qualification" then
+        (del(.approvedTemplates) | keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"])
+        and .disposable == true
+        and (.consumer | consumer)
+        and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
+        and (if has("approvedTemplates") then (.approvedTemplates | arrays | length >= 1 and length <= 15
+          and length == (unique | length) and all(.[]; strings
+            | test("^[a-z][a-z0-9-]{0,61}[a-z0-9]$") and . != "provider-qualification-v1")) else true end)
+        and (.audit as $audit | $audit | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"]
+          and (.namespace | synthetic_namespace) and (.jobCreatorNamespace | synthetic_namespace)
+          and (.metadataUsers | arrays | length > 0 and length == (unique | length)
+            and all(.[]; user)
+            and index("system:serviceaccount:\($audit.namespace):neutral-reader") != null
+            and index("system:serviceaccount:\($audit.jobCreatorNamespace):neutral-creator") == null))
+      else false end)
       and (.clusterName | strings | test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
       and (.providerPin | type == "string" and (test("[[:cntrl:]]") | not)))
     ' <<< "$DECLARATION" >/dev/null || refuse 'Invalid declaration or unsupported kind-baseline inputs.'
+  select_profile
   CLUSTER=$(jq -r .clusterName <<< "$DECLARATION")
   if [[ "$INTENT" == destroy ]]; then
     jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null || refuse 'Only a reviewed disposable target can be destroyed.'
@@ -452,7 +513,7 @@ read_reviewed_inputs() {
   for file in "${PROFILE_FILES[@]}"; do
     stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/$file" >/dev/null
   done
-  if [[ "$OPERATION" == register || "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == delegation ]]; then
+  if [[ "$OPERATION" == register || "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ]]; then
     [[ "$(clean_revision)" == "$ENV_REVISION" ]] || refuse 'The environment changed while staging its inputs.'
   fi
 }
@@ -467,9 +528,10 @@ read_reviewed_inputs() {
 register_target() {
   local proposed proposed_paths path owner_dir file key row paths
   proposed=$(jq -cS --arg environment "$ENVIRONMENT" --arg cluster "$CLUSTER" --arg daemon "$DAEMON" --arg state "$STATE" \
-    --arg lock "$LOCK" --arg kubeconfig "$KUBECONFIG_PATH" '
+    --arg lock "$LOCK" --arg kubeconfig "$KUBECONFIG_PATH" --argjson qualification "$QUALIFICATION" '
     . + {schemaVersion: 1, clusterName: $cluster, context: ("kind-" + $cluster),
       daemonId: $daemon, environment: $environment, state: $state, lock: $lock, kubeconfig: $kubeconfig}
+    + (if $qualification == null then {} else {qualification: $qualification} end)
     ' <<< "$INPUT")
   proposed_paths=$(record_paths "$proposed")
   while IFS= read -r path; do canonical_private_path "$path" >/dev/null; done <<< "$proposed_paths"
@@ -492,6 +554,9 @@ register_target() {
       jq -e --arg daemon "$DAEMON" --arg cluster "$CLUSTER" \
         '.daemonId != $daemon or .clusterName != $cluster' <<< "$row" >/dev/null ||
         refuse 'This Docker daemon and cluster name are already reserved.'
+      jq -e --arg daemon "$DAEMON" --argjson qualification "$QUALIFICATION" '
+        .daemonId != $daemon or $qualification == null or .qualification.httpsPort != $qualification.httpsPort
+      ' <<< "$row" >/dev/null || refuse 'This Docker daemon and qualification HTTPS port are already reserved.'
       paths=$(record_paths "$row")
       if grep -Fxq -f <(printf '%s\n' "$paths") <<< "$proposed_paths"; then
         refuse 'Another target already reserves a canonical path.'
@@ -518,6 +583,8 @@ register_target() {
 check_reserved_identity() {
   [[ "$CLUSTER" == "$(jq -r .clusterName <<< "$INPUT")" ]] ||
     refuse 'The declaration changes the reserved cluster name.'
+  [[ "$(jq -cS '.qualification // null' <<< "$INPUT")" == "$QUALIFICATION" ]] ||
+    refuse 'The declaration differs from the reserved qualification profile, consumer, HTTPS port, audit policy, or approved templates.'
   [[ "$DAEMON" == "$(jq -r .daemonId <<< "$INPUT")" ]] ||
     refuse 'Docker daemon ID differs from the registration.'
 }

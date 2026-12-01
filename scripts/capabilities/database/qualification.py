@@ -94,18 +94,17 @@ def cluster(target: Target, namespace: str) -> dict:
 
 def uid_delete(target: DelegationTarget, item: dict) -> None:
     """Delete only the resource UID captured during inspection."""
-    plurals = {"Pod": "pods", "Deployment": "deployments", "ConfigMap": "configmaps"}
+    plurals = {
+        "Pod": "pods",
+        "Deployment": "deployments",
+        "ConfigMap": "configmaps",
+        "Gateway": "gateways",
+        "Namespace": "namespaces",
+    }
     metadata = item["metadata"]
     prefix = "/api/v1" if item["apiVersion"] == "v1" else "/apis/" + item["apiVersion"]
-    path = (
-        prefix
-        + "/namespaces/"
-        + metadata["namespace"]
-        + "/"
-        + plurals[item["kind"]]
-        + "/"
-        + metadata["name"]
-    )
+    scope = "/namespaces/" + metadata["namespace"] if "namespace" in metadata else ""
+    path = f"{prefix}{scope}/{plurals[item['kind']]}/{metadata['name']}"
     command(
         target,
         [

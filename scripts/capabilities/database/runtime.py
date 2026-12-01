@@ -83,7 +83,7 @@ def apply_objects(target: Target, documents: list[dict]) -> None:
         )
 
 
-def verify_driver(target: Target, documents: list[dict]) -> dict:
+def verify_driver(target: Target, documents: list[dict], *, docker_host: str | None = None) -> dict:
     """Qualify the existing kind provisioner without modifying it."""
     config_evidence = {}
     for kind, name in (
@@ -135,8 +135,11 @@ def verify_driver(target: Target, documents: list[dict]) -> dict:
         target,
         [
             "docker",
-            "--context",
-            target.docker_context,
+            *(
+                ["--context", target.docker_context]
+                if docker_host is None
+                else ["--host", docker_host]
+            ),
             "exec",
             target.name + "-worker",
             "df",
@@ -157,7 +160,9 @@ def verify_driver(target: Target, documents: list[dict]) -> dict:
     }
 
 
-def observe(target: Target, documents: list[dict], capacity: dict) -> dict[str, Any]:
+def observe(
+    target: Target, documents: list[dict], capacity: dict, *, source: dict | None = None
+) -> dict[str, Any]:
     found = inventory(target, documents)
     for item in documents:
         actual = found.get(reference(item))
@@ -225,7 +230,7 @@ def observe(target: Target, documents: list[dict], capacity: dict) -> dict[str, 
         "cluster": target.name,
         "context": target.context,
         "incarnation": consumer_runtime.incarnation(target),
-        **consumer_lifecycle.source_identity(target),
+        **(consumer_lifecycle.source_identity(target) if source is None else source),
         "versions": {k: v["version"] for k, v in selection()["assets"].items()},
         "controllerReadiness": "observed",
         "storageClass": "local-retained",
@@ -266,6 +271,18 @@ def install(target: Target) -> dict:
     require_profile(target)
     network_health(target)
     groups, documents, capacity = materialize(target)
+    return install_rendered(target, groups, documents, capacity)
+
+
+def install_rendered(
+    target: Target,
+    groups: dict[str, list[dict]],
+    documents: list[dict],
+    capacity: dict,
+    *,
+    source: dict | None = None,
+) -> dict:
+    """Install verified assets on the caller's already bound target."""
     # Query certificate APIs after cert-manager CRDs exist.
     builtins = [item for item in documents if item["kind"] in BUILTINS]
     found = inventory(target, builtins)
@@ -309,7 +326,7 @@ def install(target: Target) -> dict:
                     ],
                 )
     apply_objects(target, [storage_class(target)])
-    return observe(target, documents, capacity)
+    return observe(target, documents, capacity, source=source)
 
 
 def health(target: Target) -> dict:

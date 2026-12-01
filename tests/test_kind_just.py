@@ -19,6 +19,7 @@ MODULE = Path("clusters/local-kind/iac-pilot")
 RUNBOOK = Path("docs/local-kind-opentofu.md")
 LEGACY_REVISION = "86ddee734de4903136459f7c6369d3610c1f7242"
 BASELINE = Path("clusters/local-kind/kind-baseline")
+QUALIFICATION = Path("clusters/local-kind/kind-recovery-qualification")
 REGISTERED_LIFECYCLE = Path("clusters/local-kind/registered-kind")
 REGISTERED_LAUNCHER = REGISTERED_LIFECYCLE / "run.sh"
 DELEGATION_CLI = Path("scripts/providers/local_kind/minimal_demo/delegation/cli.py")
@@ -41,6 +42,7 @@ REGISTERED_TOOLS = (
     "jq",
     "mkdir",
     "mktemp",
+    "mv",
     "od",
     "python3",
     "realpath",
@@ -1440,7 +1442,11 @@ exec /usr/bin/mv "$@"
         self.git(self.provider, "init", "-q")
         for path in (
             Path("justfile"),
-            *(BASELINE / name for name in ("main.tf", ".terraform.lock.hcl")),
+            *(
+                module / name
+                for module in (BASELINE, QUALIFICATION)
+                for name in ("main.tf", ".terraform.lock.hcl")
+            ),
         ):
             destination = self.provider / path
             destination.parent.mkdir(exist_ok=True, parents=True)
@@ -1640,6 +1646,7 @@ exec /usr/bin/mv "$@"
                 "Registration and planning": {"register", "plan"},
                 "Provisioning and recovery": {"apply", "verify"},
                 "Argo CD": {"bootstrap"},
+                "Qualification evidence": {"collect-audit"},
                 "Delegation": {"delegation"},
                 "Teardown": {"plan-destroy", "destroy"},
             },
@@ -2881,6 +2888,209 @@ printf 'invoked\n' >> "$0.called"
                     "requires vacant state, kubeconfig and backend sidecar paths", result.stderr
                 )
         self.assertEqual(json.loads(sidecar.read_text()), {"fixture": "retained lock metadata"})
+
+    def test_audit_collection_refuses_an_ordinary_registered_profile(self):
+        target, environment, candidate = self.prepare_target("ordinary", "ordinary-sandbox")
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        applied = self.apply("native", target, plan)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        result = self.operation("native", "collect-audit", target, str(environment))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reviewed recovery qualification profile", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_baseline_planning_ignores_ambient_qualification_inputs(self):
+        target, environment, candidate = self.prepare_target("ordinary", "ordinary-sandbox")
+        self.env.update(
+            HTTPS_PORT="unrelated environment override",
+            CONSUMER="ambient-consumer",
+            AUDIT_POLICY_PATH="/ambient/audit-policy.json",
+        )
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        variables = json.loads(plan.with_name("target.auto.tfvars.json").read_text())
+        self.assertEqual(set(variables), {"cluster_name", "plan_binding_sha256"})
+        self.assertFalse(plan.with_name("audit-policy.json").exists())
+
+    def test_recovery_qualification_registers_only_reviewed_disposable_audit_inputs(self):
+        target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")
+        declaration = environment / "targets/sandbox.json"
+        baseline = json.loads(declaration.read_text())
+        audit = {
+            "namespace": "qualification-audit",
+            "jobCreatorNamespace": "qualification-audit",
+            "metadataUsers": ["system:serviceaccount:qualification-audit:neutral-reader"],
+        }
+        qualification = baseline | {
+            "profile": "kind-recovery-qualification",
+            "consumer": "qual-recovery",
+            "httpsPort": 18453,
+            "audit": audit,
+        }
+        for change in (
+            {"disposable": False},
+            {"httpsPort": 0},
+            {"audit": audit | {"jobCreatorNamespace": "*"}},
+            {"audit": audit | {"metadataUsers": ["*"]}},
+            {"audit": audit | {"metadataUsers": ["system:anonymous"]}},
+            {"audit": audit | {"metadataUsers": []}},
+            {"audit": audit | {"metadataUsers": ["reviewed-owner"]}},
+            {"audit": audit | {"metadataUsers": [*audit["metadataUsers"], "  "]}},
+            {
+                "audit": audit
+                | {
+                    "metadataUsers": [
+                        *audit["metadataUsers"],
+                        "system:serviceaccount:qualification-audit:neutral-creator",
+                    ],
+                },
+            },
+            {"audit": audit | {"jobCreatorNamespace": "kube-public"}},
+            {"consumer": "qual--recovery"},
+            {"consumer": "perfeng-local"},
+            {"approvedTemplates": ["arbitrary/name"]},
+            {"approvedTemplates": ["provider-qualification-v1"]},
+            {"approvedTemplates": ["owner-grant", "owner-grant"]},
+        ):
+            with self.subTest(change=change):
+                self.write_json(declaration, qualification | change)
+                self.commit(environment)
+                result = self.register("native", target, environment, candidate)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(list(self.registrations.glob("*/*.json")), [])
+
+        qualification["approvedTemplates"] = ["owner-grant", "owner-withdraw"]
+        self.write_json(declaration, qualification)
+        self.commit(environment)
+        result = self.register("native", target, environment, candidate)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        registration = json.loads(Path(result.stdout.strip()).read_text())
+        self.assertEqual(registration["qualification"]["httpsPort"], 18453)
+        self.assertEqual(
+            registration["qualification"]["approvedTemplates"], ["owner-grant", "owner-withdraw"]
+        )
+        self.assertRegex(registration["qualification"]["auditPolicySha256"], r"^[a-f0-9]{64}$")
+
+        for declaration_update in (baseline, qualification | {"httpsPort": 18454}):
+            with self.subTest(declaration_update=declaration_update):
+                self.write_json(declaration, declaration_update)
+                self.commit(environment)
+                result = self.plan("native", target, environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("differs from the reserved qualification", result.stderr)
+
+    def test_recovery_qualification_plan_scopes_audit_and_rejects_policy_tampering(self):
+        target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {
+                "profile": "kind-recovery-qualification",
+                "consumer": "qual-recovery",
+                "httpsPort": 18453,
+                "audit": {
+                    "namespace": "rehearsal",
+                    "jobCreatorNamespace": "witness",
+                    "metadataUsers": [
+                        "observer-b",
+                        "system:serviceaccount:rehearsal:neutral-reader",
+                        "observer-a",
+                    ],
+                },
+            },
+        )
+        self.commit(environment)
+        registration, plan = self.approved_plan("native", target, environment, candidate)
+        policy = plan.with_name("audit-policy.json")
+        self.assertEqual(
+            json.loads(policy.read_text()),
+            {
+                "apiVersion": "audit.k8s.io/v1",
+                "kind": "Policy",
+                "omitManagedFields": True,
+                "rules": [
+                    {
+                        "level": "Metadata",
+                        "users": [
+                            "observer-a",
+                            "observer-b",
+                            "system:serviceaccount:rehearsal:neutral-reader",
+                        ],
+                    },
+                    {
+                        "level": "RequestResponse",
+                        "verbs": ["create"],
+                        "namespaces": ["rehearsal"],
+                        "userGroups": ["system:serviceaccounts:witness"],
+                        "resources": [{"group": "batch", "resources": ["jobs"]}],
+                    },
+                    {"level": "None"},
+                ],
+            },
+        )
+        self.assertEqual(policy.stat().st_mode & 0o777, 0o600)
+        digest = hashlib.sha256(policy.read_bytes()).hexdigest()
+        inputs = json.loads(plan.with_name("target.auto.tfvars.json").read_text())
+        self.assertEqual(
+            inputs["audit_policy_path"], str(plan.parent.parent / f"audit-policy.{digest}.json")
+        )
+        self.assertFalse(Path(inputs["audit_policy_path"]).exists())
+        self.assertIn(f"- Audit policy SHA-256 {digest}", plan.with_name("REVIEW.md").read_text())
+        self.assertEqual(
+            json.loads(registration.read_text())["qualification"]["auditPolicySha256"], digest
+        )
+        policy.write_text("{}\n")
+        result = self.apply("native", target, plan)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("saved audit policy differs", result.stderr)
+        self.assertFalse((self.bin / "tofu.applies").exists())
+
+    def test_recovery_qualification_records_uid_before_waiting_for_ready_nodes(self):
+        target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {
+                "profile": "kind-recovery-qualification",
+                "consumer": "qual-recovery",
+                "httpsPort": 18453,
+                "audit": {
+                    "namespace": "rehearsal",
+                    "jobCreatorNamespace": "witness",
+                    "metadataUsers": ["system:serviceaccount:rehearsal:neutral-reader"],
+                },
+            },
+        )
+        self.commit(environment)
+        registration, plan = self.approved_plan("native", target, environment, candidate)
+        applied = self.apply("native", target, plan)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        uid = json.loads(registration.read_text())["kubeSystemUid"]
+        self.assertEqual(
+            json.loads(plan.with_name("identity-observed.json").read_text())["kubeSystemUid"], uid
+        )
+        self.assertFalse(plan.with_name("verified.json").exists())
+        self.assertFalse(plan.parent.parent.joinpath("active-apply.json").exists())
+        audit_policy = Path(
+            json.loads(plan.with_name("target.auto.tfvars.json").read_text())["audit_policy_path"]
+        )
+        self.assertEqual(
+            audit_policy.read_bytes(), plan.with_name("audit-policy.json").read_bytes()
+        )
+
+        verified = self.operation("native", "verify", target, str(plan))
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertEqual(
+            json.loads(plan.with_name("verified.json").read_text())["kubeSystemUid"], uid
+        )
+        self.assertEqual((self.bin / "tofu.applies").read_text().splitlines(), [str(plan)])
+
+        collection = self.operation("just", "kind", "collect-audit", target, str(environment))
+        self.assertNotEqual(collection.returncode, 0)
+        self.assertIn(f"qualification.{uid}.{self.provider_revision}", collection.stderr)
+        self.assertEqual(collection.stdout, "")
+        self.assertFalse(list(plan.parent.parent.glob("audit-collection.*/.runtime.*")))
 
     def test_refuses_unsupported_inputs_and_unavailable_pins_before_reservation(self):
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
