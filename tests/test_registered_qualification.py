@@ -138,6 +138,98 @@ class RegisteredQualificationTests(TestCase):
             registered_profile=qualification.PERFENG_CHECKOUT,
         )
 
+    def test_database_checkout_refuses_foreign_storage_before_any_installation(self):
+        with TemporaryDirectory() as path:
+            target = replace(self.checkout_target(path), database_capability=True)
+            desired = qualification.database_assets.storage_class(target)
+            foreign = desired | {
+                "metadata": {"name": "local-retained", "uid": "foreign", "labels": {}}
+            }
+            observed = []
+
+            def kubectl(_target, command, *, input_data=None):
+                args = command[5:]
+                if args[0].startswith("--request-timeout="):
+                    args = args[1:]
+                observed.append(args[0])
+                if args[:3] == ["get", "namespace", "kube-system"]:
+                    return target.expected_uid
+                if args[:3] == ["get", "-f", "-"]:
+                    assert input_data is not None
+                    self.assertIn("local-retained", input_data.decode())
+                    return json.dumps(foreign)
+                self.fail(f"Refusal must precede any other operation: {args}")
+
+            with (
+                patch.object(qualification.runtime, "command", side_effect=kubectl),
+                patch.object(
+                    qualification.database_assets,
+                    "download_bounded",
+                    return_value={"kind-storage": []},
+                ),
+                patch.object(qualification.database_assets, "render", return_value={}),
+                self.assertRaises(qualification.failure.Failure) as raised,
+            ):
+                qualification.qualify(target, None)
+
+            self.assertEqual(raised.exception.evidence["phase"], "database-preflight")
+            self.assertEqual(set(observed), {"get"})
+            receipt = json.loads((Path(path) / "substrate-qualification.json").read_text())
+            self.assertEqual(receipt["capabilities"], {})
+            self.assertEqual(receipt["outcome"], "failed")
+
+    def test_database_checkout_refreshes_readiness_and_preserves_original_fixture_proof(self):
+        with TemporaryDirectory() as path:
+            target = replace(self.checkout_target(path), database_capability=True)
+            db = qualification.registered_database
+            original = {
+                "controllers": {"cnpg": {"podUID": "old-controller"}},
+                "cnpgAdmission": {"observed": "first"},
+                "postgres": {"podUID": "qualified-postgres"},
+                "retention": {"volumeUID": "qualified-volume"},
+            }
+            latest = {
+                "controllers": {"cnpg": {"podUID": "live-controller"}},
+                "cnpgAdmission": {"observed": "again"},
+                "storageCapacity": {
+                    "backingFilesystemAvailableBytes": 17 * 1024**3,
+                    "capacityReserved": False,
+                    "requestedCapacityHardEnforced": False,
+                },
+            }
+
+            def first_database(_target, *, record_created, **kwargs):
+                record_created(
+                    {
+                        "kind": "Namespace",
+                        "apiVersion": "v1",
+                        "metadata": {
+                            "name": "db",
+                            "uid": "db-namespace",
+                        },
+                    }
+                )
+                return original.copy()
+
+            with (
+                patch.object(
+                    qualification.runtime, "incarnation", return_value=target.expected_uid
+                ),
+                patch.object(db, "prepare"),
+                patch.object(db, "require_vacant"),
+                patch.object(qualification, "qualify_network", return_value={"qualified": True}),
+                patch.object(qualification, "qualify_storage", return_value={"qualified": True}),
+                patch.object(db, "qualify", side_effect=first_database) as first,
+                patch.object(db, "verify_installed", return_value=latest),
+            ):
+                qualification.qualify(target, None)
+                repeat = qualification.qualify(target, None)["capabilities"]["database"]
+            first.assert_called_once()
+            for name, value in latest.items():
+                self.assertEqual(repeat[name], value)
+            self.assertEqual(repeat["postgres"], original["postgres"])
+            self.assertEqual(repeat["retention"], original["retention"])
+
     def test_checkout_refuses_reserved_or_untyped_port_before_starting_phases(self):
         for port in (10250, 30000, "18455", 18455.5, True, None):
             with (

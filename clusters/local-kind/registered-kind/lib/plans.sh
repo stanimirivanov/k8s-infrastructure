@@ -150,6 +150,24 @@ check_backend() {
   ' <<< "$trace" >/dev/null || refuse 'The saved plan backend differs from the registered local state.'
 }
 
+# Preview the reviewed database inputs without contacting an asset host or cluster.
+# Globals: Reads the selected provider revision, input paths and cluster name.
+# Arguments: None.
+# Outputs: Public selection and storage effects as JSON on STDOUT.
+# Returns: 0 on success. Exits nonzero on missing or invalid pins.
+database_preview() {
+  local profile release network contract
+  contract=$(< "$PROVIDER/$DATABASE_PINS_PATH")
+  [[ -n "$contract" && "$contract" == "$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$DATABASE_PINS_PATH")" ]] ||
+    refuse 'Use the checkout containing the reviewed database pin validator.'
+  profile=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/database.json")
+  release=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$DATABASE_RELEASE_PATH")
+  network=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$NETWORK_RELEASE_PATH")
+  timeout --kill-after=5s 15s python3 -I -B -c "$contract"$'\nimport sys\nraise SystemExit(preview(sys.argv[1:]))' \
+    "$profile" "$release" "$network" "$CLUSTER" ||
+    refuse 'The reviewed database capability pins are invalid.'
+}
+
 # Compare staged declarations and provider files with the bound reviewed Git objects.
 # Globals: Reads PLAN_DIR, BINDING, ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, PIN_PATH,
 #   PROFILE_FILES, PROVIDER, PROVIDER_REVISION, MODULE, CLUSTER, BINDING_SHA256,
@@ -184,6 +202,11 @@ check_snapshot() {
   jq -e --argjson expected "$(profile_variables)" '. == $expected' "$PLAN_DIR/target.auto.tfvars.json" >/dev/null ||
     refuse 'The staged inputs differ from the saved binding.'
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$PLAN_DIR/audit-policy.json"; fi
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    private_file "$PLAN_DIR/database-capability.json"
+    database_preview | cmp -s - "$PLAN_DIR/database-capability.json" ||
+      refuse 'The saved database capability preview differs from the reviewed provider pin.'
+  fi
   local mirror
   mirror=$(jq -er --arg provider "$PROVIDER_ADDRESS" '
     .provider_installation[0].filesystem_mirror[0].path as $path
@@ -467,6 +490,10 @@ save_plan() {
     printf '%s\n' "$AUDIT_POLICY" > "$PLAN_DIR/audit-policy.json"
   fi
 
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    database_preview > "$PLAN_DIR/database-capability.json"
+  fi
+
   PLAN="$PLAN_DIR/saved.tfplan"
   if [[ "$INTENT" == destroy ]]; then
     save_destroy_plan
@@ -486,6 +513,14 @@ save_plan() {
   fi
   if requires_cni_bootstrap; then
     printf -- '- HTTPS listener 127.0.0.1:%s\n' "$HTTPS_PORT" >> "$PLAN_DIR/.review"
+  fi
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    printf -- '- CloudNativePG database capability enabled. See database-capability.json for pinned assets, images, placement and storage.\n' >> "$PLAN_DIR/.review"
+    if [[ "$INTENT" == destroy ]]; then
+      printf -- '- Whole-target removal permanently destroys kind node-local retained data.\n' >> "$PLAN_DIR/.review"
+    else
+      printf -- '- Bootstrap installs non-default local-retained storage with Retain and WaitForFirstConsumer and runs neutral PostgreSQL and PVC fixtures.\n' >> "$PLAN_DIR/.review"
+    fi
   fi
   mv -T -- "$PLAN_DIR/.review" "$PLAN_DIR/REVIEW.md"
   printf '%s\n' "$PLAN_DIR/REVIEW.md"

@@ -7,7 +7,6 @@ import concurrent.futures
 import copy
 import hashlib
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,11 +16,11 @@ import yaml
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, DelegationTarget, Target
+from .pins import STORAGE_CLASS, STORAGE_SETTINGS, release_selection
 
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
 RELEASE_FILE = ROOT / RELEASE_PATH
 MANAGER = "k8s-infrastructure-database"
-STORAGE_CLASS = "local-retained"
 MAX_BYTES = 16 * 1024 * 1024
 CONTROLLERS = {
     "cert-manager-cainjector": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
@@ -41,43 +40,7 @@ MINIMAL_MEMORY = {
 
 def selection(data: bytes | None = None) -> dict:
     """Require versioned upstream assets and immutable helper images."""
-    value = json.loads(RELEASE_FILE.read_bytes() if data is None else data)
-    sources = {
-        "cnpg": "https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v{v}/releases/cnpg-{v}.yaml",
-        "barman": "https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v{v}/manifest.yaml",
-        "cert-manager": "https://github.com/cert-manager/cert-manager/releases/download/v{v}/cert-manager.yaml",
-        "kind-storage": "https://raw.githubusercontent.com/kubernetes-sigs/kind/v{v}/pkg/build/nodeimage/const_storage.go",
-    }
-    if set(value) != {"assets", "images"} or set(value["assets"]) != set(sources):
-        raise ValueError("Unexpected database asset inventory")
-    for name, asset in value["assets"].items():
-        if (
-            set(asset) != {"version", "url", "sha256"}
-            or not re.fullmatch(r"\d+\.\d+\.\d+", asset["version"])
-            or asset["url"] != sources[name].format(v=asset["version"])
-            or not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"])
-        ):
-            raise ValueError("Database assets require official versioned URLs and SHA-256")
-    repositories = {
-        "cnpg": "ghcr.io/cloudnative-pg/cloudnative-pg",
-        "barman": "ghcr.io/cloudnative-pg/plugin-barman-cloud",
-        "sidecar": "ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar",
-        "postgres": "ghcr.io/cloudnative-pg/postgresql",
-        "cert-manager": "quay.io/jetstack/cert-manager-controller",
-        "cert-manager-cainjector": "quay.io/jetstack/cert-manager-cainjector",
-        "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook",
-        "acme-solver": "quay.io/jetstack/cert-manager-acmesolver",
-        "kind-provisioner": "docker.io/kindest/local-path-provisioner",
-        "kind-helper": "docker.io/kindest/local-path-helper",
-    }
-    if set(value["images"]) != set(repositories):
-        raise ValueError("Unexpected database runtime image inventory")
-    for name, repository in repositories.items():
-        if not re.fullmatch(
-            rf"{re.escape(repository)}:[\w.-]+@sha256:[a-f0-9]{{64}}", value["images"][name]
-        ):
-            raise ValueError("Database runtime images require reviewed repositories and digests")
-    return value
+    return release_selection(RELEASE_FILE.read_bytes() if data is None else data)
 
 
 def parse(data: bytes, asset: dict) -> list[dict]:
@@ -145,7 +108,11 @@ def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, s
 
 
 def render(
-    target: Target, assets: dict[str, list[dict]], *, release: dict | None = None
+    target: Target,
+    assets: dict[str, list[dict]],
+    *,
+    release: dict | None = None,
+    worker_labels: dict[str, str] | None = None,
 ) -> dict[str, list[dict]]:
     """Render owned resources from verified upstream manifests."""
     release = selection() if release is None else release
@@ -185,6 +152,8 @@ def render(
                 item["spec"].setdefault("type", "ClusterIP")
             if kind == "Deployment":
                 configure_controller(item, target, mapping, images["acme-solver"])
+                if worker_labels and CONTROLLERS[metadata["name"]][1] == "worker":
+                    item["spec"]["template"]["spec"]["nodeSelector"].update(worker_labels)
             selected.append(item)
         result[name] = selected
     crds = [d for docs in result.values() for d in docs if d["kind"] == "CustomResourceDefinition"]
@@ -273,10 +242,7 @@ def storage_class(target: DelegationTarget, *, release: dict | None = None) -> d
         "apiVersion": "storage.k8s.io/v1",
         "kind": "StorageClass",
         "metadata": {"name": STORAGE_CLASS, "labels": labels(target, release)},
-        "provisioner": "rancher.io/local-path",
-        "reclaimPolicy": "Retain",
-        "volumeBindingMode": "WaitForFirstConsumer",
-        "allowVolumeExpansion": False,
+        **STORAGE_SETTINGS,
     }
 
 

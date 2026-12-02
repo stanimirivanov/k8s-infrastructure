@@ -99,6 +99,10 @@ raise SystemExit(main(sys.argv[2:]))
 ' "$PROVIDER" "$2" "${refresh_arguments[@]}"
 fi
 
+DATABASE_RELEASE_PATH=clusters/local-kind/isolated-network-local/database/releases.json
+DATABASE_PINS_PATH=scripts/capabilities/database/pins.py
+NETWORK_RELEASE_PATH=clusters/local-kind/isolated-network-local/releases.json
+
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
 for library in registration plans apply argocd teardown; do
   source "$launcher_dir/lib/$library.sh"
@@ -110,7 +114,7 @@ stage_registered_runtime() {
   local tree="$RUNTIME/delegation-tree" git_dir
   local -a files=(
     .python-version pyproject.toml uv.lock scripts
-    clusters/local-kind/isolated-network-local/database/releases.json "$@"
+    "$DATABASE_RELEASE_PATH" "$@"
   )
   git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
   awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||
@@ -140,9 +144,13 @@ qualification_runtime() {
   if [[ "$PROFILE" == kind-perfeng-checkout ]]; then
     profile_files+=(clusters/local-kind/iac-pilot/rehearsal/probes.yaml)
     profile_args+=("$PROFILE")
+    if [[ "$DATABASE_CAPABILITY" == true ]]; then
+      profile_files+=("$MODULE/database.json")
+      profile_args+=(--database)
+    fi
   fi
   stage_registered_runtime \
-    clusters/local-kind/isolated-network-local/releases.json \
+    "$NETWORK_RELEASE_PATH" \
     clusters/local-kind/isolated-network-local/cilium-values.yaml \
     clusters/local-kind/isolated-local/addons/argo/releases.json "${profile_files[@]}"
   mkdir -- "$RUNTIME/tmp"
