@@ -2103,6 +2103,7 @@ exec /usr/bin/mv "$@"
         shutil.copytree(
             REPO / "scripts",
             self.provider / "scripts",
+            dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         (self.provider / ".gitignore").write_text("/.venv/\n")
