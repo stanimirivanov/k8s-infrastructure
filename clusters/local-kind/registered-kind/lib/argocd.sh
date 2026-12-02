@@ -90,6 +90,7 @@ bootstrap_argocd() {
 # Returns: 0 on success. Exits nonzero for a pending apply, setup failure, or refusal.
 bootstrap_target() {
   check_no_pending_apply
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then require_database_apply; fi
   prepare_plan_root
   PLAN_DIR=$(mktemp -d "$PLAN_ROOT/bootstrap.XXXXXX")
   RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")

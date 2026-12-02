@@ -17,6 +17,8 @@ from .assets import STORAGE_CLASS, download, render, selection
 from .policy import configure
 from .runtime import apply_objects, health, inventory
 
+POD_UID_ENV = {"name": "FIXTURE_POD_UID", "valueFrom": {"fieldRef": {"fieldPath": "metadata.uid"}}}
+
 
 def pvc(namespace: str, name: str, **spec) -> dict:
     return {
@@ -33,7 +35,12 @@ def pvc(namespace: str, name: str, **spec) -> dict:
 
 
 def probe_pod(
-    target: Target, namespace: str, claim: str, *, node_selector: dict[str, str] | None = None
+    target: Target,
+    namespace: str,
+    claim: str,
+    *,
+    node_selector: dict[str, str] | None = None,
+    image: str | None = None,
 ) -> dict:
     return {
         "apiVersion": "v1",
@@ -56,7 +63,9 @@ def probe_pod(
             "containers": [
                 {
                     "name": "probe",
-                    "image": network_selection()["probes"]["client"],
+                    "image": image
+                    if image is not None
+                    else network_selection()["probes"]["client"],
                     "command": ["sh", "-c", "sleep 3600"],
                     "resources": {
                         "requests": {"cpu": "10m", "memory": "32Mi"},
@@ -143,12 +152,32 @@ def get(target: Target, namespace: str, kind: str, name: str) -> dict:
     return json.loads(raw) if raw.strip() else {}
 
 
-def primary(target: Target, namespace: str, *, different_uid: str | None = None) -> str:
+def get_identified(target: Target, namespace: str, kind: str, item: dict) -> dict:
+    """Require the object observed at this name to have the expected UID."""
+    expected = item["metadata"]
+    actual = get(target, namespace, kind, expected["name"])
+    metadata = actual.get("metadata", {})
+    if metadata.get("uid") != expected["uid"] or metadata.get("deletionTimestamp"):
+        raise ValueError(f"Neutral {kind} fixture identity differs")
+    return actual
+
+
+def primary(
+    target: Target,
+    namespace: str,
+    *,
+    different_uid: str | None = None,
+    created_cluster: dict | None = None,
+) -> str:
     deadline = time.monotonic() + 300
     while True:
-        status = get(target, namespace, "clusters.postgresql.cnpg.io", "neutral-postgres").get(
-            "status", {}
+        kind = "clusters.postgresql.cnpg.io"
+        actual = (
+            get(target, namespace, kind, "neutral-postgres")
+            if created_cluster is None
+            else get_identified(target, namespace, kind, created_cluster)
         )
+        status = actual.get("status", {})
         name = status.get("currentPrimary")
         if name and status.get("readyInstances") == 1:
             pod = get(target, namespace, "pod", name)
@@ -166,7 +195,20 @@ def primary(target: Target, namespace: str, *, different_uid: str | None = None)
         time.sleep(2)
 
 
-def sql(target: Target, namespace: str, pod: str, statement: str) -> str:
+def sql(
+    target: Target, namespace: str, pod: str, statement: str, *, pod_uid: str | None = None
+) -> str:
+    guard = (
+        []
+        if pod_uid is None
+        else [
+            "sh",
+            "-ec",
+            'test "$FIXTURE_POD_UID" = "$1"; shift; exec "$@"',
+            "--",
+            pod_uid,
+        ]
+    )
     return kube(
         target,
         [
@@ -177,6 +219,7 @@ def sql(target: Target, namespace: str, pod: str, statement: str) -> str:
             "-c",
             "postgres",
             "--",
+            *guard,
             "psql",
             "-X",
             "-A",
@@ -257,23 +300,141 @@ def bound_volume(target: Target, claim: dict, *, node: str) -> dict:
     return volume
 
 
-def retention(
+def checkout_retention(
     target: Target,
     namespace: str,
     marker: str,
     *,
-    node: str | None = None,
-    node_selector: dict[str, str] | None = None,
-    record_created: Callable[[dict], None] | None = None,
+    node: str,
+    node_selector: dict[str, str] | None,
+    record_created: Callable[[dict], None],
+    probe_image: str,
 ) -> dict:
-    """Prove retention using a neutral claim and API-guarded rebind."""
+    """Prove checkout retention using create identities and a reserved PV."""
 
-    def create(*items: dict) -> None:
-        if record_created is None:
-            kube(target, ["create", "-f", "-"], list(items))
-        else:
-            for item in items:
-                record_created(create_identified(target, item))
+    def create(item: dict) -> dict:
+        actual = create_identified(target, item)
+        record_created(actual)
+        return actual
+
+    def mount(claim: dict) -> tuple[dict, dict]:
+        get_identified(target, namespace, "pvc", claim)
+        manifest = probe_pod(
+            target,
+            namespace,
+            claim["metadata"]["name"],
+            node_selector=node_selector,
+            image=probe_image,
+        )
+        manifest["spec"]["containers"][0]["env"] = [POD_UID_ENV]
+        pod = create(manifest)
+        kube(
+            target,
+            [
+                "-n",
+                namespace,
+                "wait",
+                "--for=condition=Ready",
+                "pod/retention-probe",
+                "--timeout=180s",
+            ],
+        )
+        volume = bound_volume(target, get_identified(target, namespace, "pvc", claim), node=node)
+        get_identified(target, namespace, "pod", pod)
+        return pod, volume
+
+    def exec_probe(pod: dict, script: str, *args: str) -> str:
+        return kube(
+            target,
+            [
+                "-n",
+                namespace,
+                "exec",
+                pod["metadata"]["name"],
+                "--",
+                "sh",
+                "-ec",
+                'test "$FIXTURE_POD_UID" = "$1"; shift; ' + script,
+                "--",
+                pod["metadata"]["uid"],
+                *args,
+            ],
+        ).strip()
+
+    owner = create(
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "neutral-consumer-instance", "namespace": namespace},
+            "data": {"fixture": "retention-only"},
+        }
+    )
+    claim = pvc(namespace, "retention-data")
+    claim["metadata"]["ownerReferences"] = [
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "name": owner["metadata"]["name"],
+            "uid": owner["metadata"]["uid"],
+        }
+    ]
+    old_claim = create(claim)
+    pod, volume = mount(old_claim)
+    record_created(volume)
+    get_identified(target, namespace, "configmap", owner)
+    exec_probe(pod, 'printf "%s" "$1" > /data/marker; sync', marker)
+    uid_delete(target, pod)
+    kube(target, ["-n", namespace, "wait", "--for=delete", "pod/retention-probe", "--timeout=120s"])
+    get_identified(target, namespace, "pvc", old_claim)
+    uid_delete(target, owner)
+    kube(target, ["-n", namespace, "wait", "--for=delete", "pvc/retention-data", "--timeout=120s"])
+    volume_metadata = volume["metadata"]
+    kube(
+        target,
+        [
+            "wait",
+            "--for=jsonpath={.status.phase}=Released",
+            "pv/" + volume_metadata["name"],
+            "--timeout=90s",
+        ],
+    )
+
+    # Create first. A name collision must stop before any volume patch.
+    replacement = create(pvc(namespace, "retained-read", volumeName=volume_metadata["name"]))
+    new_claim = get_identified(target, namespace, "pvc", replacement)["metadata"]
+    patch = [
+        {"op": "test", "path": "/metadata/uid", "value": volume_metadata["uid"]},
+        {"op": "test", "path": "/spec/claimRef/uid", "value": old_claim["metadata"]["uid"]},
+        {"op": "test", "path": "/status/phase", "value": "Released"},
+        {
+            "op": "replace",
+            "path": "/spec/claimRef",
+            "value": {
+                "apiVersion": "v1",
+                "kind": "PersistentVolumeClaim",
+                "namespace": namespace,
+                "name": new_claim["name"],
+                "uid": new_claim["uid"],
+            },
+        },
+    ]
+    kube(target, ["patch", "pv", volume_metadata["name"], "--type=json", "-p", json.dumps(patch)])
+    pod, rebound = mount(replacement)
+    if rebound["metadata"]["uid"] != volume_metadata["uid"]:
+        raise ValueError("Rebound neutral volume identity differs")
+    if exec_probe(pod, "cat /data/marker") != marker:
+        raise ValueError("Retained PV lost its neutral marker")
+    return {
+        "ownerAndPVCDeletion": "retained data read after explicit UID-checked rebind",
+        "volumeUID": volume_metadata["uid"],
+        "oldClaimUID": old_claim["metadata"]["uid"],
+        "reboundClaimUID": new_claim["uid"],
+        "node": node,
+    }
+
+
+def retention(target: Target, namespace: str, marker: str) -> dict:
+    """Prove retention using a neutral claim and API-guarded rebind."""
 
     owner = {
         "apiVersion": "v1",
@@ -281,7 +442,7 @@ def retention(
         "metadata": {"name": "neutral-consumer-instance", "namespace": namespace},
         "data": {"fixture": "retention-only"},
     }
-    create(owner)
+    kube(target, ["create", "-f", "-"], [owner])
     actual_owner = get(target, namespace, "configmap", owner["metadata"]["name"])
     claim = pvc(namespace, "retention-data")
     claim["metadata"]["ownerReferences"] = [
@@ -292,7 +453,7 @@ def retention(
             "uid": actual_owner["metadata"]["uid"],
         }
     ]
-    create(claim, probe_pod(target, namespace, "retention-data", node_selector=node_selector))
+    kube(target, ["create", "-f", "-"], [claim, probe_pod(target, namespace, "retention-data")])
     kube(
         target,
         ["-n", namespace, "wait", "--for=condition=Ready", "pod/retention-probe", "--timeout=180s"],
@@ -313,13 +474,7 @@ def retention(
         ],
     )
     old = get(target, namespace, "pvc", "retention-data")
-    volume = (
-        json.loads(kube(target, ["get", "pv", old["spec"]["volumeName"], "-o", "json"]))
-        if node is None
-        else bound_volume(target, old, node=node)
-    )
-    if record_created is not None:
-        record_created(volume)
+    volume = json.loads(kube(target, ["get", "pv", old["spec"]["volumeName"], "-o", "json"]))
     if volume["spec"]["persistentVolumeReclaimPolicy"] != "Retain":
         raise ValueError("Native PV is not retained")
     uid_delete(target, get(target, namespace, "pod", "retention-probe"))
@@ -340,23 +495,18 @@ def retention(
     patch = [
         {"op": "test", "path": "/metadata/uid", "value": volume["metadata"]["uid"]},
         {"op": "test", "path": "/spec/claimRef/uid", "value": old["metadata"]["uid"]},
+        {"op": "remove", "path": "/spec/claimRef"},
     ]
-    if node is None:
-        patch.append({"op": "remove", "path": "/spec/claimRef"})
-    else:
-        patch.append(
-            {
-                "op": "replace",
-                "path": "/spec/claimRef",
-                "value": {"namespace": namespace, "name": "retained-read"},
-            }
-        )
     kube(
         target, ["patch", "pv", volume["metadata"]["name"], "--type=json", "-p", json.dumps(patch)]
     )
-    create(
-        pvc(namespace, "retained-read", volumeName=volume["metadata"]["name"]),
-        probe_pod(target, namespace, "retained-read", node_selector=node_selector),
+    kube(
+        target,
+        ["create", "-f", "-"],
+        [
+            pvc(namespace, "retained-read", volumeName=volume["metadata"]["name"]),
+            probe_pod(target, namespace, "retained-read"),
+        ],
     )
     kube(
         target,
@@ -369,20 +519,10 @@ def retention(
         != marker
     ):
         raise ValueError("Retained PV lost its neutral marker")
-    result = {
+    return {
         "ownerAndPVCDeletion": "retained data read after explicit UID-checked rebind",
         "volumeUID": volume["metadata"]["uid"],
     }
-    if node is not None:
-        rebound = get(target, namespace, "pvc", "retained-read")
-        if bound_volume(target, rebound, node=node)["metadata"]["uid"] != result["volumeUID"]:
-            raise ValueError("Rebound neutral volume identity differs")
-        result.update(
-            oldClaimUID=old["metadata"]["uid"],
-            reboundClaimUID=rebound["metadata"]["uid"],
-            node=node,
-        )
-    return result
 
 
 def qualify(target: Target) -> dict:

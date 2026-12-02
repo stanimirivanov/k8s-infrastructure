@@ -1880,6 +1880,8 @@ exec /usr/bin/mv "$@"
             Path("justfile"),
             PERFENG_CHECKOUT / "database.json",
             Path("clusters/local-kind/isolated-network-local/database/releases.json"),
+            Path("clusters/local-kind/isolated-network-local/releases.json"),
+            Path("scripts/capabilities/database/pins.py"),
             *(
                 module / name
                 for module in (BASELINE, QUALIFICATION, PERFENG_CHECKOUT)
@@ -3504,8 +3506,12 @@ printf 'invoked\n' >> "$0.called"
         self.assertEqual(selected["storage"]["reclaimPolicy"], "Retain")
         self.assertEqual(selected["storage"]["volumeBindingMode"], "WaitForFirstConsumer")
         self.assertTrue(
-            selected["postgresImage"].startswith("ghcr.io/cloudnative-pg/postgresql:17.")
+            selected["images"]["postgres"].startswith("ghcr.io/cloudnative-pg/postgresql:17.")
         )
+        self.assertIn("docker.io/curlimages/curl:", selected["images"]["retentionProbe"])
+        self.assertNotIn("kind-provisioner", selected["images"])
+        self.assertEqual(selected["placement"]["cnpg"], "perfeng-db-fixture-worker2")
+        self.assertNotIn("postgresql:18", json.dumps(selected))
         self.assertFalse((self.bin / "tofu.applies").exists())
 
         selected["storage"]["reclaimPolicy"] = "Delete"
@@ -3520,6 +3526,64 @@ printf 'invoked\n' >> "$0.called"
         result = self.plan("native", target, environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("differs from the reserved qualification", result.stderr)
+
+    def test_perf_checkout_database_bootstrap_uses_the_completed_apply_pin(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-db-fixture")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {
+                "profile": "kind-perfeng-checkout",
+                "httpsPort": 18455,
+                "databaseCapability": True,
+            },
+        )
+        self.commit(environment)
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        applied = self.apply("native", target, plan)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        expected = self.operation("native", "bootstrap", target, str(environment))
+        self.assertNotIn("approved completed apply", expected.stderr)
+        self.assertEqual(len(list(plan.parent.parent.glob("bootstrap.*"))), 1)
+        (self.provider / "provider-revision-change").touch()
+        other_revision = self.commit(self.provider)
+        pin = environment / json.loads(declaration.read_text())["providerPin"]
+        original_pin = json.loads(pin.read_text())
+        self.write_json(
+            pin, original_pin | {"source": original_pin["source"] | {"revision": other_revision}}
+        )
+        self.commit(environment)
+
+        replaced = self.operation("native", "bootstrap", target, str(environment))
+        self.assertNotEqual(replaced.returncode, 0)
+        self.assertIn("differs from the approved completed apply", replaced.stderr)
+        self.assertEqual(len(list(plan.parent.parent.glob("bootstrap.*"))), 1)
+
+    def test_perf_checkout_database_plan_refuses_invalid_nested_release_pins(self):
+        path = self.provider / "clusters/local-kind/isolated-network-local/database/releases.json"
+        release = json.loads(path.read_text())
+        release["assets"]["cnpg"]["url"] = "https://example.invalid/manifest.yaml"
+        self.write_json(path, release)
+        self.provider_revision = self.commit(self.provider)
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-db-fixture")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {
+                "profile": "kind-perfeng-checkout",
+                "httpsPort": 18455,
+                "databaseCapability": True,
+            },
+        )
+        self.commit(environment)
+        registered = self.register("native", target, environment, candidate)
+        self.assertEqual(registered.returncode, 0, registered.stderr)
+        plan = self.plan("native", target, environment)
+        self.assertNotEqual(plan.returncode, 0)
+        self.assertIn("database capability pins are invalid", plan.stderr)
+        self.assertFalse((self.bin / "tofu.plans").exists())
 
     def test_perf_checkout_destroy_checks_exact_prior_topology_and_retires_registration(self):
         target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")

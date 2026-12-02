@@ -166,6 +166,43 @@ apply_or_resume() {
   verify_plan
 }
 
+# Require bootstrap authority from the create plan that registered this live UID.
+require_database_apply() (
+  local attempt observed attempted applied declaration_sha pin_sha
+  [[ -n "$EXPECTED_UID" ]] || refuse 'Database bootstrap requires a registered live kube-system UID.'
+  declaration_sha=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH" | digest)
+  pin_sha=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$PIN_PATH" | digest)
+  shopt -s nullglob
+  for attempt in "$PLAN_ROOT"/plan.*; do
+    if ! path_exists "$attempt/identity-observed.json"; then continue; fi
+    private_dir "$attempt"
+    observed=$(evidence "$attempt/identity-observed.json")
+    [[ "$(jq -r .kubeSystemUid <<< "$observed")" == "$EXPECTED_UID" ]] || continue
+    OPERATION=verify
+    load_saved_plan "$attempt/saved.tfplan"
+    jq -e --arg revision "$PROVIDER_REVISION" --arg profile "$PROFILE" \
+      --arg declaration "$declaration_sha" --arg pin "$pin_sha" '
+      .providerRevision == $revision and .profile == $profile and
+      .declarationSha256 == $declaration and .providerPinSha256 == $pin
+    ' <<< "$BINDING" >/dev/null || refuse 'The reviewed database selection differs from the approved completed apply.'
+    check_snapshot
+    [[ "$(load_registration "$PLAN_DIR/registration.json" "$TARGET" | jq -cS .)" == \
+       "$(jq -cS 'del(.kubeSystemUid)' <<< "$INPUT")" ]] ||
+      refuse 'The database apply registration differs from the current target.'
+    attempted=$(evidence "$PLAN_DIR/apply-attempted.json")
+    applied=$(evidence "$PLAN_DIR/applied.json")
+    check_approval "$(jq -r .approver <<< "$attempted")" "$(jq -r .approvalUtc <<< "$attempted")"
+    private_file "$STATE"
+    [[ "$(jq -cS 'del(.approver, .approvalUtc)' <<< "$attempted")" == "$(operation_record | jq -cS .)" &&
+       "$(jq -cS 'del(.stateSha256)' <<< "$applied")" == "$(jq -cS . <<< "$attempted")" &&
+       "$(jq -cS 'del(.kubeSystemUid)' <<< "$observed")" == "$(jq -cS . <<< "$applied")" &&
+       "$(jq -r .stateSha256 <<< "$applied")" == "$(digest < "$STATE")" ]] ||
+      refuse 'The completed database apply evidence differs from the registered state or approved plan.'
+    return 0
+  done
+  refuse 'Database bootstrap requires the approved completed apply for the registered UID.'
+)
+
 # Recheck the embedded create plan and initialize a fresh runtime before apply or verify.
 # Globals: Reads PLAN_DIR and STATE. Sets TOPOLOGY for verification.
 # Arguments: None. The caller holds the target lock and has checked the approval digest.

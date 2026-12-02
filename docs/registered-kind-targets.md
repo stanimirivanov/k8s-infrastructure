@@ -388,12 +388,19 @@ reserved for its existing qualification. Omit the field or set it to `false`
 for the original Cilium, standard PVC and Argo CD bootstrap. The reservation
 fixes the opt-in for the lifetime of the target.
 
-The offline `plan` review links to `database-capability.json` in the same private
-directory. Review the asset versions, URLs and SHA-256 values, immutable images,
-controller placement and storage settings alongside the saved plan. A matching
-provider revision with these inputs is required when applying the approved
-plan. Apply records the target identity. Explicit `bootstrap` installs the
-selected capability after the identity checks and Cilium readiness.
+The opt-in offline `plan` uses local `python3` (3.10 or newer) and its standard library to
+validate the selected Git blobs. Its review links to `database-capability.json`
+in the same private directory. Review the asset versions, URLs and SHA-256
+values, immutable workload images, controller placement and storage settings
+alongside the saved plan. The preview lists the inherited kind provisioner and
+helper reference pins separately. Bootstrap checks the inherited configuration
+and image tags. The reference digests identify the reviewed inputs.
+
+Apply records the target identity. To authorize `bootstrap`, retain the original
+approved plan directory and apply receipts. Bootstrap matches the current
+declaration, provider pin, registered UID and state to those receipts before
+any capability changes. Run it from the clean checkout of that provider
+revision. After Cilium readiness, it installs the selected database capability.
 
 Before changing shared resources, bootstrap checks the kube-system UID, the
 database owner labels and compatibility selection, and whether the provider
@@ -410,16 +417,20 @@ A single-instance Cluster uses the pinned [CloudNativePG PostgreSQL 17 image][pg
 on the SUT worker. Qualification verifies the live PostgreSQL major version, a
 SQL write and read, and a 1Gi bound claim with the expected PV identity and node
 affinity. A second 1Gi claim and mount probe show that its PV becomes Released
-when the fixture owner and claim disappear. The qualification temporarily reserves
-that exact PV for a new claim using API-server tests of the previous claim UID and
-PV UID, then confirms the retained marker and records the rebound claim identity.
+when the fixture owner and claim disappear. Qualification creates and records
+the replacement claim first. It reserves the exact Released PV for that claim's
+UID using API-server tests of the previous claim UID and PV UID. It confirms
+the new binding before reading the retained marker.
 The successful fixtures and retained bytes stay on the disposable target for
 inspection and separately approved whole-target teardown.
 
 `local-retained` is a non-default, node-local ReadWriteOnce class with
 `WaitForFirstConsumer`, `Retain` and no volume expansion. The existing `standard`
-class remains available. Retain preserves bytes through claim deletion. Destroying
-the target destroys the backing node storage. Environment owns the application
+class remains available. The handoff reports available SUT filesystem bytes,
+reservation status and hard quota enforcement separately. The kind filesystem
+is shared, PVC requests reserve no capacity, and it has no per-claim hard quota.
+Retain preserves bytes through claim deletion. Destroying the target destroys
+the backing node storage. Environment owns the application
 Cluster, credentials, data, selection of the application PostgreSQL image and any
 backup or recovery acceptance. [Database capability](database-and-storage.md)
 
@@ -429,6 +440,10 @@ backup or recovery acceptance. [Database capability](database-and-storage.md)
   registered and live kube-system UID. An identity mismatch stops before
   capability installation. A pre-existing database resource or qualification
   namespace stops the fresh path before it changes shared resources.
+- For a database apply-evidence refusal, inspect the original `plan.*` attempt
+  for `apply-attempted.json`, `applied.json` and `identity-observed.json`. Compare
+  the reviewed declaration and provider pin with the saved snapshot. For a new
+  provider revision, use a separately reviewed disposable checkout target.
 - Exercise a positive and a refusal run on the disposable target. Before the
   first bootstrap, seed a separately approved foreign `local-retained`
   StorageClass. Record only its UID, owner label and specification. Confirm
@@ -440,10 +455,17 @@ backup or recovery acceptance. [Database capability](database-and-storage.md)
   `fixtureIdentities.database` names and UIDs. The journal includes identities
   observed from successful creates and PV/PVC binding. A failed operation can
   leave partial resources, especially if a create returned no usable response.
+  For a rebind refusal, inspect the PV UID, phase and `claimRef.uid`, and the
+  journaled replacement claim UID. Preserve the PV and any occupying claim
+  while Operations determines ownership.
 - A successful database phase can be reused on the same UID and provider
-  revision. Repeat bootstrap rechecks provider resource UIDs, ownership, controller
-  placement and webhook admission. An unfinished database phase with occupied
-  names stops for inspection. Preserve ambiguous objects and retained data. Use a
+  revision. Repeat bootstrap rechecks provider resource UIDs and ownership and
+  refreshes controller Pod identities, placement, webhook admission and SUT
+  filesystem capacity. It records the current primary and exact bound fixture
+  claim and volume UIDs under `currentFixtureIdentities`. The `postgres` and
+  `retention` entries document the original SQL and deletion/rebind proof.
+  An unfinished database phase with occupied names stops for inspection.
+  Preserve ambiguous objects and retained data. Use a
   fresh, separately authorized disposable target or obtain a reviewed cleanup plan
   with UID preconditions and a check for dependent objects before retrying.
 
@@ -451,7 +473,8 @@ For handoff, export the following view of the copied bootstrap qualification
 receipt after both substrate and Argo CD bootstrap finish.
 
 ```bash
-jq '{target, profile, context, providerRevision, httpsPort, databaseCapability,
+jq -e 'select(.outcome == "qualified")
+  | {target, profile, context, providerRevision, httpsPort, databaseCapability,
      database: .capabilities.database}' "$SUBSTRATE_QUALIFICATION"
 ```
 

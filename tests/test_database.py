@@ -27,6 +27,112 @@ class DatabaseTests(unittest.TestCase):
         self.root = Path(self.temporary.name).resolve()
         self.target = Target("neutral", "local-engine", self.root, "isolated-network-local", 18444)
 
+    def test_primary_refuses_a_replacement_cluster_with_a_ready_pod(self):
+        original = {"metadata": {"name": "neutral-postgres", "uid": "original"}}
+        replacement = {
+            "metadata": {"uid": "foreign"},
+            "status": {
+                "currentPrimary": "foreign-pod",
+                "readyInstances": 1,
+            },
+        }
+        with (
+            patch.object(qualification, "get", return_value=replacement) as get,
+            self.assertRaisesRegex(ValueError, "identity differs"),
+        ):
+            qualification.primary(self.target, "neutral-db", created_cluster=original)
+        get.assert_called_once_with(
+            self.target, "neutral-db", "clusters.postgresql.cnpg.io", "neutral-postgres"
+        )
+
+    def test_checkout_retention_refuses_a_replaced_claim_before_writing(self):
+        def create(_target, item):
+            return item | {"metadata": item["metadata"] | {"uid": "created"}}
+
+        def get(_target, namespace, kind, name):
+            return {"metadata": {"name": name, "namespace": namespace, "uid": "replacement"}}
+
+        with (
+            patch.object(qualification, "create_identified", side_effect=create),
+            patch.object(qualification, "get", side_effect=get),
+            patch.object(qualification, "kube", return_value="") as kube,
+            patch.object(qualification, "uid_delete") as delete,
+            self.assertRaisesRegex(ValueError, "identity differs"),
+        ):
+            qualification.checkout_retention(
+                self.target,
+                "neutral-db",
+                "marker",
+                node="sut",
+                node_selector=None,
+                record_created=lambda _: None,
+                probe_image="retention-probe",
+            )
+        self.assertNotIn("exec", [entry.args[1][2] for entry in kube.call_args_list])
+        delete.assert_not_called()
+
+    def test_checkout_retention_creates_replacement_before_reserving_the_volume(self):
+        for occupied in (False, True):
+            with self.subTest(occupied=occupied):
+                self.assert_checkout_retention_reservation(occupied)
+
+    def assert_checkout_retention_reservation(self, occupied):
+        objects = {}
+        old_volume = {
+            "metadata": {"name": "volume", "uid": "volume-uid"},
+            "spec": {
+                "persistentVolumeReclaimPolicy": "Retain",
+            },
+        }
+        reserved = False
+
+        def create(_target, item):
+            name = item["metadata"]["name"]
+            if occupied and name == "retained-read":
+                raise ValueError("retained-read already exists")
+            created = item | {"metadata": item["metadata"] | {"uid": name + "-uid"}}
+            objects[name] = created
+            return created
+
+        def get(_target, _namespace, _kind, name):
+            return objects.get(name, {})
+
+        def kube(_target, args, *_documents):
+            nonlocal reserved
+            if args[0] == "patch":
+                assert objects["retained-read"]["metadata"]["uid"] == "retained-read-uid"
+                patch = json.loads(args[-1])
+                self.assertEqual(patch[0]["value"], "volume-uid")
+                self.assertEqual(patch[1]["value"], "retention-data-uid")
+                self.assertEqual(patch[-1]["value"]["uid"], "retained-read-uid")
+                reserved = True
+            return "marker"
+
+        with (
+            patch.object(qualification, "create_identified", side_effect=create),
+            patch.object(qualification, "get", side_effect=get),
+            patch.object(qualification, "kube", side_effect=kube),
+            patch.object(qualification, "bound_volume", return_value=old_volume),
+            patch.object(qualification, "uid_delete"),
+        ):
+            if occupied:
+                with self.assertRaisesRegex(ValueError, "retained-read already exists"):
+                    self.checkout_retention()
+            else:
+                self.assertEqual(self.checkout_retention()["reboundClaimUID"], "retained-read-uid")
+        self.assertEqual(reserved, not occupied)
+
+    def checkout_retention(self):
+        return qualification.checkout_retention(
+            self.target,
+            "neutral-db",
+            "marker",
+            node="sut",
+            node_selector=None,
+            record_created=lambda _: None,
+            probe_image="retention-probe",
+        )
+
     def sources(self):
         result: dict = {"cert-manager": [], "cnpg": [], "barman": []}
         for index in range(18):

@@ -151,28 +151,21 @@ check_backend() {
 }
 
 # Preview the reviewed database inputs without contacting an asset host or cluster.
-# Globals: Reads PROVIDER, PROVIDER_REVISION, MODULE and DATABASE_RELEASE_PATH.
+# Globals: Reads the selected provider revision, input paths and cluster name.
 # Arguments: None.
 # Outputs: Public selection and storage effects as JSON on STDOUT.
 # Returns: 0 on success. Exits nonzero on missing or invalid pins.
 database_preview() {
-  local profile release
+  local profile release network contract
+  contract=$(< "$PROVIDER/$DATABASE_PINS_PATH")
+  [[ -n "$contract" && "$contract" == "$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$DATABASE_PINS_PATH")" ]] ||
+    refuse 'Use the checkout containing the reviewed database pin validator.'
   profile=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/database.json")
   release=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$DATABASE_RELEASE_PATH")
-  jq -es '
-    select(length == 2) | .[0] as $profile | .[1] as $release
-    | select(($profile | keys) == ["postgresImage"]
-        and ($profile.postgresImage | strings | test("^ghcr\\.io/cloudnative-pg/postgresql:17\\.[0-9]+-[0-9]{12}-standard-trixie@sha256:[a-f0-9]{64}$"))
-        and ($release | keys) == ["assets", "images"])
-    | $release + $profile + {
-      enabled: true,
-      storage: {name: "local-retained", provisioner: "rancher.io/local-path",
-        reclaimPolicy: "Retain", volumeBindingMode: "WaitForFirstConsumer",
-        defaultClass: false, accessModes: ["ReadWriteOnce"], allowVolumeExpansion: false},
-      placement: {certManager: "control-plane", cnpg: "sut", barman: "sut",
-        postgresAndRetentionFixtures: "sut"}
-    }
-  ' <<< "$profile"$'\n'"$release" || refuse 'The reviewed database capability pins are invalid.'
+  network=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$NETWORK_RELEASE_PATH")
+  timeout --kill-after=5s 15s python3 -I -B -c "$contract"$'\nimport sys\nraise SystemExit(preview(sys.argv[1:]))' \
+    "$profile" "$release" "$network" "$CLUSTER" ||
+    refuse 'The reviewed database capability pins are invalid.'
 }
 
 # Compare staged declarations and provider files with the bound reviewed Git objects.

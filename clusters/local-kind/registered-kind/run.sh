@@ -100,6 +100,8 @@ raise SystemExit(main(sys.argv[2:]))
 fi
 
 DATABASE_RELEASE_PATH=clusters/local-kind/isolated-network-local/database/releases.json
+DATABASE_PINS_PATH=scripts/capabilities/database/pins.py
+NETWORK_RELEASE_PATH=clusters/local-kind/isolated-network-local/releases.json
 
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
 for library in registration plans apply argocd teardown; do
@@ -148,7 +150,7 @@ qualification_runtime() {
     fi
   fi
   stage_registered_runtime \
-    clusters/local-kind/isolated-network-local/releases.json \
+    "$NETWORK_RELEASE_PATH" \
     clusters/local-kind/isolated-network-local/cilium-values.yaml \
     clusters/local-kind/isolated-local/addons/argo/releases.json "${profile_files[@]}"
   mkdir -- "$RUNTIME/tmp"

@@ -520,7 +520,14 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
                     recorded = evidence.get("fixtureIdentities", {}).get("database")
                     if not isinstance(recorded, list):
                         raise ValueError("Qualified checkout database ownership journal is missing")
-                    registered_database.verify_installed(target, selected, recorded)
+                    current = registered_database.verify_installed(
+                        target,
+                        selected,
+                        recorded,
+                        capabilities["database"],
+                        docker_host=target.docker_host,
+                    )
+                    capabilities["database"].update(current)
                 else:
                     registered_database.require_vacant(target, selected)
                 verify_incarnation(target)
