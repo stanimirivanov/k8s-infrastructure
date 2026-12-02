@@ -145,7 +145,11 @@ def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, s
 
 
 def render(
-    target: Target, assets: dict[str, list[dict]], *, release: dict | None = None
+    target: Target,
+    assets: dict[str, list[dict]],
+    *,
+    release: dict | None = None,
+    worker_labels: dict[str, str] | None = None,
 ) -> dict[str, list[dict]]:
     """Render owned resources from verified upstream manifests."""
     release = selection() if release is None else release
@@ -185,6 +189,8 @@ def render(
                 item["spec"].setdefault("type", "ClusterIP")
             if kind == "Deployment":
                 configure_controller(item, target, mapping, images["acme-solver"])
+                if worker_labels and CONTROLLERS[metadata["name"]][1] == "worker":
+                    item["spec"]["template"]["spec"]["nodeSelector"].update(worker_labels)
             selected.append(item)
         result[name] = selected
     crds = [d for docs in result.values() for d in docs if d["kind"] == "CustomResourceDefinition"]

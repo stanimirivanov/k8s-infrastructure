@@ -1878,6 +1878,8 @@ exec /usr/bin/mv "$@"
         self.git(self.provider, "init", "-q")
         for path in (
             Path("justfile"),
+            PERFENG_CHECKOUT / "database.json",
+            Path("clusters/local-kind/isolated-network-local/database/releases.json"),
             *(
                 module / name
                 for module in (BASELINE, QUALIFICATION, PERFENG_CHECKOUT)
@@ -3479,6 +3481,45 @@ printf 'invoked\n' >> "$0.called"
         self.assertNotIn("audit_policy_path", inputs)
         self.assertFalse(plan.with_name("audit-policy.json").exists())
         self.assertFalse((self.bin / "tofu.applies").exists())
+
+    def test_perf_checkout_plan_binds_the_database_opt_in_and_reviewed_pins(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-db-fixture")
+        declaration = environment / "targets/sandbox.json"
+        checkout = json.loads(declaration.read_text()) | {
+            "profile": "kind-perfeng-checkout",
+            "httpsPort": 18455,
+            "databaseCapability": True,
+        }
+        self.write_json(declaration, checkout)
+        self.commit(environment)
+        registration, plan = self.approved_plan("native", target, environment, candidate)
+        self.assertIs(
+            json.loads(registration.read_text())["qualification"]["databaseCapability"], True
+        )
+        review = plan.with_name("REVIEW.md").read_text()
+        self.assertIn("CloudNativePG database capability enabled", review)
+        selected = json.loads(plan.with_name("database-capability.json").read_text())
+        self.assertEqual(selected["assets"]["cnpg"]["version"], "1.30.1")
+        self.assertEqual(selected["storage"]["name"], "local-retained")
+        self.assertEqual(selected["storage"]["reclaimPolicy"], "Retain")
+        self.assertEqual(selected["storage"]["volumeBindingMode"], "WaitForFirstConsumer")
+        self.assertTrue(
+            selected["postgresImage"].startswith("ghcr.io/cloudnative-pg/postgresql:17.")
+        )
+        self.assertFalse((self.bin / "tofu.applies").exists())
+
+        selected["storage"]["reclaimPolicy"] = "Delete"
+        self.write_json(plan.with_name("database-capability.json"), selected)
+        result = self.apply("native", target, plan)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("database capability preview differs", result.stderr)
+        self.assertFalse((self.bin / "tofu.applies").exists())
+
+        self.write_json(declaration, checkout | {"databaseCapability": False})
+        self.commit(environment)
+        result = self.plan("native", target, environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the reserved qualification", result.stderr)
 
     def test_perf_checkout_destroy_checks_exact_prior_topology_and_retires_registration(self):
         target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")

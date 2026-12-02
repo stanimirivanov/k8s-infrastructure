@@ -138,6 +138,46 @@ class RegisteredQualificationTests(TestCase):
             registered_profile=qualification.PERFENG_CHECKOUT,
         )
 
+    def test_database_checkout_refuses_foreign_storage_before_any_installation(self):
+        with TemporaryDirectory() as path:
+            target = replace(self.checkout_target(path), database_capability=True)
+            desired = qualification.database_assets.storage_class(target)
+            foreign = desired | {
+                "metadata": {"name": "local-retained", "uid": "foreign", "labels": {}}
+            }
+            observed = []
+
+            def kubectl(_target, command, *, input_data=None):
+                args = command[5:]
+                if args[0].startswith("--request-timeout="):
+                    args = args[1:]
+                observed.append(args[0])
+                if args[:3] == ["get", "namespace", "kube-system"]:
+                    return target.expected_uid
+                if args[:3] == ["get", "-f", "-"]:
+                    assert input_data is not None
+                    self.assertIn("local-retained", input_data.decode())
+                    return json.dumps(foreign)
+                self.fail(f"Refusal must precede any other operation: {args}")
+
+            with (
+                patch.object(qualification.runtime, "command", side_effect=kubectl),
+                patch.object(
+                    qualification.database_assets,
+                    "download_bounded",
+                    return_value={"kind-storage": []},
+                ),
+                patch.object(qualification.database_assets, "render", return_value={}),
+                self.assertRaises(qualification.failure.Failure) as raised,
+            ):
+                qualification.qualify(target, None)
+
+            self.assertEqual(raised.exception.evidence["phase"], "database-preflight")
+            self.assertEqual(set(observed), {"get"})
+            receipt = json.loads((Path(path) / "substrate-qualification.json").read_text())
+            self.assertEqual(receipt["capabilities"], {})
+            self.assertEqual(receipt["outcome"], "failed")
+
     def test_checkout_refuses_reserved_or_untyped_port_before_starting_phases(self):
         for port in (10250, 30000, "18455", 18455.5, True, None):
             with (

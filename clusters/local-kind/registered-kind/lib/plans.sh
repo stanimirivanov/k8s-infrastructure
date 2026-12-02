@@ -150,6 +150,31 @@ check_backend() {
   ' <<< "$trace" >/dev/null || refuse 'The saved plan backend differs from the registered local state.'
 }
 
+# Preview the reviewed database inputs without contacting an asset host or cluster.
+# Globals: Reads PROVIDER, PROVIDER_REVISION, MODULE and DATABASE_RELEASE_PATH.
+# Arguments: None.
+# Outputs: Public selection and storage effects as JSON on STDOUT.
+# Returns: 0 on success. Exits nonzero on missing or invalid pins.
+database_preview() {
+  local profile release
+  profile=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/database.json")
+  release=$(stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$DATABASE_RELEASE_PATH")
+  jq -es '
+    select(length == 2) | .[0] as $profile | .[1] as $release
+    | select(($profile | keys) == ["postgresImage"]
+        and ($profile.postgresImage | strings | test("^ghcr\\.io/cloudnative-pg/postgresql:17\\.[0-9]+-[0-9]{12}-standard-trixie@sha256:[a-f0-9]{64}$"))
+        and ($release | keys) == ["assets", "images"])
+    | $release + $profile + {
+      enabled: true,
+      storage: {name: "local-retained", provisioner: "rancher.io/local-path",
+        reclaimPolicy: "Retain", volumeBindingMode: "WaitForFirstConsumer",
+        defaultClass: false, accessModes: ["ReadWriteOnce"], allowVolumeExpansion: false},
+      placement: {certManager: "control-plane", cnpg: "sut", barman: "sut",
+        postgresAndRetentionFixtures: "sut"}
+    }
+  ' <<< "$profile"$'\n'"$release" || refuse 'The reviewed database capability pins are invalid.'
+}
+
 # Compare staged declarations and provider files with the bound reviewed Git objects.
 # Globals: Reads PLAN_DIR, BINDING, ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, PIN_PATH,
 #   PROFILE_FILES, PROVIDER, PROVIDER_REVISION, MODULE, CLUSTER, BINDING_SHA256,
@@ -184,6 +209,11 @@ check_snapshot() {
   jq -e --argjson expected "$(profile_variables)" '. == $expected' "$PLAN_DIR/target.auto.tfvars.json" >/dev/null ||
     refuse 'The staged inputs differ from the saved binding.'
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$PLAN_DIR/audit-policy.json"; fi
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    private_file "$PLAN_DIR/database-capability.json"
+    database_preview | cmp -s - "$PLAN_DIR/database-capability.json" ||
+      refuse 'The saved database capability preview differs from the reviewed provider pin.'
+  fi
   local mirror
   mirror=$(jq -er --arg provider "$PROVIDER_ADDRESS" '
     .provider_installation[0].filesystem_mirror[0].path as $path
@@ -467,6 +497,10 @@ save_plan() {
     printf '%s\n' "$AUDIT_POLICY" > "$PLAN_DIR/audit-policy.json"
   fi
 
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    database_preview > "$PLAN_DIR/database-capability.json"
+  fi
+
   PLAN="$PLAN_DIR/saved.tfplan"
   if [[ "$INTENT" == destroy ]]; then
     save_destroy_plan
@@ -486,6 +520,14 @@ save_plan() {
   fi
   if requires_cni_bootstrap; then
     printf -- '- HTTPS listener 127.0.0.1:%s\n' "$HTTPS_PORT" >> "$PLAN_DIR/.review"
+  fi
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    printf -- '- CloudNativePG database capability enabled. See database-capability.json for pinned assets, images, placement and storage.\n' >> "$PLAN_DIR/.review"
+    if [[ "$INTENT" == destroy ]]; then
+      printf -- '- Whole-target removal permanently destroys kind node-local retained data.\n' >> "$PLAN_DIR/.review"
+    else
+      printf -- '- Bootstrap installs non-default local-retained storage with Retain and WaitForFirstConsumer and runs neutral PostgreSQL and PVC fixtures.\n' >> "$PLAN_DIR/.review"
+    fi
   fi
   mv -T -- "$PLAN_DIR/.review" "$PLAN_DIR/REVIEW.md"
   printf '%s\n' "$PLAN_DIR/REVIEW.md"

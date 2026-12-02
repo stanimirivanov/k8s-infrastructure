@@ -70,6 +70,14 @@ The report separates readiness from unexecuted persistence, backup and identity
 checks. `make database-asset-check` verifies actual pinned source inventories
 without Kubernetes; the existing CI asset gate includes this command.
 
+## Registered checkout targets
+
+For a separate disposable `kind-perfeng-checkout`, select the
+[registered database capability](registered-kind-targets.md#opt-in-to-cloudnativepg-and-retained-storage)
+in the target declaration. The registered bootstrap binds the capability to the
+target UID and reviewed provider revision and qualifies a neutral PostgreSQL 17
+Cluster and retained PVC on the SUT worker.
+
 ## Explicit database namespace delegation
 
 The consumer first creates its namespaces with the exact

@@ -162,7 +162,9 @@ load_registration() {
     and (if has("kubeSystemUid") then (.kubeSystemUid | strings | test("^[a-zA-Z0-9][a-zA-Z0-9-]*$")) else true end)
     and (if has("qualification") then (.qualification |
       (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
-      and ((keys == ["consumer", "httpsPort"] and .consumer == "perfeng-checkout"
+      and (((del(.databaseCapability) | keys == ["consumer", "httpsPort"])
+        and (if has("databaseCapability") then .databaseCapability == true else true end)
+        and .consumer == "perfeng-checkout"
         and (.httpsPort >= 11000 and .httpsPort <= 29999)) or (
         (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
         and (if has("approvedTemplates") then (.approvedTemplates | type == "array") else true end)
@@ -427,7 +429,7 @@ select_profile() {
   local policy_size
   PROFILE=$(jq -r .profile <<< "$DECLARATION")
   MODULE="clusters/local-kind/$PROFILE"
-  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH=''
+  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH='' DATABASE_CAPABILITY=false
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=$(jq -r .consumer <<< "$DECLARATION")
@@ -455,7 +457,11 @@ select_profile() {
   elif [[ "$PROFILE" == kind-perfeng-checkout ]]; then
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=perfeng-checkout
-    QUALIFICATION=$(jq -cnS --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT"       '{consumer: $consumer, httpsPort: $port}')
+    DATABASE_CAPABILITY=$(jq -r '.databaseCapability // false' <<< "$DECLARATION")
+    QUALIFICATION=$(jq -cnS --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT" \
+      --argjson database "$DATABASE_CAPABILITY" '
+      {consumer: $consumer, httpsPort: $port}
+      + (if $database then {databaseCapability: true} else {} end)')
   fi
 }
 
@@ -480,8 +486,10 @@ read_reviewed_inputs() {
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
       elif .profile == "kind-perfeng-checkout" then
-        keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"]
+        (del(.databaseCapability) | keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"])
+        and (if has("databaseCapability") then (.databaseCapability | type == "boolean") else true end)
         and .disposable == true and .clusterName != "perfeng-local"
+        and (if .databaseCapability == true then .clusterName != "perfeng-checkout-439" else true end)
         and (.httpsPort | numbers | . == floor and . >= 11000 and . <= 29999)
       elif .profile == "kind-recovery-qualification" then
         (del(.approvedTemplates) | keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"])
@@ -529,6 +537,11 @@ read_reviewed_inputs() {
   for file in "${PROFILE_FILES[@]}"; do
     stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/$file" >/dev/null
   done
+  if [[ "$DATABASE_CAPABILITY" == true ]]; then
+    [[ "$TARGET" != perfeng/checkout-439 ]] || refuse 'Use a separate disposable target for the database capability.'
+    stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$MODULE/database.json" >/dev/null
+    stage_blob "$PROVIDER" "$PROVIDER_REVISION" "$DATABASE_RELEASE_PATH" >/dev/null
+  fi
   if [[ "$OPERATION" == register || "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ]]; then
     [[ "$(clean_revision)" == "$ENV_REVISION" ]] || refuse 'The environment changed while staging its inputs.'
   fi
@@ -600,7 +613,7 @@ check_reserved_identity() {
   [[ "$CLUSTER" == "$(jq -r .clusterName <<< "$INPUT")" ]] ||
     refuse 'The declaration changes the reserved cluster name.'
   [[ "$(jq -cS '.qualification // null' <<< "$INPUT")" == "$QUALIFICATION" ]] ||
-    refuse 'The declaration differs from the reserved qualification profile, consumer, HTTPS port, audit policy, or approved templates.'
+    refuse 'The declaration differs from the reserved qualification profile, consumer, HTTPS port, audit policy, approved templates, or database capability.'
   [[ "$DAEMON" == "$(jq -r .daemonId <<< "$INPUT")" ]] ||
     refuse 'Docker daemon ID differs from the registration.'
 }

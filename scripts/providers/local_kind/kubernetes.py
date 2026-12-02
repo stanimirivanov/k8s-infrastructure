@@ -38,9 +38,10 @@ def kube(
     return runtime.command(target, command, input_data=input_data)
 
 
-def create_identified(target: DelegationTarget, item: dict) -> dict:
+def create_identified(target: DelegationTarget, item: dict, *, manager: str | None = None) -> dict:
     """Create one object and verify the identity returned in the create response."""
-    response = json.loads(kube(target, ["create", "-f", "-", "-o", "json"], [item]))
+    manager_args = [] if manager is None else ["--field-manager=" + manager]
+    response = json.loads(kube(target, ["create", *manager_args, "-f", "-", "-o", "json"], [item]))
     [created] = response.get("items", [response])
     expected = item["metadata"]
     actual = created["metadata"]

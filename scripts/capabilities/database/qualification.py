@@ -6,9 +6,10 @@ import copy
 import json
 import time
 import uuid
+from collections.abc import Callable
 
 from ...kube.objects import reference
-from ...providers.local_kind.kubernetes import kube
+from ...providers.local_kind.kubernetes import create_identified, kube
 from ...providers.local_kind.profile import LABEL, DelegationTarget, Target
 from ...providers.local_kind.runtime import command
 from ..network.assets import selection as network_selection
@@ -31,7 +32,9 @@ def pvc(namespace: str, name: str, **spec) -> dict:
     }
 
 
-def probe_pod(target: Target, namespace: str, claim: str) -> dict:
+def probe_pod(
+    target: Target, namespace: str, claim: str, *, node_selector: dict[str, str] | None = None
+) -> dict:
     return {
         "apiVersion": "v1",
         "kind": "Pod",
@@ -39,7 +42,11 @@ def probe_pod(target: Target, namespace: str, claim: str) -> dict:
         "spec": {
             "automountServiceAccountToken": False,
             "restartPolicy": "Never",
-            "nodeSelector": {LABEL: target.consumer, "k8s-infrastructure.io/role": "worker"},
+            "nodeSelector": {
+                LABEL: target.consumer,
+                "k8s-infrastructure.io/role": "worker",
+                **(node_selector or {}),
+            },
             "securityContext": {
                 "runAsNonRoot": True,
                 "runAsUser": 10001,
@@ -217,14 +224,64 @@ def admission(target: Target, namespace: str) -> None:
     kube(target, args, [store])  # API-only: never create a bucket or test credentials implicitly.
 
 
-def retention(target: Target, namespace: str, marker: str) -> dict:
+def bound_volume(target: Target, claim: dict, *, node: str) -> dict:
+    """Verify a bound retained volume and its exact live claim and node affinity."""
+    metadata = claim["metadata"]
+    spec = claim["spec"]
+    if (
+        claim["status"]["phase"] != "Bound"
+        or spec["storageClassName"] != STORAGE_CLASS
+        or spec["accessModes"] != ["ReadWriteOnce"]
+    ):
+        raise ValueError("Neutral claim did not bind using the retained class")
+    volume = json.loads(kube(target, ["get", "pv", spec["volumeName"], "-o", "json"]))
+    volume_spec = volume["spec"]
+    reference = volume_spec["claimRef"]
+    terms = volume_spec["nodeAffinity"]["required"]["nodeSelectorTerms"]
+    if (
+        not volume["metadata"].get("uid")
+        or volume["status"]["phase"] != "Bound"
+        or volume_spec["persistentVolumeReclaimPolicy"] != "Retain"
+        or volume_spec["storageClassName"] != STORAGE_CLASS
+        or volume_spec["accessModes"] != ["ReadWriteOnce"]
+        or (reference["uid"], reference["namespace"], reference["name"])
+        != (metadata["uid"], metadata["namespace"], metadata["name"])
+        or not terms
+        or any(
+            {"key": "kubernetes.io/hostname", "operator": "In", "values": [node]}
+            not in term.get("matchExpressions", [])
+            for term in terms
+        )
+    ):
+        raise ValueError("Neutral volume identity, retention or node affinity differs")
+    return volume
+
+
+def retention(
+    target: Target,
+    namespace: str,
+    marker: str,
+    *,
+    node: str | None = None,
+    node_selector: dict[str, str] | None = None,
+    record_created: Callable[[dict], None] | None = None,
+) -> dict:
+    """Prove retention using a neutral claim and API-guarded rebind."""
+
+    def create(*items: dict) -> None:
+        if record_created is None:
+            kube(target, ["create", "-f", "-"], list(items))
+        else:
+            for item in items:
+                record_created(create_identified(target, item))
+
     owner = {
         "apiVersion": "v1",
         "kind": "ConfigMap",
         "metadata": {"name": "neutral-consumer-instance", "namespace": namespace},
         "data": {"fixture": "retention-only"},
     }
-    kube(target, ["create", "-f", "-"], [owner])
+    create(owner)
     actual_owner = get(target, namespace, "configmap", owner["metadata"]["name"])
     claim = pvc(namespace, "retention-data")
     claim["metadata"]["ownerReferences"] = [
@@ -235,7 +292,7 @@ def retention(target: Target, namespace: str, marker: str) -> dict:
             "uid": actual_owner["metadata"]["uid"],
         }
     ]
-    kube(target, ["create", "-f", "-"], [claim, probe_pod(target, namespace, "retention-data")])
+    create(claim, probe_pod(target, namespace, "retention-data", node_selector=node_selector))
     kube(
         target,
         ["-n", namespace, "wait", "--for=condition=Ready", "pod/retention-probe", "--timeout=180s"],
@@ -256,7 +313,13 @@ def retention(target: Target, namespace: str, marker: str) -> dict:
         ],
     )
     old = get(target, namespace, "pvc", "retention-data")
-    volume = json.loads(kube(target, ["get", "pv", old["spec"]["volumeName"], "-o", "json"]))
+    volume = (
+        json.loads(kube(target, ["get", "pv", old["spec"]["volumeName"], "-o", "json"]))
+        if node is None
+        else bound_volume(target, old, node=node)
+    )
+    if record_created is not None:
+        record_created(volume)
     if volume["spec"]["persistentVolumeReclaimPolicy"] != "Retain":
         raise ValueError("Native PV is not retained")
     uid_delete(target, get(target, namespace, "pod", "retention-probe"))
@@ -277,18 +340,23 @@ def retention(target: Target, namespace: str, marker: str) -> dict:
     patch = [
         {"op": "test", "path": "/metadata/uid", "value": volume["metadata"]["uid"]},
         {"op": "test", "path": "/spec/claimRef/uid", "value": old["metadata"]["uid"]},
-        {"op": "remove", "path": "/spec/claimRef"},
     ]
+    if node is None:
+        patch.append({"op": "remove", "path": "/spec/claimRef"})
+    else:
+        patch.append(
+            {
+                "op": "replace",
+                "path": "/spec/claimRef",
+                "value": {"namespace": namespace, "name": "retained-read"},
+            }
+        )
     kube(
         target, ["patch", "pv", volume["metadata"]["name"], "--type=json", "-p", json.dumps(patch)]
     )
-    kube(
-        target,
-        ["create", "-f", "-"],
-        [
-            pvc(namespace, "retained-read", volumeName=volume["metadata"]["name"]),
-            probe_pod(target, namespace, "retained-read"),
-        ],
+    create(
+        pvc(namespace, "retained-read", volumeName=volume["metadata"]["name"]),
+        probe_pod(target, namespace, "retained-read", node_selector=node_selector),
     )
     kube(
         target,
@@ -301,10 +369,20 @@ def retention(target: Target, namespace: str, marker: str) -> dict:
         != marker
     ):
         raise ValueError("Retained PV lost its neutral marker")
-    return {
+    result = {
         "ownerAndPVCDeletion": "retained data read after explicit UID-checked rebind",
         "volumeUID": volume["metadata"]["uid"],
     }
+    if node is not None:
+        rebound = get(target, namespace, "pvc", "retained-read")
+        if bound_volume(target, rebound, node=node)["metadata"]["uid"] != result["volumeUID"]:
+            raise ValueError("Rebound neutral volume identity differs")
+        result.update(
+            oldClaimUID=old["metadata"]["uid"],
+            reboundClaimUID=rebound["metadata"]["uid"],
+            node=node,
+        )
+    return result
 
 
 def qualify(target: Target) -> dict:

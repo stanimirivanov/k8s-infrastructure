@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from ...kube.objects import contains, fingerprint, reference
 from ...providers.local_kind import lifecycle as consumer_lifecycle
 from ...providers.local_kind import runtime as consumer_runtime
-from ...providers.local_kind.kubernetes import kube
+from ...providers.local_kind.kubernetes import create_identified, kube
 from ...providers.local_kind.profile import MINIMAL_PROFILE, DelegationTarget, Target
 from ..network.runtime import (
     comparable_spec,
@@ -83,7 +84,13 @@ def apply_objects(target: Target, documents: list[dict]) -> None:
         )
 
 
-def verify_driver(target: Target, documents: list[dict], *, docker_host: str | None = None) -> dict:
+def verify_driver(
+    target: Target,
+    documents: list[dict],
+    *,
+    docker_host: str | None = None,
+    worker: str | None = None,
+) -> dict:
     """Qualify the existing kind provisioner without modifying it."""
     config_evidence = {}
     for kind, name in (
@@ -141,7 +148,7 @@ def verify_driver(target: Target, documents: list[dict], *, docker_host: str | N
                 else ["--host", docker_host]
             ),
             "exec",
-            target.name + "-worker",
+            worker or target.name + "-worker",
             "df",
             "-B1",
             "--output=avail",
@@ -281,11 +288,27 @@ def install_rendered(
     capacity: dict,
     *,
     source: dict | None = None,
+    record_created: Callable[[dict], None] | None = None,
 ) -> dict:
-    """Install verified assets on the caller's already bound target."""
+    """Install verified assets on the caller's already bound target.
+
+    A create recorder selects a fresh installation and receives API
+    identities as they are created. An occupied identity stops the
+    operation without updating the existing resource.
+    """
+
+    def write(resources: list[dict]) -> None:
+        if record_created is None:
+            apply_objects(target, resources)
+        else:
+            for item in resources:
+                record_created(create_identified(target, item, manager=MANAGER))
+
     # Query certificate APIs after cert-manager CRDs exist.
     builtins = [item for item in documents if item["kind"] in BUILTINS]
     found = inventory(target, builtins)
+    if record_created is not None and found:
+        raise ValueError("Database installation requires vacant resource identities")
     if any(item["kind"] not in BUILTINS for item in documents) and all(
         reference(item) in found for item in documents if item["kind"] == "CustomResourceDefinition"
     ):
@@ -295,7 +318,7 @@ def install_rendered(
         schemas = [d for d in selected if d["kind"] == "CustomResourceDefinition"]
         for item in schemas:
             if reference(item) not in found:
-                apply_objects(target, [item])
+                write([item])
             kube(
                 target,
                 [
@@ -306,12 +329,11 @@ def install_rendered(
                 ],
             )
         custom = [d for d in selected if d["kind"] not in BUILTINS]
-        inventory(target, custom)
-        apply_objects(target, [d for d in selected if d["kind"] == "Namespace"])
-        apply_objects(
-            target,
-            [d for d in selected if d["kind"] not in {"Namespace", "CustomResourceDefinition"}],
-        )
+        existing = inventory(target, custom)
+        if record_created is not None and existing:
+            raise ValueError("Database installation requires vacant custom resource identities")
+        write([d for d in selected if d["kind"] == "Namespace"])
+        write([d for d in selected if d["kind"] not in {"Namespace", "CustomResourceDefinition"}])
         for item in selected:
             if item["kind"] == "Deployment":
                 kube(
@@ -325,7 +347,7 @@ def install_rendered(
                         "--timeout=300s",
                     ],
                 )
-    apply_objects(target, [storage_class(target)])
+    write([storage_class(target)])
     return observe(target, documents, capacity, source=source)
 
 

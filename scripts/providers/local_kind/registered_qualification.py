@@ -31,7 +31,7 @@ from ...capabilities.network import assets as network_assets
 from ...capabilities.network import fixtures as network_fixtures
 from ...capabilities.network import qualification as network_probe
 from ...capabilities.network import runtime as network
-from . import registered_audit, runtime
+from . import registered_audit, registered_database, runtime
 from .kubernetes import create_identified, kube
 from .minimal_demo import network as private_evidence
 from .profile import LABEL, Target
@@ -52,6 +52,7 @@ class QualificationTarget(Target):
     docker_host: str = ""
     approved_templates: tuple[str, ...] = ()
     registered_profile: str = PROFILE
+    database_capability: bool = False
 
     def __post_init__(self) -> None:
         port = self.https_port
@@ -59,6 +60,13 @@ class QualificationTarget(Target):
             not isinstance(port, int) or not 11000 <= port <= 29999
         ):
             raise ValueError("Use a checkout HTTPS TCP port from 11000 through 29999")
+        if self.database_capability and (
+            self.registered_profile != PERFENG_CHECKOUT
+            or self.consumer != "perfeng-checkout"
+            or self.registration == "perfeng/checkout-439"
+            or self.name == "perfeng-checkout-439"
+        ):
+            raise ValueError("Database qualification requires a separate Perfeng checkout")
         super().__post_init__()
 
     @property
@@ -458,6 +466,9 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
         ] + [resource | {"uid": metadata["uid"]}]
         private_evidence.save_receipt(receipt, evidence)
 
+    if target.database_capability:
+        identity["databaseCapability"] = True
+
     if target.registered_profile == PERFENG_CHECKOUT:
         if approved_policy is not None:
             raise ValueError(
@@ -483,6 +494,8 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
 
         operations = _recovery_operations(approved_policy)
     phases = tuple(name for name, _ in operations)
+    if target.database_capability:
+        phases += ("database",)
     try:
         evidence = _read_receipt(receipt, identity, phases)
     except FileNotFoundError:
@@ -491,7 +504,7 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
             "capabilities": {},
             "privateAccess": access,
         }
-    if evidence.get("outcome") == "qualified":
+    if evidence.get("outcome") == "qualified" and not target.database_capability:
         return evidence
     evidence["outcome"] = "running"
     evidence.pop("failure", None)
@@ -499,6 +512,29 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
 
     try:
         private_evidence.save_receipt(receipt, evidence)
+        if target.database_capability:
+            with failure.phase("database-assets", "dependency-failure"):
+                selected = registered_database.prepare(target)
+            with failure.phase("database-preflight", "ownership-refusal"):
+                if "database" in capabilities:
+                    recorded = evidence.get("fixtureIdentities", {}).get("database")
+                    if not isinstance(recorded, list):
+                        raise ValueError("Qualified checkout database ownership journal is missing")
+                    registered_database.verify_installed(target, selected, recorded)
+                else:
+                    registered_database.require_vacant(target, selected)
+                verify_incarnation(target)
+            operations += (
+                (
+                    "database",
+                    partial(
+                        registered_database.qualify,
+                        selected=selected,
+                        record_created=partial(record_fixture, "database"),
+                        docker_host=target.docker_host,
+                    ),
+                ),
+            )
         for name, run in operations:
             if name in capabilities:
                 continue
@@ -542,8 +578,12 @@ def main() -> int:
     try:
         arguments = sys.argv[1:]
         registered_profile = PERFENG_CHECKOUT if arguments[:1] == [PERFENG_CHECKOUT] else PROFILE
+        database_capability = False
         if registered_profile == PERFENG_CHECKOUT:
             arguments = arguments[1:]
+            database_capability = arguments[:1] == ["--database"]
+            if database_capability:
+                arguments = arguments[1:]
         (
             cluster,
             registration,
@@ -574,6 +614,7 @@ def main() -> int:
             docker_host=host,
             approved_templates=tuple(json.loads(templates)),
             registered_profile=registered_profile,
+            database_capability=database_capability,
         )
         with (
             runtime.registered_operation(9, cancelled),
