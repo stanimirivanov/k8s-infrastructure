@@ -318,7 +318,7 @@ the private registry, a provider kubeconfig or a Python dependency environment.
 The request has no activation, issuance, client control or Kubernetes mutation
 verb. Access to those functions remains with the separately authorized
 Operations identities. An operator can run refresh again after the original
-invocation exits.
+invocation exits. The original Job launch cutoff still applies.
 
 #### Publish the handoff
 
@@ -382,14 +382,27 @@ unresolved observation). Use only the following reason codes.
 
 | Verdict field | Verdict | Reason codes |
 |:--|:--|:--|
+| Execution | `in-progress` | `job-running` |
 | Execution | `exited-zero` or `exited-nonzero` | `job-terminal` |
 | Execution | `unresolved` | `job-unverified`, `job-timeout`, `job-unavailable` |
 | Projection | `verified` | `projection-verified` |
-| Projection | `unresolved` | `credential-unavailable`, `job-unverified`, `projection-reply-mismatch`, `projection-timeout`, `projection-unavailable`, `projection-unverified` |
+| Projection | `unresolved` | `credential-unavailable`, `job-unverified`, `projection-pending`, `projection-reply-mismatch`, `projection-timeout`, `projection-unavailable`, `projection-unverified` |
+
+Report a verified running Job as `in-progress` with its observation time.
+Use `projection-pending` while the final read is pending. The
+`projection-timeout` reason describes a timed-out final read after the Job
+has reached a terminal state.
 
 The trusted receipt uses the same binding and verdicts with `withdrawnAt`
 (UTC or null) in place of `custody`. Publish a withdrawal time only when
 Operations has verified the end of live observation.
+
+Before enabling the new codes on the status service, pin the upgraded
+launcher to the merged provider revision recorded by neutral qualification.
+Keep using a launcher that accepts those codes while any receipts containing
+them remain in use, including during a status-service rollback. Older
+launchers refuse complete replies with unknown codes and disregard receipts
+containing them.
 
 The command returns JSON with two independently evaluated verdicts and an
 `observation` field. The whole invocation has a 15-second watchdog. The
@@ -399,8 +412,9 @@ a result.
 - `live` reports both endpoint verdicts and its separate custody result.
   Investigate `write-failed` under Operations authority before relying on
   a later retained result.
-- `unavailable` reports projection as unresolved. A matching receipt
-  preserves the last verified execution verdict and its observation time.
+- `unavailable` reports projection as unresolved with reason
+  `endpoint-unavailable`. A matching receipt preserves the last verified
+  execution verdict and its observation time.
   Missing, untrusted or mismatched receipt evidence leaves execution unresolved.
 - `withdrawn` reports the verified withdrawal time and ends live observation.
   The historical execution verdict and its observation time remain available.

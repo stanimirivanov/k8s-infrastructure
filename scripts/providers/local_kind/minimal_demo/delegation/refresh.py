@@ -22,6 +22,7 @@ CURRENT_FIELDS = {"version", "target", "kubeSystemUid"}
 BINDING_FIELDS = CURRENT_FIELDS | {"attemptDigest"}
 VERDICT_FIELDS = BINDING_FIELDS | {"execution", "projection"}
 EXECUTION_REASONS = {
+    "in-progress": {"job-running"},
     "exited-zero": {"job-terminal"},
     "exited-nonzero": {"job-terminal"},
     "unresolved": {"job-unverified", "job-timeout", "job-unavailable"},
@@ -31,6 +32,7 @@ PROJECTION_REASONS = {
     "unresolved": {
         "credential-unavailable",
         "job-unverified",
+        "projection-pending",
         "projection-reply-mismatch",
         "projection-timeout",
         "projection-unavailable",

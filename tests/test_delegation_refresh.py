@@ -26,6 +26,16 @@ class RefreshProtocolTests(unittest.TestCase):
         "reason": "projection-verified",
         "observedAt": "2026-12-01T22:00:01Z",
     }
+    running_execution = {
+        "verdict": "in-progress",
+        "reason": "job-running",
+        "observedAt": "2026-12-01T22:00:00Z",
+    }
+    pending_projection = {
+        "verdict": "unresolved",
+        "reason": "projection-pending",
+        "observedAt": None,
+    }
     root = Path("/fixture")
     attempt_path = root / target / f"{digest}.json"
     current_path = root / target / "current.json"
@@ -109,16 +119,51 @@ class RefreshProtocolTests(unittest.TestCase):
         self.assertLessEqual(budget, 14_000)
         self.assertEqual(request, self.binding)
 
+    def test_live_reply_preserves_pending_projection_and_post_terminal_timeout(self):
+        for execution, projection in (
+            (self.running_execution, self.pending_projection),
+            (
+                self.execution,
+                {
+                    "verdict": "unresolved",
+                    "reason": "projection-timeout",
+                    "observedAt": "2026-12-01T22:00:01Z",
+                },
+            ),
+        ):
+            with self.subTest(reason=projection["reason"]):
+                reply = self.reply(execution=execution, projection=projection, custody="recorded")
+                client, server = socket.socketpair()
+                with client, server:
+                    server.sendall(json.dumps(reply).encode() + b"\n")
+                    status, stdout, stderr = self.invoke(client)
+                self.assertEqual((status, stderr), (0, ""))
+                self.assertEqual(json.loads(stdout), {**reply, "observation": "live"})
+
     def test_refuses_invalid_or_mismatched_complete_reply_with_matching_receipt(self):
         self.publish_receipt()
         duplicate_field = json.dumps(self.reply())[:-1] + f', "attemptDigest": "{self.digest}"}}'
         invalid_replies = {
             "endpoint refusal": b'{"version":1,"refusal":"binding-mismatch"}',
+            "different target": json.dumps(self.reply(target="other/sandbox")).encode(),
             "different cluster": json.dumps(self.reply(kubeSystemUid="replacement")).encode(),
             "different attempt": json.dumps(self.reply(attemptDigest="b" * 64)).encode(),
             "invalid verdict reason": json.dumps(
                 self.reply(projection={**self.projection, "reason": "job-terminal"})
             ).encode(),
+            "running reason with terminal verdict": json.dumps(
+                self.reply(execution={**self.execution, "reason": "job-running"})
+            ).encode(),
+            "terminal reason with running verdict": json.dumps(
+                self.reply(execution={**self.running_execution, "reason": "job-terminal"})
+            ).encode(),
+            "running without verified time": json.dumps(
+                self.reply(execution={**self.running_execution, "observedAt": None})
+            ).encode(),
+            "pending reason with verified projection": json.dumps(
+                self.reply(projection={**self.projection, "reason": "projection-pending"})
+            ).encode(),
+            "invalid custody": json.dumps(self.reply(custody="unverified")).encode(),
             "invalid observation time": json.dumps(
                 self.reply(execution={**self.execution, "observedAt": "2026-02-31T22:00:00Z"})
             ).encode(),
@@ -185,6 +230,39 @@ class RefreshProtocolTests(unittest.TestCase):
                 },
                 "observation": "withdrawn",
                 "withdrawnAt": withdrawn,
+            },
+        )
+
+    def test_retained_running_execution_preserves_last_verified_time(self):
+        self.publish_receipt(execution=self.running_execution, projection=self.pending_projection)
+        status, stdout, stderr = self.invoke()
+        self.assertEqual((status, stderr), (0, ""))
+        self.assertEqual(
+            json.loads(stdout),
+            {
+                **self.binding,
+                "execution": self.running_execution,
+                "projection": {
+                    "verdict": "unresolved",
+                    "reason": "endpoint-unavailable",
+                    "observedAt": None,
+                },
+                "observation": "unavailable",
+            },
+        )
+
+        self.publish_receipt(
+            execution={**self.running_execution, "observedAt": None},
+            projection=self.pending_projection,
+        )
+        status, stdout, stderr = self.invoke()
+        self.assertEqual((status, stderr), (0, ""))
+        self.assertEqual(
+            json.loads(stdout)["execution"],
+            {
+                "verdict": "unresolved",
+                "reason": "execution-evidence-unavailable",
+                "observedAt": None,
             },
         )
 

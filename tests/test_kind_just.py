@@ -1783,10 +1783,8 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         self.assertEqual(verdicts["execution"], self.execution)
         self.assertEqual(verdicts["projection"]["verdict"], "unresolved")
 
-    def test_approved_restricted_caller_gets_separate_verdicts(self):
-        reply = self.live_reply(custody="write-failed")
-        events, _ = self.serve(reply)
-
+    def assert_live_refresh(self, reply):
+        events, service = self.serve(reply)
         started = time.monotonic()
         result = self.invoke()
         self.assertLess(time.monotonic() - started, 15)
@@ -1801,6 +1799,67 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         self.assertGreater(time_budget, 0)
         self.assertLess(time_budget, 15_000)
         self.assertEqual(request, self.identity)
+        service.join(timeout=3)
+        self.assertEqual(service.exitcode, 0)
+        self.endpoint.unlink()
+
+    def test_approved_restricted_caller_gets_separate_verdicts(self):
+        self.assert_live_refresh(self.live_reply(custody="write-failed"))
+
+    def test_approved_restricted_caller_retains_verified_running_execution(self):
+        running = {
+            "verdict": "in-progress",
+            "reason": "job-running",
+            "observedAt": "2026-12-01T22:00:00Z",
+        }
+        pending = {
+            "verdict": "unresolved",
+            "reason": "projection-pending",
+            "observedAt": None,
+        }
+        self.receipt_for(execution=running, projection=pending)
+        receipt = self.receipt.read_bytes()
+        self.assert_live_refresh(self.live_reply(execution=running, projection=pending))
+
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                **self.identity,
+                "execution": running,
+                "projection": {
+                    "verdict": "unresolved",
+                    "reason": "endpoint-unavailable",
+                    "observedAt": None,
+                },
+                "observation": "unavailable",
+            },
+        )
+        self.assertEqual(self.receipt.read_bytes(), receipt)
+
+        withdrawn = "2026-12-01T22:02:00Z"
+        self.receipt_for(execution=running, projection=pending, withdrawnAt=withdrawn)
+        receipt = self.receipt.read_bytes()
+        # A stale path must not be used once withdrawal has been verified.
+        self.endpoint.symlink_to("/non-existent")
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                **self.identity,
+                "execution": running,
+                "projection": {
+                    "verdict": "unresolved",
+                    "reason": "observation-withdrawn",
+                    "observedAt": None,
+                },
+                "observation": "withdrawn",
+                "withdrawnAt": withdrawn,
+            },
+        )
+        self.assertEqual(self.receipt.read_bytes(), receipt)
 
 
 @unittest.skipUnless(JUST, "set KIND_TEST_JUST to the pinned Linux AMD64 just binary")
