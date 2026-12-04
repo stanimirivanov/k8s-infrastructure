@@ -220,6 +220,7 @@ collect_registered_audit() {
 # reviewed operation file. Outputs JSON only after rechecking target identity.
 run_delegation() {
   local action=$1 consumer=$2 operation=${3:-} evidence status cutoff
+  local -a audit_args=()
   if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
   is_delegation_management_form "$@" || refuse "$USAGE"
   case "$action" in
@@ -246,6 +247,11 @@ run_delegation() {
   mkdir -p -- "$evidence"
   private_dir "$evidence"
   PLAN_DIR=$evidence
+  if [[ "$DELEGATION_CLOSURE" == true ]]; then
+    [[ "$consumer" == "$CONSUMER" ]] || refuse 'Delegation audit requires the reviewed consumer.'
+    check_audit_policy "$AUDIT_POLICY_PATH"
+    audit_args=("$DOCKER_HOST" "$AUDIT_POLICY_PATH")
+  fi
   [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
   stage_registered_runtime
   if (
@@ -263,7 +269,7 @@ from scripts.providers.local_kind.minimal_demo.delegation.cli import registered_
 raise SystemExit(registered_main())
 " "$@"
       ' delegation "$action" "$consumer" "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$evidence" \
-      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$operation"
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$operation" "${audit_args[@]}"
   ) > "$RUNTIME/delegation.json"; then
     :
   else

@@ -26,6 +26,7 @@
 | [0012](0012-support-linux-development-hosts.md) | Accepted | Support Linux development hosts. |
 | [0013](0013-declarative-kind-provisioning.md) | Proposed | Provision new registered kind targets with OpenTofu and bind bootstrap to the live UID |
 | [0014](0014-optional-just-for-local-kind-plans.md) | Proposed | Offer optional pinned just commands for compatible local kind plans |
+| [0015](0015-close-expired-delegation-attempt-without-job.md) | Proposed | Close an expired delegation attempt once no Job acceptance is proven |
 
 ## Numbering under concurrent work
 

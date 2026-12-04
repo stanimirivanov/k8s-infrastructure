@@ -143,7 +143,11 @@ def validate_consumer(consumer: str) -> None:
 
 @dataclass(frozen=True)
 class RegisteredKindTarget:
-    """Select a kind-baseline cluster and its registered delegation connection."""
+    """Select a registered kind delegation target and its connection.
+
+    An opted-in recovery qualification target carries its approved native
+    delegation audit policy and the Docker endpoint used to verify it.
+    """
 
     consumer: str
     name: str
@@ -152,6 +156,8 @@ class RegisteredKindTarget:
     provider_revision: str | None = None
     evidence: Path | None = None
     kubeconfig: Path | None = None
+    docker_host: str = ""
+    delegation_audit_policy: Path | None = None
 
     def __post_init__(self) -> None:
         validate_consumer(self.consumer)
@@ -240,7 +246,9 @@ def identity(target: DelegationTarget) -> dict[str, str]:
             "consumer": target.consumer,
             "name": target.name,
             "context": target.context,
-            "profile": "kind-baseline",
+            "profile": (
+                "kind-recovery-qualification" if target.delegation_audit_policy else "kind-baseline"
+            ),
         }
         if target.registration is not None:
             result["target"] = target.registration

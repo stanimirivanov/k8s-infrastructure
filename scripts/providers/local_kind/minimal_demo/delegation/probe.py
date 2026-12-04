@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import http.client
 import json
 import os
+import secrets
 import selectors
 import socket
+import ssl
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -18,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from ..... import bootstrap_failure as failure
 from .....capabilities.database.qualification import cluster, pvc, uid_delete
@@ -33,6 +37,7 @@ from ..network import owner_uid
 from .launch_gate import UnresolvedSubmission
 from .policy import (
     ATTEMPT_LABEL,
+    CUTOFF_DENIAL,
     RECONCILER,
     ROUTINE_CLAIM_PREFIX,
     ROUTINE_LABEL,
@@ -1282,7 +1287,14 @@ def _exercise_interrupted_activation(
         raise ValueError("Interrupted qualification unexpectedly withdrew observation")
     _empty_job_version(observer, operation, [])
     denied(launcher, operation.job(), [], ("authorization", "forbidden"))
+    closure = {}
+    if target.delegation_audit_policy:
+        _await_expiry(datetime.fromisoformat(first["cutoff"]))
+        closure = _qualify_empty_withdrawal(
+            target, operation, launcher, observer, withdraw, interrupt_disposition=True
+        )
     return {
+        **closure,
         "cutoff": first["cutoff"],
         "bindingUID": binding["uid"],
         "readOnlyRecovery": True,
@@ -1326,12 +1338,167 @@ def _exercise_delayed_readiness(
     return {"cutoff": final["cutoff"], "expiredBeforeReadiness": True}
 
 
+class _WithdrawalInterrupted(Exception):
+    """Interrupt the neutral rehearsal after the durable disposition."""
+
+
+def _qualify_empty_withdrawal(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    launcher: RegisteredKindTarget,
+    observer: RegisteredKindTarget,
+    withdraw: Callable[..., dict],
+    *,
+    interrupt_disposition: bool = False,
+) -> dict:
+    from .withdrawal_audit import closure_interval
+
+    interrupted_proof = None
+    if interrupt_disposition:
+
+        def interrupt(disposition: dict) -> None:
+            nonlocal interrupted_proof
+            interrupted_proof = closure_interval(disposition)
+            raise _WithdrawalInterrupted
+
+        try:
+            withdraw(target, operation, target.kube_system_uid, after_disposition=interrupt)
+        except _WithdrawalInterrupted:
+            if interrupted_proof is None:
+                raise ValueError(
+                    "Interrupted withdrawal did not record its closure proof"
+                ) from None
+        else:
+            raise ValueError("Neutral withdrawal missed the durable interruption checkpoint")
+        _empty_job_version(observer, operation, [])
+
+    receipt = withdraw(target, operation, target.kube_system_uid)
+    interval = closure_interval(receipt)
+    if (
+        interval is None
+        or (interrupted_proof is not None and interval != interrupted_proof)
+        or receipt["outcome"] != "withdrawn"
+        or withdraw(target, operation, target.kube_system_uid) != receipt
+    ):
+        raise ValueError("Neutral empty Job window did not close idempotently")
+    _withdrawal_reads(target, operation, launcher, observer)
+    return {
+        "closureProofDigest": interval["proofDigest"],
+        "reservedUnmarkedJobDenied": True,
+        **({"interruptedWithdrawalResumed": True} if interrupt_disposition else {}),
+    }
+
+
+@contextmanager
+def _hold_job_body(
+    launcher: RegisteredKindTarget,
+    operation: Operation,
+    nonce: str,
+) -> Iterator[Callable[[], None]]:
+    # This file was created solely for the neutral launcher's TokenRequest.
+    config = json.loads(read_bounded(launcher.path("kubeconfig")))
+    [cluster] = config["clusters"]
+    [user] = config["users"]
+    server = urlsplit(cluster["cluster"]["server"])
+    if server.scheme != "https" or server.hostname != "127.0.0.1" or server.path:
+        raise ValueError("Neutral partial request requires the registered loopback API")
+    context = ssl.create_default_context(
+        cadata=base64.b64decode(cluster["cluster"]["certificate-authority-data"]).decode("ascii")
+    )
+    client = http.client.HTTPSConnection(
+        server.hostname, server.port, context=context, timeout=runtime.remaining_timeout(20)
+    )
+    path = f"/apis/batch/v1/namespaces/{operation.namespace}/jobs?" + urlencode(
+        {"fieldManager": nonce, "timeout": "45s"}
+    )
+    body = json.dumps(operation.job()).encode()
+    try:
+        client.putrequest("POST", path)
+        client.putheader("Authorization", "Bearer " + user["user"]["token"])
+        client.putheader("Content-Type", "application/json")
+        client.putheader("Content-Length", str(len(body)))
+        client.endheaders(body[:-1])
+
+        def submit_tail() -> None:
+            client.send(body[-1:])
+            response = client.getresponse()
+            status = json.loads(response.read(16384))
+            marker = f"{launcher.consumer}-{operation.launcher}-job-marker"
+            expected = f"ValidatingAdmissionPolicy '{marker}' with binding '{marker}' denied request: {CUTOFF_DENIAL}"
+            if (
+                response.status != 422
+                or status.get("reason") != "Invalid"
+                or not any(
+                    cause.get("message") == expected
+                    for cause in status.get("details", {}).get("causes", [])
+                )
+            ):
+                raise ValueError("Neutral in-flight Job did not reach the native cutoff denial")
+
+        yield submit_tail
+    finally:
+        client.close()
+
+
+def _qualify_expired_job(
+    target: RegisteredKindTarget,
+    operation: Operation,
+    observer: RegisteredKindTarget,
+    directory: Path,
+    configure: Callable[..., dict],
+    withdraw: Callable[..., dict],
+    *,
+    hold_body: bool,
+) -> dict:
+    with _preparing(target, operation, configure) as (channel, pending, challenge):
+        launcher = _token_client(
+            target, operations_namespace(target), operation.launcher, directory / operation.name
+        )
+        version = _empty_job_version(observer, operation, [])
+        with _initial_watch(observer, operation, version, readiness=channel) as (
+            require_live,
+            bookmark,
+        ):
+            channel.sendall(_watch_acknowledgment(challenge, version, bookmark))
+            handoff = pending.result(timeout=runtime.remaining_timeout(60))["launchGate"]
+            require_live()
+    cutoff = datetime.fromisoformat(handoff["cutoff"])
+
+    if hold_body:
+        # Keep a legitimate authenticated POST inside the server across
+        # cutoff and withdrawal without changing the admission chain.
+        if (remaining := (cutoff - datetime.now(UTC)).total_seconds()) > 4:
+            time.sleep(remaining - 4)
+        nonce = "delegation-pending-" + secrets.token_hex(16)
+        with _hold_job_body(launcher, operation, nonce) as complete:
+            _await_expiry(cutoff)
+            try:
+                withdraw(target, operation, target.kube_system_uid)
+            except UnresolvedSubmission:
+                pass
+            else:
+                raise ValueError("Withdrawal released observation for a pending native CREATE")
+            _empty_job_version(observer, operation, [])
+            from .withdrawal_audit import pending_before_cutoff
+
+            if not pending_before_cutoff(target, operation, nonce):
+                raise ValueError("Native audit did not record the CREATE in flight across cutoff")
+            complete()
+    else:
+        _await_expiry(cutoff)
+        marker = f"{target.consumer}-{operation.launcher}-job-marker"
+        denied(launcher, operation.job(), [], ("admission", marker), dry_run=False)
+    return _qualify_empty_withdrawal(target, operation, launcher, observer, withdraw)
+
+
 def prove_launch_gate(
     target: RegisteredKindTarget,
     operation: Operation,
     other_attempts: tuple[Operation, Operation],
     configure: Callable[..., dict],
     withdraw: Callable[..., dict],
+    *,
+    audit_attempts: tuple[Operation, Operation] | None = None,
 ) -> dict:
     """Qualify the optional gate with native watches and direct scoped credentials."""
     subject = operation.observer
@@ -1344,7 +1511,7 @@ def prove_launch_gate(
         observer = _token_client(
             target, subject["namespace"], subject["name"], directory / "observer"
         )
-        return {
+        cases = {
             "normal": _exercise_admitted_launch(
                 target, operation, observer, directory, configure, withdraw
             ),
@@ -1355,3 +1522,12 @@ def prove_launch_gate(
                 target, other_attempts[0], observer, directory, configure, withdraw
             ),
         }
+        if audit_attempts:
+            for name, attempt, hold_body in (
+                ("definitiveLateDenial", audit_attempts[0], False),
+                ("inFlightRetention", audit_attempts[1], True),
+            ):
+                cases[name] = _qualify_expired_job(
+                    target, attempt, observer, directory, configure, withdraw, hold_body=hold_body
+                )
+        return cases

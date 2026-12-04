@@ -429,22 +429,27 @@ select_profile() {
   local policy_size
   PROFILE=$(jq -r .profile <<< "$DECLARATION")
   MODULE="clusters/local-kind/$PROFILE"
-  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH='' DATABASE_CAPABILITY=false
+  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH='' DATABASE_CAPABILITY=false DELEGATION_CLOSURE=false
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=$(jq -r .consumer <<< "$DECLARATION")
     APPROVED_TEMPLATES=$(jq -c '.approvedTemplates // []' <<< "$DECLARATION")
-    AUDIT_POLICY=$(jq -cS '.audit | {
+    DELEGATION_CLOSURE=$(jq -r '.audit.delegationClosure // false' <<< "$DECLARATION")
+    AUDIT_POLICY=$(jq -cS --arg consumer "$CONSUMER" '.audit | {
       apiVersion: "audit.k8s.io/v1",
       kind: "Policy",
       omitManagedFields: true,
-      rules: [
+      rules: ((if .delegationClosure then [{
+        level: "RequestResponse", verbs: ["create", "patch"],
+        namespaces: [$consumer + "-data"],
+        resources: [{group: "batch", resources: ["jobs"]}]
+      }] else [] end) + [
         {level: "Metadata", users: (.metadataUsers | sort)},
         {level: "RequestResponse", verbs: ["create"], namespaces: [.namespace],
          userGroups: ["system:serviceaccounts:" + .jobCreatorNamespace],
          resources: [{group: "batch", resources: ["jobs"]}]},
         {level: "None"}
-      ]
+      ])
     }' <<< "$DECLARATION")
     policy_size=$(printf '%s\n' "$AUDIT_POLICY" | wc -c)
     (( policy_size <= 65536 )) || refuse 'The reviewed qualification audit policy exceeds its byte bound.'
@@ -482,7 +487,7 @@ read_reviewed_inputs() {
     def user: strings | length > 0 and (test("[[:cntrl:]*]|^[[:space:]]+$") | not) and . != "system:anonymous";
     def consumer: strings | length >= 2 and length <= 32
       and test("^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and . != "perfeng" and . != "perfeng-local";
-    length == 1 and (.[0] |
+    length == 1 and (.[0] | .consumer as $consumerName |
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
       elif .profile == "kind-perfeng-checkout" then
@@ -499,7 +504,14 @@ read_reviewed_inputs() {
         and (if has("approvedTemplates") then (.approvedTemplates | arrays | length >= 1 and length <= 15
           and length == (unique | length) and all(.[]; strings
             | test("^[a-z][a-z0-9-]{0,61}[a-z0-9]$") and . != "provider-qualification-v1")) else true end)
-        and (.audit as $audit | $audit | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"]
+        and (.audit as $audit | $audit
+          | (del(.delegationClosure) | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"])
+          and (if has("delegationClosure") then (.delegationClosure | type == "boolean") else true end)
+          and (if .delegationClosure then
+            ([$audit.namespace, $audit.jobCreatorNamespace] -
+             (["apps", "data", "demo-support", "demo-operations"] | map($consumerName + "-" + .)))
+            == [$audit.namespace, $audit.jobCreatorNamespace]
+          else true end)
           and (.namespace | synthetic_namespace) and (.jobCreatorNamespace | synthetic_namespace)
           and (.metadataUsers | arrays | length > 0 and length == (unique | length)
             and all(.[]; user)
