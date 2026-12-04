@@ -37,6 +37,89 @@ from scripts.providers.local_kind.profile import (
 
 
 class MinimalDelegationTests(unittest.TestCase):
+    def test_registered_qualification_reuses_bootstrap_storage_or_creates_fresh_storage(self):
+        for installed in (False, True):
+            with self.subTest(installed=installed), tempfile.TemporaryDirectory() as directory:
+                target = RegisteredKindTarget(
+                    "qual-recovery",
+                    "provider-sandbox",
+                    registration="qualification/provider-sandbox",
+                    kube_system_uid="cluster-uid",
+                    evidence=Path(directory),
+                )
+                storage_class = minimal_delegation.database_assets.storage_class(target)
+                storage_class["metadata"]["uid"] = "bootstrap-storage-uid"
+
+                inventory = {"items": [storage_class] if installed else []}
+                with (
+                    patch.object(
+                        minimal_delegation.database_runtime,
+                        "kube",
+                        return_value=json.dumps(inventory),
+                    ),
+                    patch.object(minimal_delegation, "install_group") as create_fixtures,
+                    patch.object(minimal_delegation.probe, "create"),
+                    patch.object(minimal_delegation, "configure_recorded"),
+                    patch.object(minimal_delegation, "verify_attempt_observer"),
+                    patch.object(minimal_delegation.probe, "prove_launch_gate", return_value={}),
+                    patch.object(minimal_delegation, "inspect"),
+                    patch.object(
+                        minimal_delegation,
+                        "kube",
+                        return_value='{"metadata":{"uid":"cluster-uid"}}',
+                    ),
+                ):
+                    receipt = minimal_delegation.qualify_registered(target, "cluster-uid")
+
+                self.assertEqual(receipt["outcome"], "qualified")
+                writes = create_fixtures.call_args.args[1]
+                storage_writes = [
+                    item["metadata"]["name"] for item in writes if item["kind"] == "StorageClass"
+                ]
+                self.assertEqual(storage_writes, [] if installed else ["local-retained"])
+                if installed:
+                    self.assertEqual(
+                        receipt["reusedStorageClass"],
+                        {"name": "local-retained", "uid": "bootstrap-storage-uid"},
+                    )
+
+    def test_registered_qualification_refuses_foreign_or_drifted_storage_before_writes(self):
+        target = RegisteredKindTarget(
+            "qual-recovery",
+            "provider-sandbox",
+            registration="qualification/provider-sandbox",
+            kube_system_uid="cluster-uid",
+        )
+        for cause, message in (
+            ("owner", "Foreign, deleting or incompatible"),
+            ("reclaimPolicy", "Retain semantics"),
+            ("default", "exposure and placement options"),
+        ):
+            with self.subTest(cause=cause):
+                storage_class = minimal_delegation.database_assets.storage_class(target)
+                storage_class["metadata"]["uid"] = "bootstrap-storage-uid"
+                if cause == "owner":
+                    storage_class["metadata"]["labels"]["app.kubernetes.io/managed-by"] = "foreign"
+                elif cause == "default":
+                    storage_class["metadata"]["annotations"] = {
+                        "storageclass.kubernetes.io/is-default-class": "true"
+                    }
+                else:
+                    storage_class["reclaimPolicy"] = "Delete"
+
+                with (
+                    patch.object(
+                        minimal_delegation.database_runtime,
+                        "kube",
+                        return_value=json.dumps(storage_class),
+                    ),
+                    patch.object(minimal_delegation, "install_group") as create_fixtures,
+                    self.assertRaisesRegex(ValueError, message),
+                ):
+                    minimal_delegation.qualify_registered(target, "cluster-uid")
+
+                create_fixtures.assert_not_called()
+
     def test_ordinary_delegation_matches_the_previous_provider_release(self):
         target = Target("qual-comparison", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
         operation = minimal_delegation.qualification_operation(target, "probe@sha256:" + "1" * 64)

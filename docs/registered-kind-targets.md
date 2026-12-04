@@ -651,6 +651,11 @@ target, run the existing registered qualification command.
 just kind delegation "$TARGET" "$ENVIRONMENT" qualify "$CONSUMER"
 ```
 
+The qualifier validates and reuses the provider-owned `local-retained`
+StorageClass from bootstrap. The `reusedStorageClass` receipt records its
+original UID after qualification. A foreign or changed class or an existing
+delegation fixture stops the run before fixture creation.
+
 The `launchGate.interruption` evidence includes closure of an unused
 window and verifies that replay releases the observer using the same
 proof after an interruption between disposition and release. The
