@@ -296,11 +296,52 @@ If the observer disconnects after handoff, stop launcher use and replay the
 exact-name watch from the original `emptyListResourceVersion`. Retain the
 initialization bookmark for evidence. A Job stamped before the cutoff can
 appear later. If activation intent exists and no Job is visible, withdrawal
-revokes launcher CREATE and retains exact-name observation, even after the
-cutoff. Treat the outcome as unresolved until the original Job appears and its
-Pods are accounted for. Close the watch and repeat the same withdrawal once
-the Job is terminal. An attempt that never recorded activation intent can be
-withdrawn as unused.
+revokes launcher CREATE and retains exact-name observation while the outcome
+is unresolved. Close the watch and repeat the same withdrawal once the Job
+and its owned Pods are terminal. An attempt that never recorded activation
+intent can be withdrawn as unused.
+
+### Close an expired registered attempt
+
+On a disposable `kind-recovery-qualification` target with
+[`audit.delegationClosure` enabled](registered-kind-targets.md#delegation-closure-audit),
+configure verifies the reviewed native audit policy and records the
+starting point before establishing the fixed cutoff. Admission reserves
+the exact namespace and Job name for the reviewed launcher even when
+the submitted Job lacks the marker.
+
+After cutoff, repeat the registered withdrawal using the original operation.
+
+```sh
+just kind delegation "$TARGET" "$ENVIRONMENT" withdraw "$CONSUMER" "$OPERATION"
+```
+
+The provider verifies revocation and accounts for native Job POSTs and
+server-side apply PATCH requests through the cutoff and revocation. A
+pending request, ambiguous response, missing stages, rotated log or
+API-server restart leaves the attempt unresolved and preserves the
+observer. An accepted CREATE supplies the server-assigned UID. If a
+Job with the recorded UID is missing or conflicts, Operations must
+reconcile that UID before starting another attempt.
+
+The provider writes the closure disposition before removing the exact
+observer binding. Retry an interruption with the same operation and
+cutoff. A completed closure permits configuring a fresh reviewed name
+and operation digest. The prior reservation and admission controls
+stay in place until provider retirement.
+
+The closure adds `version: 2` and
+`reason: closed-without-accepted-job` to the withdrawal receipt. The
+existing `target`, `incarnation` and `operationDigest` bind the
+registration, cluster incarnation and reviewed attempt. The
+`auditInterval` contains `startUtc`, `endUtc`, `cutoff` and
+`proofDigest`. The latter is a `sha256:` digest of the private proof
+manifest serialized as sorted-key UTF-8 JSON with standard Python
+spacing. The proof manifest binds the target, attempt, audit source,
+boundary audit IDs and SHA-256 of the retained native log. Operations
+keeps the manifest and native audit files in the private delegation
+evidence directory. Share only the receipt. Other withdrawal outcomes
+retain the original receipt format.
 
 ### Registered read-only refresh
 

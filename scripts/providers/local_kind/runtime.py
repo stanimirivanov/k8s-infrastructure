@@ -119,7 +119,7 @@ def command(target: DelegationTarget, args: list[str], *, input_data: bytes | No
         ) from None
 
 
-def kubectl(target: Target, args: list[str]) -> str:
+def kubectl(target: DelegationTarget, args: list[str]) -> str:
     return command(
         target,
         [
@@ -259,7 +259,7 @@ def verify_context(target: Target) -> str:
     return configuration
 
 
-def incarnation(target: Target) -> str:
+def incarnation(target: DelegationTarget) -> str:
     value = kubectl(
         target, ["get", "namespace", "kube-system", "-o", "jsonpath={.metadata.uid}"]
     ).strip()

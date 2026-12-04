@@ -46,6 +46,7 @@ class AuditScope:
     namespace: str
     creator_namespace: str
     users: frozenset[str]
+    delegation_namespaces: tuple[str, ...] = ()
 
     @property
     def reader(self) -> str:
@@ -315,7 +316,26 @@ def audit_scope(policy: object) -> AuditScope:
             "rules",
         }:
             raise ValueError
-        metadata, witness, fallback = policy["rules"]
+        *delegation, metadata, witness, fallback = policy["rules"]
+        delegation_namespaces: tuple[str, ...] = ()
+        if delegation:
+            [job_writes] = delegation
+            apps, data, support = job_writes["namespaces"]
+            consumer = apps.removesuffix("-apps")
+            if (
+                [apps, data, support]
+                != [consumer + suffix for suffix in ("-apps", "-data", "-demo-support")]
+                or not all(_synthetic_namespace(name) for name in (apps, data, support))
+                or job_writes
+                != {
+                    "level": "RequestResponse",
+                    "verbs": ["create", "patch"],
+                    "namespaces": [apps, data, support],
+                    "resources": [{"group": "batch", "resources": ["jobs"]}],
+                }
+            ):
+                raise ValueError
+            delegation_namespaces = (apps, data, support)
         users = metadata["users"]
         [namespace] = witness["namespaces"]
         [group] = witness["userGroups"]
@@ -351,8 +371,12 @@ def audit_scope(policy: object) -> AuditScope:
             or fallback != {"level": "None"}
         ):
             raise ValueError
-        scope = AuditScope(namespace, creator_namespace, frozenset(users))
-        if scope.reader not in scope.users or scope.creator in scope.users:
+        scope = AuditScope(namespace, creator_namespace, frozenset(users), delegation_namespaces)
+        if (
+            scope.reader not in scope.users
+            or scope.creator in scope.users
+            or {namespace, creator_namespace} & set(delegation_namespaces)
+        ):
             raise ValueError
     except (AttributeError, TypeError, KeyError, ValueError):
         raise ValueError(
@@ -403,11 +427,12 @@ class LogSnapshot:
             raise ValueError("Native audit slice rotated, shrank or exceeded its byte bound")
 
 
-def _docker(target: QualificationTarget, args: list[str]) -> str:
-    return runtime.command(_issued_client(target), ["docker", "--host", target.docker_host, *args])
+def _docker(target: QualificationTarget | RegisteredKindTarget, args: list[str]) -> str:
+    client = target if isinstance(target, RegisteredKindTarget) else _issued_client(target)
+    return runtime.command(client, ["docker", "--host", target.docker_host, *args])
 
 
-def _control_plane(target: QualificationTarget) -> str:
+def _control_plane(target: QualificationTarget | RegisteredKindTarget) -> str:
     name = target.name + "-control-plane"
     inspected = json.loads(_docker(target, ["inspect", "--type", "container", name]))
     try:
@@ -427,8 +452,13 @@ def _control_plane(target: QualificationTarget) -> str:
     return node_id
 
 
-def _check_apiserver(target: QualificationTarget, node: str, expected_policy: str) -> str:
-    if runtime.incarnation(target) != target.expected_uid:
+def _check_apiserver(
+    target: QualificationTarget | RegisteredKindTarget, node: str, expected_policy: str
+) -> str:
+    expected_uid = (
+        target.kube_system_uid if isinstance(target, RegisteredKindTarget) else target.expected_uid
+    )
+    if runtime.incarnation(target) != expected_uid:
         raise ValueError("Registered audit target identity differs")
     if _control_plane(target) != node:
         raise ValueError("Registered control plane identity changed")
@@ -457,7 +487,7 @@ def _check_apiserver(target: QualificationTarget, node: str, expected_policy: st
     return apiserver_uid
 
 
-def _log_snapshot(target: QualificationTarget, node: str) -> LogSnapshot:
+def _log_snapshot(target: QualificationTarget | RegisteredKindTarget, node: str) -> LogSnapshot:
     output = _docker(target, ["exec", node, "sh", "-ceu", FILE_INVENTORY, "audit", AUDIT_DIR])
     files = output.splitlines()
     if not 1 <= len(files) <= 5:
@@ -486,7 +516,9 @@ def _log_snapshot(target: QualificationTarget, node: str) -> LogSnapshot:
     return LogSnapshot(*active, tuple(sorted(rotated)))
 
 
-def _read_range(target: QualificationTarget, node: str, offset: int, count: int) -> bytes:
+def _read_range(
+    target: QualificationTarget | RegisteredKindTarget, node: str, offset: int, count: int
+) -> bytes:
     output = _docker(
         target,
         [

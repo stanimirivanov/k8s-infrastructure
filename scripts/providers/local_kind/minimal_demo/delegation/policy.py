@@ -27,6 +27,8 @@ JOB_LABELS = (
     "job-name",
 )
 OPERATIONS = ("CREATE", "UPDATE")
+CUTOFF_DENIAL = "Demo launcher CREATE window is closed"
+RESERVATION_DENIAL = "Only the reviewed launcher may create the reserved Job"
 POD_FIELDS = {
     "containers",
     "initContainers",
@@ -435,39 +437,60 @@ def job_policy(
             if launch_cutoff is not None
             else "false"
         )
-        marker_checks.insert(0, (window, "Demo launcher CREATE window is closed"))
+        marker_checks.insert(0, (window, CUTOFF_DENIAL))
+    reservation = []
+    if (
+        isinstance(target, RegisteredKindTarget)
+        and target.delegation_audit_policy is not None
+        and operation.launch_window_seconds is not None
+    ):
+        reservation = policy(
+            name + "-reservation",
+            "batch",
+            ["jobs"],
+            ("CREATE",),
+            f"request.namespace == '{operation.namespace}' && object.metadata.name == '{operation.name}'",
+            [(launcher, RESERVATION_DENIAL)],
+        )
     # The API server resolves params before matchConditions. Restrict actual
     # resource matching, and require the launcher to use the selected marker.
-    return policy(
-        name + "-marker",
-        "batch",
-        ["jobs"],
-        ("CREATE",),
-        launcher,
-        marker_checks,
-        namespace=operation.namespace,
-    ) + policy(
-        name,
-        "batch",
-        ["jobs"],
-        ("CREATE",),
-        marked,
-        [
-            (
-                f"request.namespace == '{operation.namespace}' && object.metadata.name == '{operation.name}'",
-                "Demo launcher may create only its reviewed Job attempt",
-            ),
-            (envelope, "Demo Job must use the reviewed controller and bounded execution"),
-            (metadata, "Demo Job metadata must contain only the reviewed attempt and system keys"),
-            (
-                "params != null && dyn(object.spec.template.spec) == dyn(params.template.spec)"
-                f" && ({order})",
-                "Demo Job PodSpec must exactly match the reviewed template",
-            ),
-        ],
-        parameter={"name": operation.launcher, "namespace": operation.namespace},
-        namespace=operation.namespace,
-        object_labels={ATTEMPT_LABEL: operation.launcher},
+    return (
+        reservation
+        + policy(
+            name + "-marker",
+            "batch",
+            ["jobs"],
+            ("CREATE",),
+            launcher,
+            marker_checks,
+            namespace=operation.namespace,
+        )
+        + policy(
+            name,
+            "batch",
+            ["jobs"],
+            ("CREATE",),
+            marked,
+            [
+                (
+                    f"request.namespace == '{operation.namespace}' && object.metadata.name == '{operation.name}'",
+                    "Demo launcher may create only its reviewed Job attempt",
+                ),
+                (envelope, "Demo Job must use the reviewed controller and bounded execution"),
+                (
+                    metadata,
+                    "Demo Job metadata must contain only the reviewed attempt and system keys",
+                ),
+                (
+                    "params != null && dyn(object.spec.template.spec) == dyn(params.template.spec)"
+                    f" && ({order})",
+                    "Demo Job PodSpec must exactly match the reviewed template",
+                ),
+            ],
+            parameter={"name": operation.launcher, "namespace": operation.namespace},
+            namespace=operation.namespace,
+            object_labels={ATTEMPT_LABEL: operation.launcher},
+        )
     )
 
 

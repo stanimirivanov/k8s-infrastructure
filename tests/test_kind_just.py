@@ -3889,6 +3889,42 @@ printf 'invoked\n' >> "$0.called"
         self.assertIn("saved audit policy differs", result.stderr)
         self.assertFalse((self.bin / "tofu.applies").exists())
 
+    def test_recovery_plan_opt_in_audits_job_writes_before_original_user_metadata(self):
+        target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {
+                "profile": "kind-recovery-qualification",
+                "consumer": "qual-recovery",
+                "httpsPort": 18453,
+                "audit": {
+                    "namespace": "rehearsal",
+                    "jobCreatorNamespace": "witness",
+                    "metadataUsers": ["system:serviceaccount:rehearsal:neutral-reader"],
+                    "delegationClosure": True,
+                },
+            },
+        )
+        self.commit(environment)
+        _, plan = self.approved_plan("native", target, environment, candidate)
+        policy = json.loads(plan.with_name("audit-policy.json").read_text())
+        self.assertEqual(
+            policy["rules"][0],
+            {
+                "level": "RequestResponse",
+                "verbs": ["create", "patch"],
+                "namespaces": [
+                    "qual-recovery-apps",
+                    "qual-recovery-data",
+                    "qual-recovery-demo-support",
+                ],
+                "resources": [{"group": "batch", "resources": ["jobs"]}],
+            },
+        )
+        self.assertEqual(policy["rules"][1]["level"], "Metadata")
+
     def test_recovery_qualification_records_uid_before_waiting_for_ready_nodes(self):
         target, environment, candidate = self.prepare_target("qualification", "recovery-sandbox")
         declaration = environment / "targets/sandbox.json"

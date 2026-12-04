@@ -551,7 +551,7 @@ private custody. Replacements need their own verified binding.
 
 ### Audit scope and custody
 
-The first audit rule captures metadata for each exact authenticated Kubernetes
+The metadata rule captures metadata for each exact authenticated Kubernetes
 username in `metadataUsers` across verbs, namespaces, resources and non-resource
 endpoints. Include the audit namespace's `neutral-reader` ServiceAccount and
 each identity used by the status path. This rule takes precedence even if the
@@ -561,7 +561,7 @@ native Job CREATE produces the required body evidence.
 Use separately authenticated credentials for status, owner and controller
 operations. The exact identities in the evidence distinguish those roles.
 
-The second rule captures request and response bodies for native Batch Job
+The neutral witness rule captures request and response bodies for native Batch Job
 CREATEs in the reviewed rehearsal namespace from the exact ServiceAccount
 namespace group. Review who can acquire credentials in that group and who can
 create Jobs in the rehearsal namespace. Use that grant and namespace only
@@ -618,6 +618,44 @@ be recovered. The original saved create plan remains the input for resumed
 `verify`. If apply stopped after OpenTofu confirmed success
 but before recording the UID, use `verify` to finish binding. It can stop at
 NotReady until the reviewed bootstrap succeeds. Do not replay `apply`.
+
+
+### Delegation closure audit
+
+For a fresh disposable recovery qualification target, set
+`audit.delegationClosure` to `true` in the reviewed declaration before
+registering and planning. Use the same reviewed consumer for delegation.
+The audit policy records native Job POST and PATCH request and response
+events in the consumer's synthetic app, data and demo-support namespaces.
+These requests are audited regardless of authenticated user, including
+where that user can impersonate the reviewed launcher. The rule precedes
+the per-user metadata rule. Keep the two neutral witness namespaces
+separate from the consumer's delegation namespaces and keep secrets
+out of audited Jobs.
+
+Configure requires a complete native log of up to 1 MiB from the
+verified single API-server process. The provider verifies an audited
+denial with a different effective identity before arming. After cutoff
+and grant revocation it verifies an audited native cutoff denial and
+correlates request stages against the original private starting point.
+Preserve the target, log and proof files for any unresolved attempt.
+
+After applying and bootstrapping a separately approved disposable
+target, run the existing registered qualification command.
+
+```sh
+just kind delegation "$TARGET" "$ENVIRONMENT" qualify "$CONSUMER"
+```
+
+The `launchGate.interruption` evidence includes closure of an unused
+window. The `launchGate.definitiveLateDenial` evidence covers a native
+post-cutoff submission and closure. The `launchGate.inFlightRetention`
+evidence comes from a fresh attempt and an authenticated native request
+held open across the cutoff. The qualifier checks that withdrawal
+retains observation during the request, then completes the request and
+retries after the native cutoff denial. All audited launches require
+the unmarked-name denial control. Keep the private receipts and follow
+the registered plan-destroy flow when the disposable run ends.
 
 ## Save and apply a separate destroy plan
 

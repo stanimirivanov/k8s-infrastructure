@@ -147,7 +147,7 @@ def uid_delete(target: DelegationTarget, item: dict) -> None:
     )
 
 
-def get(target: Target, namespace: str, kind: str, name: str) -> dict:
+def get(target: DelegationTarget, namespace: str, kind: str, name: str) -> dict:
     raw = kube(target, ["-n", namespace, "get", kind, name, "--ignore-not-found", "-o", "json"])
     return json.loads(raw) if raw.strip() else {}
 
