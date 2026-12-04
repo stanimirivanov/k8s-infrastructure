@@ -730,13 +730,19 @@ def configure_launch_gate(
             ensure_ungranted(target, operation, launcher)
             readiness = launch_gate.await_readiness(peer, operation, incarnation, cutoff)
             gate.update(readiness=readiness, readinessVerifiedAt=launch_gate.utc_now())
-            checkpoint("watch-ready")
 
             desired = gate_policy(target, operation, cutoff)
             old_metadata = current[reference(desired)]["metadata"]
             desired["metadata"].update(
                 uid=old_metadata["uid"], resourceVersion=old_metadata["resourceVersion"]
             )
+            if target.delegation_audit_policy is not None:
+                # The cutoff policy can admit a permitted impersonator even
+                # before the scoped launcher RoleBinding exists.
+                gate["admissionMayOpen"] = {"markerPolicyUID": old_metadata["uid"]}
+                checkpoint("admission-opening")
+            else:
+                checkpoint("watch-ready")
             kube(target, ["replace", "-f", "-"], [desired])
             with runtime.deadline(60):
                 marker_binding = next(
@@ -779,6 +785,8 @@ def configure_launch_gate(
             launch_gate.require_live(peer)
         except (Exception, KeyboardInterrupt) as error:
             safe = failure.evidence(error, "delegation-launch-gate", "dependency-failure")
+            if isinstance(error, withdrawal_audit.AuditProofError):
+                safe["reason"] = str(error)
             receipt.update(outcome="failed", failure=safe)
             launch_gate.record(path, receipt)
             raise failure.Failure(safe) from None
@@ -956,38 +964,16 @@ def read_withdrawal(path: Path, own: dict, binding_names: set[str]) -> dict | No
             )
         )
         or (job_uid is None and pod_uids)
-        or ("version" in receipt and not valid_closure(receipt))
+        or (
+            "version" in receipt
+            and (
+                phase not in WITHDRAWAL_PHASES[2:]
+                or withdrawal_audit.closure_interval(receipt) is None
+            )
+        )
     ):
         raise ValueError("Withdrawal receipt does not match the reviewed attempt and target")
     return receipt
-
-
-def valid_closure(receipt: dict) -> bool:
-    """Validate the new disposition while continuing to read legacy receipts."""
-    if (
-        type(receipt.get("version")) is not int
-        or receipt["version"] != withdrawal_audit.WITHDRAWAL_VERSION
-        or receipt.get("reason") != withdrawal_audit.CLOSED_REASON
-        or receipt.get("profile") != "kind-recovery-qualification"
-        or receipt.get("jobUID") is not None
-        or receipt.get("podUIDs") != []
-        or receipt.get("lastCompletedPhase") not in WITHDRAWAL_PHASES[2:]
-    ):
-        return False
-    interval = receipt["auditInterval"]
-    if (
-        not isinstance(interval, dict)
-        or interval.keys() != {"startUtc", "endUtc", "cutoff", "proofDigest"}
-        or not isinstance(interval["proofDigest"], str)
-        or not re.fullmatch(r"sha256:[0-9a-f]{64}", interval["proofDigest"])
-    ):
-        return False
-    try:
-        start = withdrawal_audit.audit._timestamp(interval["startUtc"])
-        end = withdrawal_audit.audit._timestamp(interval["endUtc"])
-        return start < launch_gate.timestamp(interval["cutoff"]) <= end
-    except (TypeError, ValueError):
-        return False
 
 
 def verify_gated_withdrawal(
@@ -1005,12 +991,14 @@ def verify_gated_withdrawal(
         raise ValueError("Withdrawal requires the original gated attempt receipt")
     gate = receipt["launchGate"]
     observer_key = ("RoleBinding", operation.observer_binding, operation.namespace)
-    if (
-        observer_key in present
-        and "observerBinding" in gate
-        and (launch_gate.resource_stamp(present[observer_key]) != gate["observerBinding"])
+    if "observerBinding" in gate and (
+        launch_gate.cutoff(gate["observerBinding"], duration) != gate["cutoff"]
+        or (
+            observer_key in present
+            and launch_gate.resource_stamp(present[observer_key]) != gate["observerBinding"]
+        )
     ):
-        raise ValueError("The original observer RoleBinding was replaced")
+        raise ValueError("The original observer RoleBinding or cutoff changed")
     launcher_key = ("RoleBinding", operation.launcher, operation.namespace)
     if launcher_key in present:
         if "activationIntent" not in gate:
@@ -1021,7 +1009,69 @@ def verify_gated_withdrawal(
     return gate
 
 
-def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -> dict:
+def verify_audited_admission(
+    target: RegisteredKindTarget, operation: Operation, gate: dict, incarnation: str
+) -> None:
+    """Verify the original marker is closed or still enforces the fixed cutoff."""
+    try:
+        verify_gate_target(target, operation, incarnation)
+        _, _, controls = gate_objects(target, operation)
+        fixed = gate_policy(target, operation, gate["cutoff"])
+        marker_key = reference(fixed)
+        inspect(
+            target,
+            [
+                item
+                for item in controls
+                if reference(item) != marker_key
+                and item["kind"]
+                in {"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}
+            ],
+        )
+        live = database_runtime.inventory(target, [fixed]).get(marker_key)
+        if live is None:
+            raise withdrawal_audit.AuditProofError("The original marker policy is missing")
+        if "admissionMayOpen" in gate:
+            if (
+                not isinstance(opening := gate["admissionMayOpen"], dict)
+                or not opening.get("markerPolicyUID")
+                or opening["markerPolicyUID"] != live["metadata"]["uid"]
+            ):
+                raise withdrawal_audit.AuditProofError(
+                    "The original marker policy identity changed"
+                )
+            closed = next(item for item in controls if reference(item) == marker_key)
+            if canonical_policy(fixed["kind"], live["spec"]) == canonical_policy(
+                closed["kind"], closed["spec"]
+            ):
+                check_document(closed, live)
+                return
+        elif "activationIntent" not in gate:
+            raise withdrawal_audit.AuditProofError(
+                "The original marker opening checkpoint is missing"
+            )
+        check_document(fixed, live)
+    except withdrawal_audit.AuditProofError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError):
+        raise withdrawal_audit.AuditProofError(
+            "Reviewed delegation admission or target identity drifted"
+        ) from None
+
+
+def _unresolved_audit(reason: str, uid: object) -> launch_gate.UnresolvedSubmission:
+    if withdrawal_audit.audit._is_uid(uid):
+        reason += f"; reconcile recorded Job UID {uid}"
+    return launch_gate.UnresolvedSubmission(f"{reason}; retain exact-name observation")
+
+
+def withdraw(
+    target: DelegationTarget,
+    operation: Operation,
+    incarnation: str,
+    *,
+    after_disposition: Callable[[dict], None] | None = None,
+) -> dict:
     """Revoke the reviewed attempt bindings under the caller's provider lock."""
     path = withdrawal_path(target, operation)
     own = {
@@ -1046,11 +1096,12 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
         else {}
     )
     activation_intended = "activationIntent" in gate
+    may_have_opened = activation_intended or "admissionMayOpen" in gate or "readiness" in gate
     audited_target = (
         target
         if isinstance(target, RegisteredKindTarget)
-        and target.delegation_audit_policy
-        and activation_intended
+        and (target.delegation_audit_policy or "auditStart" in gate)
+        and may_have_opened
         else None
     )
     uids = {binding_names[key]: item["metadata"]["uid"] for key, item in present.items()}
@@ -1066,7 +1117,11 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
     if receipt is not None and receipt["outcome"] == "withdrawn":
         if present:
             raise ValueError("Withdrawn attempt bindings reappeared")
-        if activation_intended and receipt["jobUID"] is None and not closed:
+        if (
+            (activation_intended or audited_target is not None)
+            and receipt["jobUID"] is None
+            and not closed
+        ):
             raise launch_gate.UnresolvedSubmission("Gated Job submission remains unresolved")
         return receipt
     if receipt is None:
@@ -1083,7 +1138,7 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
             "lastCompletedPhase": "attempt-verified",
             "outcome": "withdrawing",
         }
-        minimal_network.save_receipt(path, receipt)
+        launch_gate.record(path, receipt)
 
     def checkpoint(phase: str) -> None:
         if WITHDRAWAL_PHASES.index(phase) >= WITHDRAWAL_PHASES.index(receipt["lastCompletedPhase"]):
@@ -1102,48 +1157,36 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
             time.sleep(1)
     checkpoint("launcher-revoked")
     if audited_target is not None and not closed:
-        # Force the exact original admission controls to remain installed for
-        # both direct and impersonated paths through the fixed cutoff.
-        cutoff = gate["cutoff"]
-        controls = [
-            item
-            for item in render(target, operation, launch_cutoff=cutoff)
-            if item["kind"] in {"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}
-            and item["metadata"]["labels"][OWNER_LABEL] == operation.launcher
-        ]
-        if gate.get("jobUID") and receipt["jobUID"] is None:
+        if withdrawal_audit.audit._is_uid(gate.get("jobUID")) and receipt["jobUID"] is None:
             receipt.update(jobUID=gate["jobUID"], podUIDs=None)
             launch_gate.record(path, receipt)
-        proof = None
         try:
-            inspect(target, controls)
+            verify_audited_admission(audited_target, operation, gate, incarnation)
             proof = withdrawal_audit.finish(audited_target, operation, gate)
-            inspect(target, controls)
-        except (ValueError, OSError):
-            # A previously confirmed UID still supports terminal withdrawal.
-            if receipt["jobUID"] is None:
-                raise launch_gate.UnresolvedSubmission(
-                    "Native audit cannot prove closure; retain exact-name observation"
-                ) from None
-        if proof and proof.accepted:
+            verify_audited_admission(audited_target, operation, gate, incarnation)
+        except (ValueError, OSError) as error:
+            reason = (
+                str(error)
+                if isinstance(error, withdrawal_audit.AuditProofError)
+                else "Native audit proof could not be durably recorded"
+            )
+            raise _unresolved_audit(reason, receipt["jobUID"]) from None
+        if proof.accepted:
             recorded = receipt["jobUID"] or gate.get("jobUID")
             if len(proof.accepted) != 1 or recorded not in (None, *proof.accepted):
-                uids = ", ".join(sorted(set(proof.accepted) | ({recorded} if recorded else set())))
-                raise launch_gate.UnresolvedSubmission(
-                    f"Conflicting accepted Job UIDs {uids}; reconcile manually"
-                )
+                raise _unresolved_audit("Native audit has conflicting accepted Job UIDs", recorded)
             if receipt["jobUID"] is None:
                 receipt.update(jobUID=proof.accepted[0], podUIDs=None)
                 launch_gate.record(path, receipt)
-        if proof and proof.inconclusive and receipt["jobUID"] is None:
-            raise launch_gate.UnresolvedSubmission(
-                "Native audit still has unresolved requests; retain exact-name observation"
+        if proof.unresolved:
+            raise _unresolved_audit(proof.unresolved, receipt["jobUID"])
+        if receipt["jobUID"] is not None and not proof.accepted:
+            raise _unresolved_audit(
+                "Native audit does not corroborate the recorded acceptance", receipt["jobUID"]
             )
-        if receipt["jobUID"] is None and proof and not proof.inconclusive:
+        if receipt["jobUID"] is None:
             if withdrawal_job(target, operation) != {"jobUID": None, "podUIDs": []}:
-                raise launch_gate.UnresolvedSubmission(
-                    "Live Job conflicts with the native audit closure; retain exact-name observation"
-                )
+                raise _unresolved_audit("Live Job conflicts with the native audit closure", None)
             receipt.update(
                 version=withdrawal_audit.WITHDRAWAL_VERSION,
                 reason=withdrawal_audit.CLOSED_REASON,
@@ -1151,18 +1194,14 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
             )
             checkpoint("execution-rechecked")
             closed = True
-        elif receipt["jobUID"] is not None:
+        else:
             try:
                 live = attempt_job(target, operation)
             except ValueError:
                 live = None
             if live is None or live["metadata"]["uid"] != receipt["jobUID"]:
-                raise launch_gate.UnresolvedSubmission(
-                    f"Recorded accepted Job UID {receipt['jobUID']} differs or is missing; reconcile manually"
-                )
-            if proof and proof.inconclusive:
-                raise launch_gate.UnresolvedSubmission(
-                    f"Native audit still has unresolved requests for Job UID {receipt['jobUID']}"
+                raise _unresolved_audit(
+                    "The recorded accepted Job differs or is missing", receipt["jobUID"]
                 )
 
     if (
@@ -1179,7 +1218,7 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
                 podUIDs=None,
                 lastCompletedPhase="launcher-revoked",
             )
-            minimal_network.save_receipt(path, receipt)
+            launch_gate.record(path, receipt)
     observed = withdrawal_job(target, operation)
     if receipt["jobUID"] != observed["jobUID"] or (
         receipt["podUIDs"] is not None and receipt["podUIDs"] != observed["podUIDs"]
@@ -1193,6 +1232,8 @@ def withdraw(target: DelegationTarget, operation: Operation, incarnation: str) -
     checkpoint("execution-rechecked")
     observer_key = "RoleBinding", operation.observer_binding, operation.namespace
     if observer_key in present:
+        if closed and after_disposition is not None:
+            after_disposition(deepcopy(receipt))
         delete_attempt_binding(target, present[observer_key])
     if database_runtime.inventory(target, desired):
         raise ValueError("Attempt binding withdrawal is incomplete; inspect and retry")
@@ -1217,7 +1258,13 @@ def qualification_operation(
     return load_operation(
         target,
         {
-            "namespace": namespaces(target)[0],
+            "namespace": (
+                namespaces(target)[1]
+                if isinstance(target, RegisteredKindTarget)
+                and target.delegation_audit_policy is not None
+                and launch_window_seconds is not None
+                else namespaces(target)[0]
+            ),
             "name": name,
             "deadlineSeconds": 90,
             **(

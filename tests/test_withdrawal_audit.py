@@ -11,13 +11,18 @@ from uuid import UUID
 from scripts.kube.objects import reference
 from scripts.local_kind import CommandFailure
 from scripts.providers.local_kind import registered_audit, runtime
-from scripts.providers.local_kind.minimal_demo.delegation import cli, launch_gate, policy
-from scripts.providers.local_kind.minimal_demo.delegation.withdrawal_audit import start
+from scripts.providers.local_kind.minimal_demo.delegation import (
+    cli,
+    launch_gate,
+    policy,
+    withdrawal_audit,
+)
 from scripts.providers.local_kind.profile import RegisteredKindTarget
 
 UID = "e361616a-950c-4c08-8b2f-94c00283eab0"
 CLUSTER_UID = "d1da773d-98be-448e-929b-26c250b3cb2f"
 SERVER_UID = "86c40522-f45d-49e0-8aba-b11d2eebc02b"
+MARKER_UID = "e8ee05b1-5483-4f2d-8be8-7713f93b0008"
 CUTOFF = "2026-12-03T22:28:22Z"
 VAP_FAILURE = "validation.policy.admission.k8s.io/validation_failure"
 
@@ -99,7 +104,9 @@ class NativeWithdrawalCluster:
         self.log: list[dict] = []
         self.after_cutoff = False
         self.interrupt = False
+        self.canary_tail = False
         self.process_start = "1770000000"
+        self.unwritten_events = 0
         self.file_id = "13:15"
         self.writes = []
         self.job: dict | None = None
@@ -119,7 +126,7 @@ class NativeWithdrawalCluster:
                 {
                     "level": "RequestResponse",
                     "verbs": ["create", "patch"],
-                    "namespaces": list(policy.namespaces(self.target)),
+                    "namespaces": [self.operation.namespace],
                     "resources": [{"group": "batch", "resources": ["jobs"]}],
                 },
                 {"level": "Metadata", "users": ["system:serviceaccount:rehearsal:neutral-reader"]},
@@ -142,18 +149,20 @@ class NativeWithdrawalCluster:
                 "kind": "Event",
                 "verb": "get",
                 "requestURI": "/readyz",
+                "stageTimestamp": "2026-12-03T22:26:10.000Z",
             }
         )
 
-    def documents(self):
+    def documents(self, cutoff=CUTOFF):
         items = {
             reference(item): item
-            for item in policy.render(self.target, self.operation, launch_cutoff=CUTOFF)
+            for item in policy.render(self.target, self.operation, launch_cutoff=cutoff)
         }
         items.pop(("RoleBinding", self.operation.launcher, self.operation.namespace))
         for key, item in items.items():
             item["metadata"]["resourceVersion"] = "51"
             if key[0] == "ValidatingAdmissionPolicy":
+                item["metadata"]["uid"] = MARKER_UID
                 item["metadata"]["generation"] = 1
                 item["status"] = {"observedGeneration": 1, "typeChecking": {}}
         return items
@@ -219,25 +228,51 @@ class NativeWithdrawalCluster:
                 )
             self.log.append(event)
 
-    def bind_attempt(self):
-        audit_start = start(self.target, self.operation)
+    def bind_attempt(self, *, opening=False, never_opened=False, job_uid=None):
+        audit_start = withdrawal_audit.start(self.target, self.operation)
+        gate = {
+            "durationSeconds": 120,
+            "observerBinding": self.observer_stamp,
+            "auditStart": audit_start,
+            "cutoff": CUTOFF,
+        }
+        if opening:
+            gate["admissionMayOpen"] = {"markerPolicyUID": MARKER_UID}
+        elif not never_opened:
+            gate["activationIntent"] = {"verifiedAt": "2026-12-03T22:26:40Z"}
+        if job_uid:
+            gate["jobUID"] = job_uid
         launch_gate.record(
             launch_gate.receipt_path(self.target, self.operation),
             {
                 **cli.gate_identity(self.target, self.operation, CLUSTER_UID),
-                "launchGate": {
-                    "durationSeconds": 120,
-                    "observerBinding": self.observer_stamp,
-                    "auditStart": audit_start,
-                    "cutoff": CUTOFF,
-                    "activationIntent": {"verifiedAt": "2026-12-03T22:26:40Z"},
-                },
+                "launchGate": gate,
             },
         )
         self.after_cutoff = True
 
     def withdraw(self):
         return cli.withdraw(self.target, self.operation, CLUSTER_UID)
+
+    def terminal_job(self):
+        job = self.operation.job()
+        job["metadata"]["uid"] = UID
+        job["spec"].update(
+            suspend=False,
+            manualSelector=False,
+            completionMode="NonIndexed",
+            selector={"matchLabels": {"batch.kubernetes.io/controller-uid": UID}},
+        )
+        job["spec"]["template"]["metadata"]["labels"].update(
+            {
+                "batch.kubernetes.io/controller-uid": UID,
+                "batch.kubernetes.io/job-name": self.operation.name,
+                "controller-uid": UID,
+                "job-name": self.operation.name,
+            }
+        )
+        job["status"] = {"conditions": [{"type": "Complete", "status": "True"}]}
+        return job
 
     def command(self, _target, args, *, input_data=None):
         cmd = args[6:]
@@ -269,10 +304,12 @@ class NativeWithdrawalCluster:
                 return self.bytes()[offset : offset + count].decode()
         if args[5:8] == ["get", "namespace", "kube-system"]:
             return CLUSTER_UID
+        if cmd[:3] == ["get", "namespace", "kube-system"]:
+            return json.dumps({"metadata": {"uid": CLUSTER_UID}})
         if cmd[:3] == ["get", "--raw", "/version"]:
             return '{"gitVersion": "v1.35.0"}'
         if cmd[:3] == ["get", "--raw", "/metrics"]:
-            return f"apiserver_audit_event_total {len(self.log)}\nprocess_start_time_seconds {self.process_start}\n"
+            return f"apiserver_audit_event_total {len(self.log) + self.unwritten_events}\nprocess_start_time_seconds {self.process_start}\n"
         if cmd[:4] == ["-n", "kube-system", "get", "pod"]:
             return json.dumps(
                 {
@@ -311,6 +348,9 @@ class NativeWithdrawalCluster:
                 requestObject=job,
                 **rejection(name, message),
             )
+            if self.canary_tail and is_launcher:
+                tail = self.request(42, at="2026-12-03T22:28:41.000Z")
+                self.complete(tail, responseStatus={"code": 504})
             raise CommandFailure("Native denial", denial=("admission", name))
         if cmd[:3] == ["get", "-f", "-"]:
             assert input_data is not None
@@ -334,13 +374,114 @@ class NativeWithdrawalCluster:
                 self.interrupt = False
                 raise OSError("interrupted before observer deletion")
             disposition = json.loads(self.path.read_text())
-            self.writes.append(disposition["reason"])
+            self.writes.append(disposition.get("reason"))
             del self.desired[self.observer]
             return "{}"
         raise AssertionError(f"Unexpected synthetic command {cmd}")
 
 
 class WithdrawalAuditTests(unittest.TestCase):
+    def setUp(self):
+        fixed_clock = patch.object(launch_gate, "utc_now", return_value="2026-12-03T22:29:00Z")
+        fixed_clock.start()
+        self.addCleanup(fixed_clock.stop)
+
+    def test_loss_of_both_stages_retains_the_observer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cluster = NativeWithdrawalCluster(Path(directory))
+            with (
+                patch.object(runtime, "command", side_effect=cluster.command),
+                patch.object(cli.probe, "allowed", return_value=False),
+                patch.object(withdrawal_audit, "time") as clock,
+            ):
+                clock.monotonic.side_effect = [0, 0, 6]
+                cluster.bind_attempt()
+                request = cluster.request(2, at="2026-12-03T22:28:20.200Z")
+                cluster.complete(request, responseStatus={"code": 504})
+                cluster.log[-2:] = []
+                cluster.unwritten_events = 2
+                with self.assertRaisesRegex(launch_gate.UnresolvedSubmission, "event count"):
+                    cluster.withdraw()
+                self.assertIn(cluster.observer, cluster.desired)
+
+    def test_interrupted_admission_opening_keeps_observation_until_cutoff_and_audit(self):
+        for marker in ("original-closed", "fixed-cutoff", "different-uid"):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as directory:
+                cluster = NativeWithdrawalCluster(Path(directory))
+                if marker == "original-closed":
+                    cluster.desired.update(cluster.documents(cutoff=None))
+                    cluster.desired[cluster.observer]["metadata"].update(cluster.observer_stamp)
+                elif marker == "different-uid":
+                    key = ("ValidatingAdmissionPolicy", cluster.marker, None)
+                    cluster.desired[key]["metadata"]["uid"] = UID
+                with (
+                    patch.object(runtime, "command", side_effect=cluster.command),
+                    patch.object(cli.probe, "allowed", return_value=False),
+                ):
+                    cluster.bind_attempt(opening=True)
+                    with (
+                        patch.object(launch_gate, "utc_now", return_value="2026-12-03T22:28:21Z"),
+                        self.assertRaises(launch_gate.UnresolvedSubmission),
+                    ):
+                        cluster.withdraw()
+                    self.assertIn(cluster.observer, cluster.desired)
+                    if marker == "different-uid":
+                        with self.assertRaisesRegex(
+                            launch_gate.UnresolvedSubmission, "original marker"
+                        ):
+                            cluster.withdraw()
+                        self.assertIn(cluster.observer, cluster.desired)
+                    else:
+                        self.assertEqual(
+                            cluster.withdraw()["reason"], "closed-without-accepted-job"
+                        )
+                        self.assertNotIn(cluster.observer, cluster.desired)
+
+    def test_genuinely_unopened_audited_attempt_preserves_legacy_unused_withdrawal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cluster = NativeWithdrawalCluster(Path(directory))
+            cluster.desired.update(cluster.documents(cutoff=None))
+            cluster.desired[cluster.observer]["metadata"].update(cluster.observer_stamp)
+            with (
+                patch.object(runtime, "command", side_effect=cluster.command),
+                patch.object(cli.probe, "allowed", return_value=False),
+            ):
+                cluster.bind_attempt(never_opened=True)
+                self.assertNotIn("version", cluster.withdraw())
+                self.assertNotIn(cluster.observer, cluster.desired)
+
+    def test_a_pinned_terminal_job_cannot_bypass_inconclusive_audit(self):
+        for condition, reason in (
+            ("missing-source", "audit policy"),
+            ("pending", "unresolved requests"),
+            ("pre-cutoff", "cutoff has not passed"),
+        ):
+            with self.subTest(condition=condition), tempfile.TemporaryDirectory() as directory:
+                cluster = NativeWithdrawalCluster(Path(directory))
+                cluster.job = cluster.terminal_job()
+                with (
+                    patch.object(runtime, "command", side_effect=cluster.command),
+                    patch.object(cli.probe, "allowed", return_value=False),
+                ):
+                    cluster.bind_attempt(job_uid=UID)
+                    if condition == "missing-source":
+                        assert cluster.target.delegation_audit_policy is not None
+                        cluster.target.delegation_audit_policy.unlink()
+                    elif condition == "pending":
+                        cluster.request(2, at="2026-12-03T22:28:20.200Z")
+                    clock = (
+                        "2026-12-03T22:28:21Z"
+                        if condition == "pre-cutoff"
+                        else "2026-12-03T22:29:00Z"
+                    )
+                    with (
+                        patch.object(launch_gate, "utc_now", return_value=clock),
+                        self.assertRaisesRegex(launch_gate.UnresolvedSubmission, reason),
+                    ):
+                        cluster.withdraw()
+                    self.assertIn(cluster.observer, cluster.desired)
+                    self.assertEqual(json.loads(cluster.path.read_text())["jobUID"], UID)
+
     def test_outcome_survives_interruption_after_receipt_and_source_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             cluster = NativeWithdrawalCluster(Path(directory))
@@ -363,6 +504,61 @@ class WithdrawalAuditTests(unittest.TestCase):
                 self.assertNotIn(cluster.observer, cluster.desired)
                 self.assertEqual(cluster.withdraw(), receipt)
                 self.assertEqual(cluster.writes, ["closed-without-accepted-job"])
+
+    def test_receipt_freezes_at_canary_and_its_private_capture_excludes_payloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cluster = NativeWithdrawalCluster(Path(directory))
+            with (
+                patch.object(runtime, "command", side_effect=cluster.command),
+                patch.object(cli.probe, "allowed", return_value=False),
+            ):
+                cluster.bind_attempt()
+                request = cluster.request(2, at="2026-12-03T22:28:24.000Z")
+                cluster.complete(
+                    request,
+                    requestObject={"spec": {"env": ["private-synthetic-job-input"]}},
+                    **rejection(cluster.marker, "private-synthetic-error-text"),
+                )
+                cluster.canary_tail = True
+                receipt = cluster.withdraw()
+                capture = withdrawal_audit.proof_capture(cluster.target, cluster.operation)
+                projected = capture.read_bytes()
+                self.assertNotIn(b"private-synthetic-job-input", projected)
+                self.assertNotIn(b"private-synthetic-error-text", projected)
+                self.assertNotIn(str(UUID(int=42)).encode(), projected)
+                manifest = json.loads(capture.with_suffix(".json").read_text())
+                original = "".join(json.dumps(item) + "\n" for item in cluster.log[:-2]).encode()
+                self.assertEqual(
+                    manifest["nativeLogDigest"], "sha256:" + hashlib.sha256(original).hexdigest()
+                )
+                self.assertEqual(manifest["nativeLogEndByte"], len(original))
+                self.assertEqual(receipt["auditInterval"]["endUtc"], "2026-12-03T22:28:40.050Z")
+
+    def test_retry_rechecks_both_private_proof_files_before_observer_release(self):
+        for suffix in (".json", ".jsonl"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory:
+                cluster = NativeWithdrawalCluster(Path(directory))
+                with (
+                    patch.object(runtime, "command", side_effect=cluster.command),
+                    patch.object(cli.probe, "allowed", return_value=False),
+                ):
+                    cluster.bind_attempt()
+                    cluster.interrupt = True
+                    with self.assertRaisesRegex(OSError, "interrupted"):
+                        cluster.withdraw()
+                    capture = withdrawal_audit.proof_capture(cluster.target, cluster.operation)
+                    artifact = capture.with_suffix(suffix)
+                    original = artifact.read_bytes()
+                    artifact.write_bytes(
+                        original.replace(b"nativeLogDigest", b"unreviewedDigest")
+                        if suffix == ".json"
+                        else original + b"\n"
+                    )
+                    with self.assertRaisesRegex(ValueError, "original audit proof"):
+                        cluster.withdraw()
+                    self.assertIn(cluster.observer, cluster.desired)
+                    artifact.write_bytes(original)
+                    self.assertEqual(cluster.withdraw()["outcome"], "withdrawn")
 
     def test_unmatched_and_ambiguous_stages_or_changed_audit_source_retain_the_observer(self):
         for case in ("in-flight", "504", "rotation", "restart", "gap", "duplicate"):
@@ -409,6 +605,36 @@ class WithdrawalAuditTests(unittest.TestCase):
                 self.assertIn(cluster.observer, cluster.desired)
                 self.assertIsNone(json.loads(cluster.path.read_text())["jobUID"])
 
+    def test_patch_response_for_another_job_conflicts_with_the_named_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cluster = NativeWithdrawalCluster(Path(directory))
+            with (
+                patch.object(runtime, "command", side_effect=cluster.command),
+                patch.object(cli.probe, "allowed", return_value=False),
+            ):
+                cluster.bind_attempt()
+                request = cluster.request(
+                    3, verb="patch", path=cluster.api + "/" + cluster.operation.name
+                )
+                cluster.complete(
+                    request,
+                    responseStatus={"code": 201},
+                    responseObject={
+                        "kind": "Job",
+                        "apiVersion": "batch/v1",
+                        "metadata": {
+                            "namespace": cluster.operation.namespace,
+                            "name": "different-job",
+                            "uid": UID,
+                        },
+                    },
+                )
+                with self.assertRaisesRegex(
+                    launch_gate.UnresolvedSubmission, "conflicting response name"
+                ):
+                    cluster.withdraw()
+                self.assertIn(cluster.observer, cluster.desired)
+
     def test_late_acceptance_from_impersonated_apply_keeps_uid_after_job_disappears(self):
         with tempfile.TemporaryDirectory() as directory:
             cluster = NativeWithdrawalCluster(Path(directory))
@@ -451,8 +677,8 @@ class WithdrawalAuditTests(unittest.TestCase):
                 patch.object(runtime, "command", side_effect=cluster.command),
                 patch.object(cli.probe, "allowed", return_value=False),
             ):
-                cluster.add_archived_denial()
                 cluster.bind_attempt()
+                cluster.add_archived_denial()
                 receipt = cluster.withdraw()
                 self.assertEqual(receipt["reason"], "closed-without-accepted-job")
                 self.assertNotIn(cluster.observer, cluster.desired)

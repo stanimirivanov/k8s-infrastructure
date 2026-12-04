@@ -3915,11 +3915,7 @@ printf 'invoked\n' >> "$0.called"
             {
                 "level": "RequestResponse",
                 "verbs": ["create", "patch"],
-                "namespaces": [
-                    "qual-recovery-apps",
-                    "qual-recovery-data",
-                    "qual-recovery-demo-support",
-                ],
+                "namespaces": ["qual-recovery-data"],
                 "resources": [{"group": "batch", "resources": ["jobs"]}],
             },
         )

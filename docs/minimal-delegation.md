@@ -306,9 +306,12 @@ intent can be withdrawn as unused.
 On a disposable `kind-recovery-qualification` target with
 [`audit.delegationClosure` enabled](registered-kind-targets.md#delegation-closure-audit),
 configure verifies the reviewed native audit policy and records the
-starting point before establishing the fixed cutoff. Admission reserves
-the exact namespace and Job name for the reviewed launcher even when
-the submitted Job lacks the marker.
+starting point before establishing the fixed cutoff in the approved data
+namespace. Admission reserves the exact namespace and Job name for the
+reviewed launcher even when the submitted Job lacks the marker.
+Configure records that admission could open before it replaces the closed
+policy. An interruption after that checkpoint requires the original
+policy identity, fixed cutoff and complete native audit proof.
 
 After cutoff, repeat the registered withdrawal using the original operation.
 
@@ -320,14 +323,16 @@ The provider verifies revocation and accounts for native Job POSTs and
 server-side apply PATCH requests through the cutoff and revocation. A
 pending request, ambiguous response, missing stages, rotated log or
 API-server restart leaves the attempt unresolved and preserves the
-observer. An accepted CREATE supplies the server-assigned UID. If a
-Job with the recorded UID is missing or conflicts, Operations must
-reconcile that UID before starting another attempt.
+observer. An accepted CREATE supplies the server-assigned UID. A recorded
+UID remains available for reconciliation when audit is inconclusive or
+the Job is missing or conflicts. Operations must reconcile that UID
+before starting another attempt.
 
 The provider writes the closure disposition before removing the exact
 observer binding. Retry an interruption with the same operation and
-cutoff. A completed closure permits configuring a fresh reviewed name
-and operation digest. The prior reservation and admission controls
+cutoff. Retry verifies the saved proof manifest and its capture before
+releasing the observer. A completed closure permits configuring a fresh
+reviewed name and operation digest. The prior reservation and admission controls
 stay in place until provider retirement.
 
 The closure adds `version: 2` and
@@ -338,10 +343,11 @@ registration, cluster incarnation and reviewed attempt. The
 `proofDigest`. The latter is a `sha256:` digest of the private proof
 manifest serialized as sorted-key UTF-8 JSON with standard Python
 spacing. The proof manifest binds the target, attempt, audit source,
-boundary audit IDs and SHA-256 of the retained native log. Operations
-keeps the manifest and native audit files in the private delegation
-evidence directory. Share only the receipt. Other withdrawal outcomes
-retain the original receipt format.
+boundary audit IDs, native interval digest and projected capture digest.
+Operations keeps the manifest and credential-free capture in the private
+delegation evidence directory. The original audit log stays inside the
+registered node. Share only the receipt. Other withdrawal outcomes retain
+the original receipt format.
 
 ### Registered read-only refresh
 

@@ -143,7 +143,11 @@ def validate_consumer(consumer: str) -> None:
 
 @dataclass(frozen=True)
 class RegisteredKindTarget:
-    """Select a kind-baseline cluster and its registered delegation connection."""
+    """Select a registered kind delegation target and its connection.
+
+    An opted-in recovery qualification target carries its approved native
+    delegation audit policy and the Docker endpoint used to verify it.
+    """
 
     consumer: str
     name: str

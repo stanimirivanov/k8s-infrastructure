@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -31,13 +32,17 @@ CLOSED_REASON = "closed-without-accepted-job"
 WITHDRAWAL_VERSION = 2
 
 
+class AuditProofError(ValueError):
+    """Carry a provider-written audit refusal suitable for Operations."""
+
+
 @dataclass(frozen=True)
 class Disposition:
     """Describe native acceptance and whether the interval excludes another Job."""
 
     interval: dict
     accepted: tuple[str, ...]
-    inconclusive: bool
+    unresolved: str | None
 
 
 def _sha(data: bytes) -> str:
@@ -81,9 +86,9 @@ def _rejected(event: dict, policy: str | None = None, message: str | None = None
     )
 
 
-def _read_events(data: bytes, operation: Operation) -> dict[str, dict[str, tuple[int, dict]]]:
-    if not data or not data.endswith(b"\n"):
-        raise ValueError("Native delegation audit has an incomplete record boundary")
+def _read_events(
+    data: bytes, operation: Operation, process_start: datetime
+) -> dict[str, dict[str, tuple[int, dict]]]:
     uri = _uri(operation)
     events: dict[str, dict[str, tuple[int, dict]]] = {}
     offset = 0
@@ -91,7 +96,9 @@ def _read_events(data: bytes, operation: Operation) -> dict[str, dict[str, tuple
         offset += len(row)
         event = json.loads(row)
         if event["apiVersion"] != "audit.k8s.io/v1" or event["kind"] != "Event":
-            raise ValueError("Invalid native audit Event")
+            raise AuditProofError("Invalid native audit Event")
+        if _event_time(event, "stageTimestamp") < process_start:
+            raise AuditProofError("Native delegation audit contains events from a prior process")
         parsed = urlsplit(event["requestURI"])
         ref = event.get("objectRef") or {}
         potentially_relevant = event["verb"] in {"create", "patch"} and (
@@ -120,18 +127,18 @@ def _read_events(data: bytes, operation: Operation) -> dict[str, dict[str, tuple
             )
             != ("batch", "v1", "jobs", operation.namespace)
         ):
-            raise ValueError("Invalid native delegation audit request identity")
+            raise AuditProofError("Invalid native delegation audit request identity")
         if event["verb"] == "patch":
             name = ref["name"]
             if parsed.path != f"{uri}/{name}":
-                raise ValueError("Native Job PATCH has conflicting name")
+                raise AuditProofError("Native Job PATCH has conflicting name")
             if name != operation.name:
                 continue
         elif parsed.path != uri:
-            raise ValueError("Native Job POST has conflicting scope")
+            raise AuditProofError("Native Job POST has conflicting scope")
         stages = events.setdefault(event["auditID"], {})
         if event["stage"] in stages:
-            raise ValueError("Native delegation audit has duplicate request stages")
+            raise AuditProofError("Native delegation audit has duplicate request stages")
         stages[event["stage"]] = (offset, event)
     return events
 
@@ -152,7 +159,7 @@ def _completed(stages: dict[str, tuple[int, dict]]) -> dict | None:
         or _event_time(start, "stageTimestamp") > _event_time(end, "stageTimestamp")
         or start.get("impersonatedUser")
     ):
-        raise ValueError("Native delegation audit request stages disagree")
+        raise AuditProofError("Native delegation audit request stages disagree")
     return end
 
 
@@ -187,7 +194,7 @@ def _canary(
         or event.get("requestObject", {}).get("metadata", {}).get("name") != operation.name
         or event["objectRef"].get("name") != operation.name
     ):
-        raise ValueError("Native delegation audit canary did not verify the reviewed control")
+        raise AuditProofError("Native delegation audit canary did not verify the reviewed control")
     return audit_id, stages["ResponseComplete"][0], event
 
 
@@ -213,31 +220,53 @@ def _write_canary(
         )
     except CommandFailure as error:
         if error.timed_out or error.denial != ("admission", _policy(target, operation, suffix)):
-            raise ValueError(
+            raise AuditProofError(
                 "Native delegation audit canary did not reach reviewed admission"
             ) from None
     else:
-        raise ValueError("Native delegation audit canary escaped its reviewed admission control")
+        raise AuditProofError(
+            "Native delegation audit canary escaped its reviewed admission control"
+        )
     return nonce
 
 
-def _live(target: RegisteredKindTarget) -> tuple[dict, audit.LogSnapshot]:
+def _metrics(target: RegisteredKindTarget) -> tuple[int, str]:
+    try:
+        return audit.audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
+    except (OSError, ValueError):
+        raise AuditProofError("Native audit metrics are unavailable or report audit loss") from None
+
+
+def _live(target: RegisteredKindTarget, operation: Operation) -> tuple[dict, audit.LogSnapshot]:
     policy = target.delegation_audit_policy
     if (
         policy is None
         or not target.docker_host.startswith("unix:///")
         or json.loads(kube(target, ["get", "--raw", "/version"]))["gitVersion"] != "v1.35.0"
     ):
-        raise ValueError("Delegation audit requires the reviewed registered kind v1.35.0 target")
-    scope, policy_hash = audit.approved_scope(policy)
-    if scope.delegation_namespaces != namespaces(target):
-        raise ValueError("Reviewed audit policy does not cover all delegation Job APIs")
-    node = audit._control_plane(target)
-    server = audit._check_apiserver(target, node, policy_hash)
-    count, start = audit.audit_metrics(kube(target, ["get", "--raw", "/metrics"]))
-    snapshot = audit._log_snapshot(target, node)
-    if snapshot.rotated or not 0 < snapshot.size <= audit.MAX_SLICE_BYTES:
-        raise ValueError("Native delegation audit requires one intact bounded log")
+        raise AuditProofError(
+            "Delegation audit requires the reviewed registered kind v1.35.0 target"
+        )
+    try:
+        scope, policy_hash = audit.approved_scope(policy)
+    except (OSError, ValueError):
+        raise AuditProofError(
+            "The reviewed delegation audit policy is unavailable or invalid"
+        ) from None
+    if (
+        scope.delegation_namespace != namespaces(target)[1]
+        or operation.namespace != scope.delegation_namespace
+    ):
+        raise AuditProofError("Reviewed audit policy does not cover this delegation Job namespace")
+    try:
+        node = audit._control_plane(target)
+        server = audit._check_apiserver(target, node, policy_hash)
+    except (OSError, ValueError):
+        raise AuditProofError(
+            "Native control plane, API server or audit policy could not be verified"
+        ) from None
+    count, start = _metrics(target)
+    snapshot = _snapshot(target, node)
     return {
         "controlPlaneId": node,
         "apiServerUid": server,
@@ -248,12 +277,22 @@ def _live(target: RegisteredKindTarget) -> tuple[dict, audit.LogSnapshot]:
     }, snapshot
 
 
+def _snapshot(target: RegisteredKindTarget, node: str) -> audit.LogSnapshot:
+    try:
+        snapshot = audit._log_snapshot(target, node)
+    except (OSError, ValueError):
+        raise AuditProofError("Native delegation audit file identity is unavailable") from None
+    if snapshot.rotated or not 0 < snapshot.size <= audit.MAX_SLICE_BYTES:
+        raise AuditProofError("Native delegation audit requires one intact bounded log")
+    return snapshot
+
+
 def _unchanged(before: dict, after: dict) -> None:
     if (
         any(before.get(key) != value for key, value in after.items() if key != "eventCount")
         or after["eventCount"] < before["eventCount"]
     ):
-        raise ValueError("Native delegation audit source changed or lost continuity")
+        raise AuditProofError("Native delegation audit source changed or lost continuity")
 
 
 def _capture(
@@ -264,59 +303,123 @@ def _capture(
     actor: str,
     suffix: str,
     message: str,
-) -> tuple[bytes, dict[str, dict[str, tuple[int, dict]]], tuple[str, int, dict]]:
+) -> tuple[bytes, dict[str, dict[str, tuple[int, dict]]], tuple[str, int, dict], dict]:
     deadline = time.monotonic() + 5
     node = source["controlPlaneId"]
+    try:
+        process_start = datetime.fromtimestamp(float(source["processStart"]), UTC)
+    except (OverflowError, OSError, ValueError):
+        raise AuditProofError("Native delegation audit process start is invalid") from None
     while True:
-        snapshot = audit._log_snapshot(target, node)
+        before, process = _metrics(target)
+        snapshot = _snapshot(target, node)
+        if snapshot.identity != source["fileIdentity"] or process != source["processStart"]:
+            raise AuditProofError("Native delegation audit source changed during capture")
+        try:
+            data = audit._read_range(target, node, 0, snapshot.size)
+        except (OSError, ValueError):
+            raise AuditProofError("Native delegation audit file range could not be read") from None
+        last = _snapshot(target, node)
+        current, confirmed = _live(target, operation)
+        _unchanged(source, current)
         if (
-            snapshot.identity != source["fileIdentity"]
-            or snapshot.rotated
-            or not 0 < snapshot.size <= audit.MAX_SLICE_BYTES
+            last.identity != snapshot.identity
+            or confirmed.identity != snapshot.identity
+            or last.size < snapshot.size
+            or confirmed.size < last.size
         ):
-            raise ValueError("Native delegation audit rotated or exceeded its byte bound")
-        data = audit._read_range(target, node, 0, snapshot.size)
-        events = _read_events(data, operation)
-        canary = _canary(
-            events, nonce, actor, _policy(target, operation, suffix), message, operation
-        )
-        if canary is not None:
-            current, last = _live(target)
-            _unchanged(source, current)
-            last.unchanged_from(snapshot)
-            return data, events, canary
+            raise AuditProofError("Native delegation audit file changed during capture")
+        # Kubernetes increments before writing each blocking-strict audit
+        # event. A persistent deficit can hide a whole request pair. Require
+        # equality with the process-wide counter, including unrelated records.
+        if (
+            snapshot == last == confirmed
+            and before == current["eventCount"] == data.count(b"\n")
+            and data.endswith(b"\n")
+        ):
+            events = _read_events(data, operation, process_start)
+            canary = _canary(
+                events, nonce, actor, _policy(target, operation, suffix), message, operation
+            )
+            if canary is not None:
+                # Blocking-strict RequestReceived precedes admission. At the
+                # closing canary any request eligible before cutoff has begun.
+                data = data[: canary[1]]
+                return (
+                    data,
+                    _read_events(data, operation, process_start),
+                    canary,
+                    {
+                        **current,
+                        "eventCount": data.count(b"\n"),
+                        "verifiedEventCount": current["eventCount"],
+                    },
+                )
+            problem = "Native delegation audit lacks the required boundary witness"
+        else:
+            problem = "Native delegation audit event count does not match a stable complete log"
         if time.monotonic() >= deadline:
-            raise ValueError("Native delegation audit lacks the required boundary witness")
+            raise AuditProofError(problem)
         time.sleep(0.1)
+
+
+def _job_response(event: dict) -> dict:
+    body = event.get("responseObject") or {}
+    if (body.get("apiVersion"), body.get("kind")) == ("batch/v1", "Job"):
+        return body.get("metadata") or {}
+    return {}
+
+
+def _accepted_uid(event: dict, operation: Operation) -> str | None:
+    meta = _job_response(event)
+    if (
+        event["responseStatus"]["code"] == 201
+        and (meta.get("namespace"), meta.get("name")) == (operation.namespace, operation.name)
+        and audit._is_uid(meta.get("uid"))
+        and _query(event).get("dryRun") != ["All"]
+    ):
+        return meta["uid"]
+    return None
 
 
 def _outcomes(
     events: dict[str, dict[str, tuple[int, dict]]],
     target: RegisteredKindTarget,
     operation: Operation,
-) -> tuple[tuple[str, ...], bool]:
+) -> tuple[tuple[str, ...], str | None]:
     accepted: list[str] = []
-    inconclusive = False
+    unresolved = None
     launcher = _launcher(target, operation)
     for stages in events.values():
         event = _completed(stages)
         if event is None:
-            inconclusive = True
+            unresolved = unresolved or "Native audit still has unresolved requests"
+            continue
+        code = event["responseStatus"]["code"]
+        meta = _job_response(event)
+        if (
+            code in (200, 201)
+            and meta
+            and event["verb"] == "patch"
+            and meta.get("name") != operation.name
+        ):
+            unresolved = "Native Job PATCH has a conflicting response name"
             continue
         if _query(event).get("dryRun") == ["All"]:
             continue
-        code = event["responseStatus"]["code"]
-        body = event.get("responseObject") or {}
-        meta = body.get("metadata") or {}
-        if code in (200, 201) and (body.get("apiVersion"), body.get("kind")) == ("batch/v1", "Job"):
-            if meta.get("namespace") != operation.namespace or not meta.get("name"):
-                inconclusive = True
-            elif meta["name"] == operation.name:
-                if code == 201 and audit._is_uid(meta.get("uid")):
-                    accepted.append(meta["uid"])
-                    inconclusive |= _effective(event) != launcher
-                else:
-                    inconclusive = True
+        if uid := _accepted_uid(event, operation):
+            accepted.append(uid)
+            if _effective(event) != launcher:
+                unresolved = (
+                    "Native audit recorded acceptance outside the reviewed launcher identity"
+                )
+        elif code in (200, 201) and meta:
+            if meta.get("namespace") != operation.namespace or meta.get("name") in (
+                None,
+                "",
+                operation.name,
+            ):
+                unresolved = unresolved or "Native audit has an unverified Job response identity"
         elif (
             code == 403
             and event.get("annotations", {}).get(AUTHORIZATION) == "forbid"
@@ -326,22 +429,26 @@ def _outcomes(
         elif _rejected(event):
             continue
         else:
-            inconclusive = True
-    return tuple(sorted(set(accepted))), inconclusive or len(accepted) > 1
+            unresolved = unresolved or "Native audit still has unresolved requests"
+    if len(accepted) > 1:
+        unresolved = "Native audit recorded more than one Job acceptance"
+    return tuple(sorted(set(accepted))), unresolved
 
 
 def start(target: RegisteredKindTarget, operation: Operation) -> dict:
     """Record the reviewed native boundary before creating the observer binding."""
     try:
-        source, _ = _live(target)
+        source, _ = _live(target, operation)
         actor = "delegation-audit-foreign"
         nonce = _write_canary(target, operation, actor, "-reservation", marked=False)
-        data, events, (audit_id, offset, event) = _capture(
+        data, events, (audit_id, offset, event), source = _capture(
             target, operation, source, nonce, actor, "-reservation", RESERVATION_DENIAL
         )
-        accepted, inconclusive = _outcomes(events, target, operation)
-        if accepted or inconclusive:
-            raise ValueError("An earlier Job request cannot be excluded from this launch")
+        accepted, unresolved = _outcomes(events, target, operation)
+        if unresolved:
+            raise AuditProofError(unresolved)
+        if accepted:
+            raise AuditProofError("An earlier Job request cannot be excluded from this launch")
         return {
             **source,
             "startUtc": event["stageTimestamp"],
@@ -349,27 +456,124 @@ def start(target: RegisteredKindTarget, operation: Operation) -> dict:
             "startByte": offset,
             "startDigest": _sha(data[:offset]),
         }
-    except (AttributeError, KeyError, TypeError, json.JSONDecodeError):
-        raise ValueError("Native delegation audit preflight evidence is malformed") from None
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        if isinstance(error, AuditProofError):
+            raise
+        raise AuditProofError("Native delegation audit preflight evidence is malformed") from None
 
 
 def proof_capture(target: RegisteredKindTarget, operation: Operation) -> Path:
-    """Locate the original attempt's private raw native audit capture."""
+    """Locate the credential-free private projection of the native proof."""
     return target.directory / f"{target.name}.delegation-proof-{operation.launcher}.jsonl"
+
+
+def _project(
+    events: dict[str, dict[str, tuple[int, dict]]],
+    target: RegisteredKindTarget,
+    operation: Operation,
+) -> bytes:
+    launcher = _launcher(target, operation)
+    rows = []
+    for stages in events.values():
+        completed = _completed(stages)
+        for offset, event in stages.values():
+            managers = _query(event).get("fieldManager", [])
+            row = {
+                "auditID": event["auditID"],
+                "verb": event["verb"],
+                "stage": event["stage"],
+                "requestReceivedTimestamp": _event_time(
+                    event, "requestReceivedTimestamp"
+                ).isoformat(),
+                "stageTimestamp": _event_time(event, "stageTimestamp").isoformat(),
+                "launcherIsEffectiveUser": _effective(event) == launcher,
+                "impersonated": bool(event.get("impersonatedUser")),
+                "dryRun": _query(event).get("dryRun") == ["All"],
+            }
+            if len(managers) == 1:
+                row["fieldManagerDigest"] = _sha(managers[0].encode())
+            if event is completed:
+                code = event["responseStatus"]["code"]
+                if type(code) is int and 100 <= code <= 599:
+                    row["responseCode"] = code
+                row["admissionDenied"] = _rejected(event)
+                if uid := _accepted_uid(event, operation):
+                    row["verifiedJobUID"] = uid
+            rows.append((offset, row))
+    return "".join(json.dumps(row, sort_keys=True) + "\n" for _, row in sorted(rows)).encode()
+
+
+def _read_proof(target: RegisteredKindTarget, operation: Operation) -> tuple[dict, bytes]:
+    path = proof_capture(target, operation)
+    proof = json.loads(audit.read_private(path.with_suffix(".json"), 65536))
+    capture = audit.read_private(path, audit.MAX_SLICE_BYTES)
+    if (
+        proof["target"] != target.reviewed_identity()
+        or proof["operationDigest"] != operation.digest
+        or proof["captureDigest"] != _sha(capture)
+    ):
+        raise ValueError
+    return proof, capture
+
+
+def pending_before_cutoff(target: RegisteredKindTarget, operation: Operation, nonce: str) -> bool:
+    """Check that the retained proof witnessed the qualifier's pending CREATE."""
+    try:
+        proof, capture = _read_proof(target, operation)
+        digest = _sha(nonce.encode())
+        [start] = [
+            row
+            for line in capture.splitlines()
+            if (row := json.loads(line)).get("fieldManagerDigest") == digest
+        ]
+        return (
+            start["verb"] == "create"
+            and start["stage"] == "RequestReceived"
+            and start["launcherIsEffectiveUser"] is True
+            and audit._timestamp(start["requestReceivedTimestamp"])
+            < launch_gate.timestamp(proof["cutoff"])
+        )
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def closure_interval(receipt: dict) -> dict | None:
+    """Return the versioned closure interval when its receipt fields agree."""
+    if (
+        type(receipt.get("version")) is not int
+        or receipt["version"] != WITHDRAWAL_VERSION
+        or receipt.get("reason") != CLOSED_REASON
+        or receipt.get("profile") != "kind-recovery-qualification"
+        or receipt.get("jobUID") is not None
+        or receipt.get("podUIDs") != []
+    ):
+        return None
+    interval = receipt.get("auditInterval")
+    if (
+        not isinstance(interval, dict)
+        or interval.keys() != {"startUtc", "endUtc", "cutoff", "proofDigest"}
+        or not isinstance(interval["proofDigest"], str)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", interval["proofDigest"])
+    ):
+        return None
+    try:
+        start = audit._timestamp(interval["startUtc"])
+        end = audit._timestamp(interval["endUtc"])
+        return interval if start < launch_gate.timestamp(interval["cutoff"]) <= end else None
+    except (TypeError, ValueError):
+        return None
 
 
 def verify_receipt(
     target: RegisteredKindTarget, operation: Operation, gate: dict, interval: dict
 ) -> None:
     """Verify a prior closure before performing or confirming observer release."""
-    path = proof_capture(target, operation).with_suffix(".json")
     try:
-        proof = json.loads(audit.read_private(path, 65536))
+        proof, _ = _read_proof(target, operation)
         if (
-            proof["target"] != target.reviewed_identity()
-            or proof["operationDigest"] != operation.digest
-            or proof["startAuditId"] != gate["auditStart"]["startAuditId"]
+            proof["startAuditId"] != gate["auditStart"]["startAuditId"]
             or proof["startUtc"] != gate["auditStart"]["startUtc"]
+            or proof["nativeLogStartDigest"] != gate["auditStart"]["startDigest"]
             or proof["cutoff"] != gate["cutoff"]
             or any(proof[key] != interval[key] for key in ("startUtc", "endUtc", "cutoff"))
             or _sha(json.dumps(proof, sort_keys=True).encode()) != interval["proofDigest"]
@@ -384,13 +588,13 @@ def finish(target: RegisteredKindTarget, operation: Operation, gate: dict) -> Di
     try:
         anchor = gate["auditStart"]
         cutoff = launch_gate.timestamp(gate["cutoff"])
-        if datetime.now(cutoff.tzinfo) < cutoff:
-            raise ValueError("The original launch cutoff has not passed")
-        source, _ = _live(target)
+        if launch_gate.timestamp(launch_gate.utc_now()) < cutoff:
+            raise AuditProofError("The original launch cutoff has not passed")
+        source, _ = _live(target, operation)
         _unchanged(anchor, source)
         actor = _launcher(target, operation)
         nonce = _write_canary(target, operation, actor, "-marker", marked=True)
-        data, events, (end_id, _, event) = _capture(
+        data, events, (end_id, _, event), source = _capture(
             target, operation, source, nonce, actor, "-marker", CUTOFF_DENIAL
         )
         offset = anchor["startByte"]
@@ -400,10 +604,16 @@ def finish(target: RegisteredKindTarget, operation: Operation, gate: dict) -> Di
             type(offset) is not int
             or not 0 < offset <= len(data)
             or _sha(data[:offset]) != anchor["startDigest"]
+            or data[:offset].count(b"\n") != anchor["eventCount"]
             or not start_time < cutoff <= _event_time(event, "requestReceivedTimestamp") <= end_time
         ):
-            raise ValueError("Native delegation audit differs from the original launch interval")
-        accepted, inconclusive = _outcomes(events, target, operation)
+            raise AuditProofError(
+                "Native delegation audit differs from the original launch interval"
+            )
+        accepted, unresolved = _outcomes(events, target, operation)
+        projected = _project(events, target, operation)
+        if not 0 < len(projected) <= audit.MAX_SLICE_BYTES:
+            raise AuditProofError("Native delegation audit projection exceeds its byte bound")
         proof = {
             "target": target.reviewed_identity(),
             "operationDigest": operation.digest,
@@ -412,15 +622,21 @@ def finish(target: RegisteredKindTarget, operation: Operation, gate: dict) -> Di
             "startAuditId": anchor["startAuditId"],
             "endAuditId": end_id,
             "cutoff": gate["cutoff"],
+            "nativeLogStartDigest": anchor["startDigest"],
             "nativeLogDigest": _sha(data),
             "nativeLogEndByte": len(data),
             "source": source,
+            "captureDigest": _sha(projected),
+            "acceptedJobUIDs": accepted,
+            "unresolved": unresolved,
         }
         capture = proof_capture(target, operation)
-        audit._save_capture(capture, data)
+        audit._save_capture(capture, projected)
         launch_gate.record(capture.with_suffix(".json"), proof)
         interval = {key: proof[key] for key in ("startUtc", "endUtc", "cutoff")}
         interval["proofDigest"] = _sha(json.dumps(proof, sort_keys=True).encode())
-        return Disposition(interval, accepted, inconclusive)
-    except (AttributeError, KeyError, TypeError, json.JSONDecodeError):
-        raise ValueError("Native delegation audit withdrawal evidence is malformed") from None
+        return Disposition(interval, accepted, unresolved)
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        if isinstance(error, AuditProofError):
+            raise
+        raise AuditProofError("Native delegation audit withdrawal evidence is malformed") from None

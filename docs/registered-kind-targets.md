@@ -626,7 +626,8 @@ For a fresh disposable recovery qualification target, set
 `audit.delegationClosure` to `true` in the reviewed declaration before
 registering and planning. Use the same reviewed consumer for delegation.
 The audit policy records native Job POST and PATCH request and response
-events in the consumer's synthetic app, data and demo-support namespaces.
+events in the consumer's dedicated synthetic data namespace. Use that
+namespace for gated operations on the opted-in profile.
 These requests are audited regardless of authenticated user, including
 where that user can impersonate the reviewed launcher. The rule precedes
 the per-user metadata rule. Keep the two neutral witness namespaces
@@ -635,10 +636,13 @@ out of audited Jobs.
 
 Configure requires a complete native log of up to 1 MiB from the
 verified single API-server process. The provider verifies an audited
-denial with a different effective identity before arming. After cutoff
-and grant revocation it verifies an audited native cutoff denial and
-correlates request stages against the original private starting point.
-Preserve the target, log and proof files for any unresolved attempt.
+denial with a different effective identity before arming and checks that
+the complete log matches a stable native event count. After cutoff and
+grant revocation it checks the count again, verifies an audited native
+cutoff denial and correlates request stages through that closing canary.
+Operations retains a credential-free projection with the digests of the
+native interval and the projection. Preserve the target, original log in
+the registered node and private proof files for any unresolved attempt.
 
 After applying and bootstrapping a separately approved disposable
 target, run the existing registered qualification command.
@@ -648,7 +652,9 @@ just kind delegation "$TARGET" "$ENVIRONMENT" qualify "$CONSUMER"
 ```
 
 The `launchGate.interruption` evidence includes closure of an unused
-window. The `launchGate.definitiveLateDenial` evidence covers a native
+window and verifies that replay releases the observer using the same
+proof after an interruption between disposition and release. The
+`launchGate.definitiveLateDenial` evidence covers a native
 post-cutoff submission and closure. The `launchGate.inFlightRetention`
 evidence comes from a fresh attempt and an authenticated native request
 held open across the cutoff. The qualifier checks that withdrawal

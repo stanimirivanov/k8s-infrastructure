@@ -439,9 +439,9 @@ select_profile() {
       apiVersion: "audit.k8s.io/v1",
       kind: "Policy",
       omitManagedFields: true,
-      rules: (if .delegationClosure then [{
+      rules: ((if .delegationClosure then [{
         level: "RequestResponse", verbs: ["create", "patch"],
-        namespaces: (["apps", "data", "demo-support"] | map($consumer + "-" + .)),
+        namespaces: [$consumer + "-data"],
         resources: [{group: "batch", resources: ["jobs"]}]
       }] else [] end) + [
         {level: "Metadata", users: (.metadataUsers | sort)},
@@ -449,7 +449,7 @@ select_profile() {
          userGroups: ["system:serviceaccounts:" + .jobCreatorNamespace],
          resources: [{group: "batch", resources: ["jobs"]}]},
         {level: "None"}
-      ]
+      ])
     }' <<< "$DECLARATION")
     policy_size=$(printf '%s\n' "$AUDIT_POLICY" | wc -c)
     (( policy_size <= 65536 )) || refuse 'The reviewed qualification audit policy exceeds its byte bound.'

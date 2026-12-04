@@ -46,7 +46,7 @@ class AuditScope:
     namespace: str
     creator_namespace: str
     users: frozenset[str]
-    delegation_namespaces: tuple[str, ...] = ()
+    delegation_namespace: str | None = None
 
     @property
     def reader(self) -> str:
@@ -317,25 +317,23 @@ def audit_scope(policy: object) -> AuditScope:
         }:
             raise ValueError
         *delegation, metadata, witness, fallback = policy["rules"]
-        delegation_namespaces: tuple[str, ...] = ()
+        delegation_namespace = None
         if delegation:
             [job_writes] = delegation
-            apps, data, support = job_writes["namespaces"]
-            consumer = apps.removesuffix("-apps")
+            [data] = job_writes["namespaces"]
             if (
-                [apps, data, support]
-                != [consumer + suffix for suffix in ("-apps", "-data", "-demo-support")]
-                or not all(_synthetic_namespace(name) for name in (apps, data, support))
+                not data.endswith("-data")
+                or not _synthetic_namespace(data)
                 or job_writes
                 != {
                     "level": "RequestResponse",
                     "verbs": ["create", "patch"],
-                    "namespaces": [apps, data, support],
+                    "namespaces": [data],
                     "resources": [{"group": "batch", "resources": ["jobs"]}],
                 }
             ):
                 raise ValueError
-            delegation_namespaces = (apps, data, support)
+            delegation_namespace = data
         users = metadata["users"]
         [namespace] = witness["namespaces"]
         [group] = witness["userGroups"]
@@ -371,11 +369,11 @@ def audit_scope(policy: object) -> AuditScope:
             or fallback != {"level": "None"}
         ):
             raise ValueError
-        scope = AuditScope(namespace, creator_namespace, frozenset(users), delegation_namespaces)
+        scope = AuditScope(namespace, creator_namespace, frozenset(users), delegation_namespace)
         if (
             scope.reader not in scope.users
             or scope.creator in scope.users
-            or {namespace, creator_namespace} & set(delegation_namespaces)
+            or delegation_namespace in {namespace, creator_namespace}
         ):
             raise ValueError
     except (AttributeError, TypeError, KeyError, ValueError):

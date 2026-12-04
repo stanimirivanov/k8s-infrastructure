@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from ..... import bootstrap_failure as failure
 from .....capabilities.database.qualification import cluster, pvc, uid_delete
@@ -1290,7 +1290,9 @@ def _exercise_interrupted_activation(
     closure = {}
     if target.delegation_audit_policy:
         _await_expiry(datetime.fromisoformat(first["cutoff"]))
-        closure = _qualify_empty_withdrawal(target, operation, launcher, observer, withdraw)
+        closure = _qualify_empty_withdrawal(
+            target, operation, launcher, observer, withdraw, interrupt_disposition=True
+        )
     return {
         **closure,
         "cutoff": first["cutoff"],
@@ -1336,26 +1338,54 @@ def _exercise_delayed_readiness(
     return {"cutoff": final["cutoff"], "expiredBeforeReadiness": True}
 
 
+class _WithdrawalInterrupted(Exception):
+    """Interrupt the neutral rehearsal after the durable disposition."""
+
+
 def _qualify_empty_withdrawal(
     target: RegisteredKindTarget,
     operation: Operation,
     launcher: RegisteredKindTarget,
     observer: RegisteredKindTarget,
     withdraw: Callable[..., dict],
+    *,
+    interrupt_disposition: bool = False,
 ) -> dict:
+    from .withdrawal_audit import closure_interval
+
+    interrupted_proof = None
+    if interrupt_disposition:
+
+        def interrupt(disposition: dict) -> None:
+            nonlocal interrupted_proof
+            interrupted_proof = closure_interval(disposition)
+            raise _WithdrawalInterrupted
+
+        try:
+            withdraw(target, operation, target.kube_system_uid, after_disposition=interrupt)
+        except _WithdrawalInterrupted:
+            if interrupted_proof is None:
+                raise ValueError(
+                    "Interrupted withdrawal did not record its closure proof"
+                ) from None
+        else:
+            raise ValueError("Neutral withdrawal missed the durable interruption checkpoint")
+        _empty_job_version(observer, operation, [])
+
     receipt = withdraw(target, operation, target.kube_system_uid)
+    interval = closure_interval(receipt)
     if (
-        receipt.get("version") != 2
-        or receipt.get("reason") != "closed-without-accepted-job"
-        or receipt["jobUID"] is not None
+        interval is None
+        or (interrupted_proof is not None and interval != interrupted_proof)
         or receipt["outcome"] != "withdrawn"
         or withdraw(target, operation, target.kube_system_uid) != receipt
     ):
         raise ValueError("Neutral empty Job window did not close idempotently")
     _withdrawal_reads(target, operation, launcher, observer)
     return {
-        "closureProofDigest": receipt["auditInterval"]["proofDigest"],
+        "closureProofDigest": interval["proofDigest"],
         "reservedUnmarkedJobDenied": True,
+        **({"interruptedWithdrawalResumed": True} if interrupt_disposition else {}),
     }
 
 
@@ -1449,18 +1479,9 @@ def _qualify_expired_job(
             else:
                 raise ValueError("Withdrawal released observation for a pending native CREATE")
             _empty_job_version(observer, operation, [])
-            raw = target.directory / f"{target.name}.delegation-proof-{operation.launcher}.jsonl"
-            native = [json.loads(line) for line in read_bounded(raw, 1024**2).splitlines()]
-            stages = [
-                event
-                for event in native
-                if parse_qs(urlsplit(event["requestURI"]).query).get("fieldManager") == [nonce]
-            ]
-            if (
-                len(stages) != 1
-                or stages[0]["stage"] != "RequestReceived"
-                or datetime.fromisoformat(stages[0]["requestReceivedTimestamp"]) >= cutoff
-            ):
+            from .withdrawal_audit import pending_before_cutoff
+
+            if not pending_before_cutoff(target, operation, nonce):
                 raise ValueError("Native audit did not record the CREATE in flight across cutoff")
             complete()
     else:
