@@ -27,6 +27,12 @@ The provider implementation is responsible for proving the claims it emits.
 The consumer is responsible for deciding whether those claims meet its
 requirements before reconciling workloads.
 
+## Perfeng deployment consumer
+
+[Perfeng Deploy](https://github.com/stanimirivanov/perfeng-deploy) owns target placement requirements, product listener selection and the first workload root for new deployment releases. The provider owns registration, plan and state custody, UID checks, controller bootstrap and evidence of the qualified substrate.
+
+The existing registered checkout profile embeds Perfeng labels. Moving them behind a bounded consumer specification requires a reviewed provider change. Verify equivalent topology, placement and loopback binding on a disposable Perfeng target, exercise a second consumer, and demonstrate that registration and saved-plan safeguards still hold. Switch existing targets only after their owner approves the cutover.
+
 ## Infrastructure-owned lifecycle
 
 The infrastructure repository owns:
