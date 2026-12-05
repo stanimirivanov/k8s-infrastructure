@@ -2262,6 +2262,34 @@ exit 37
                 self.assertIn("watchdog", timed_out.stderr)
                 self.assertEqual(timed_out.stdout, "")
 
+    def test_delegation_qualification_watchdog_allows_receipt_publication(self):
+        _, arguments = self.applied_delegation_target()
+        self.write_tool(
+            "timeout",
+            """#!/bin/bash
+set -eu
+if [[ $1 == --kill-after=5s && " $* " == *" UV_PROJECT_ENVIRONMENT="* ]]; then
+  printf '%s\\n' "$2" > "$0.delegation-bound"
+fi
+exec /usr/bin/timeout "$@"
+""",
+        )
+        self.write_tool(
+            "uv",
+            """#!/bin/bash
+set -eu
+if [[ $1 == --no-config ]]; then shift; fi
+if [[ $1 == sync ]]; then exit 0; fi
+printf '{"outcome":"qualified"}\\n'
+""",
+        )
+
+        result = self.operation("bash", *arguments[:3], "qualify", "qual-demo")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"outcome": "qualified"})
+        self.assertEqual((self.bin / "timeout.delegation-bound").read_text().strip(), "940s")
+
     def test_gated_handoff_checks_cutoff_and_releases_the_target_lock_before_publication(self):
         registration, arguments = self.applied_delegation_target()
         record = json.loads(registration.read_text())

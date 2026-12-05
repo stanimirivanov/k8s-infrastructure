@@ -500,13 +500,21 @@ uv run --locked --offline python -m scripts.minimal_delegation qualify \
 just kind delegation "$TARGET" "$ENVIRONMENT" qualify "$CONSUMER"
 ```
 
-The fixture creates the neutral namespaces, observer ServiceAccount and
-retained StorageClass, then runs the existing native delegation and quota
-checks. For the gated attempts it uses separate short-lived TokenRequest
-credentials to prove the observer and launcher identities, and runs a reviewed
-120-second window. The receipt covers pre-readiness denial, in-window launch,
-observation and replay, cutoff denial while the grant and credential are
-still valid, delayed readiness, interrupted activation, and exact withdrawal.
+The fixture creates the neutral namespaces and observer ServiceAccount. It
+validates and reuses the retained StorageClass if bootstrap installed it, or
+creates one on a fresh baseline. It then runs the native delegation and quota
+checks. The audited run has five serial cases with three 120-second and two
+45-second launch windows. Allow up to 15 minutes for the qualification itself,
+including those windows and the setup and withdrawal checks. The outer
+940-second watchdog leaves time to publish a failure receipt. If the run times
+out, preserve that receipt and use the registered withdrawal procedure for any
+expired attempt before retiring the target.
+
+The gated attempts use separate short-lived TokenRequest credentials for the
+observer and launcher identities. The receipt covers pre-readiness denial,
+in-window launch, observation and replay, cutoff denial while the grant and
+credential are still valid, delayed readiness, interrupted activation, and
+exact withdrawal.
 Withdrawal checks fresh authorization as both original identities. The
 interrupted case confirms that reentry preserves the cutoff and that
 withdrawal revokes CREATE while retaining observation of the unresolved

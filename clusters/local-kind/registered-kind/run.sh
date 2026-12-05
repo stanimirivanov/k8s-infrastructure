@@ -219,7 +219,7 @@ collect_registered_audit() {
 # Arguments: $1 is the action, $2 the consumer, and $3 an optional private
 # reviewed operation file. Outputs JSON only after rechecking target identity.
 run_delegation() {
-  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff
+  local action=$1 consumer=$2 operation=${3:-} evidence status cutoff watchdog=620s
   local -a audit_args=()
   if [[ $# == 3 && -z "$operation" ]]; then set -- "$action" "$consumer"; fi
   is_delegation_management_form "$@" || refuse "$USAGE"
@@ -228,7 +228,9 @@ run_delegation() {
     qualify)
       [[ $# == 2 ]] || refuse "$USAGE"
       [[ "$consumer" == qual-* ]] && jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null ||
-        refuse 'Delegation qualification requires a reviewed disposable target and qual- consumer.' ;;
+        refuse 'Delegation qualification requires a reviewed disposable target and qual- consumer.'
+      # Let the 900-second qualifier publish its failure receipt before killing the process.
+      watchdog=940s ;;
   esac
   if [[ $# == 3 ]]; then
     private_file "$operation"
@@ -256,7 +258,7 @@ run_delegation() {
   stage_registered_runtime
   if (
     cd -- "$RUNTIME/source" || exit
-    timeout --kill-after=5s 620s env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
+    timeout --kill-after=5s "$watchdog" env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
       UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
       KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
         uv --no-config sync --check --locked --offline || exit
