@@ -1648,7 +1648,9 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
     storage_class = database_assets.storage_class(target)
     storage_reference = reference(storage_class)
     fixtures = [*render_namespaces(target), resource("Namespace", foreign, None)]
-    with runtime.deadline(580):
+    # The five audited cases can spend 450 seconds waiting for serial cutoffs.
+    # Leave room for setup, API checks and durable withdrawal around the windows.
+    with runtime.deadline(900):
         existing = database_runtime.inventory(
             target, [storage_class, *fixtures, *render(target, operation)]
         )

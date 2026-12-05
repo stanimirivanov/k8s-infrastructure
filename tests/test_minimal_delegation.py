@@ -46,12 +46,27 @@ class MinimalDelegationTests(unittest.TestCase):
                     registration="qualification/provider-sandbox",
                     kube_system_uid="cluster-uid",
                     evidence=Path(directory),
+                    delegation_audit_policy=Path(directory) / "audit.json" if installed else None,
                 )
                 storage_class = minimal_delegation.database_assets.storage_class(target)
                 storage_class["metadata"]["uid"] = "bootstrap-storage-uid"
 
                 inventory = {"items": [storage_class] if installed else []}
+                elapsed = [0]
+
+                def finish_launch_gate(*args, audit_attempts, elapsed=elapsed):
+                    if audit_attempts:
+                        # Exercise the remaining budget after serial windows and command overhead.
+                        elapsed[0] = 700
+                        minimal_delegation.runtime.remaining_timeout(1)
+                    return {}
+
                 with (
+                    patch.object(
+                        minimal_delegation.runtime.time,
+                        "monotonic",
+                        lambda elapsed=elapsed: elapsed[0],
+                    ),
                     patch.object(
                         minimal_delegation.database_runtime,
                         "kube",
@@ -61,7 +76,11 @@ class MinimalDelegationTests(unittest.TestCase):
                     patch.object(minimal_delegation.probe, "create"),
                     patch.object(minimal_delegation, "configure_recorded"),
                     patch.object(minimal_delegation, "verify_attempt_observer"),
-                    patch.object(minimal_delegation.probe, "prove_launch_gate", return_value={}),
+                    patch.object(
+                        minimal_delegation.probe,
+                        "prove_launch_gate",
+                        side_effect=finish_launch_gate,
+                    ),
                     patch.object(minimal_delegation, "inspect"),
                     patch.object(
                         minimal_delegation,
