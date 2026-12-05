@@ -21,6 +21,51 @@ The tenancy reported 2 A1 OCPUs, 12 GB of A1 memory and 200 GB of free-tier bloc
 
 For implementation, pin the platform-specific zot binary by reviewed digest and use its native service configuration, repository access controls, retention and logging. Prefer the host’s existing service manager and backup tooling. Offline review should expose the exact endpoint, storage mount identity, non-secret configuration and changes in grants. At service startup, an absent or unexpected data mount must stop startup before an empty registry can accept writes. Qualify changes to the binary or storage layout against a restored copy before rollout. Rollback uses the last compatible binary/configuration and a verified data recovery point. [zot release](https://github.com/project-zot/zot/releases/tag/v2.1.23) · [Configuration](https://zotregistry.dev/v2.1.23/admin-guide/admin-configuration/)
 
+## Frankfurt provisioning plan for review
+
+### Placement and $0 budget
+
+Use the tenancy's Frankfurt home region and `root/perfeng-demo`. Propose AD-1 for the serving VM and AD-2 for recovery. Resolve the tenancy-specific AD names and check A1 availability before applying. Pin the OCID of an Always Free-eligible ARM64 Linux platform image and the digest of the ARM64 zot binary. Keep the recovery VM running and its data disk available for the rehearsal.
+
+| Item | Proposed allocation | $0 check |
+| --- | --- | --- |
+| Compute | Two `VM.Standard.A1.Flex` instances, 1 OCPU and 6 GB each | A 31-day month uses 1,488 OCPU-hours and 8,928 GB-hours against the shared monthly allowances of 1,500 and 9,000. Include earlier usage in the same billing month. |
+| Boot and data | Per VM, one 50 GB boot volume and one 50 GB paravirtualized data volume in that VM's AD, using Oracle-managed keys | 2 × (50 + 50) = 200 GB, the entire regional free allocation. Budget Balanced boot volumes (10 VPUs/GB) and Lower Cost data volumes (0 VPUs/GB), with auto-tuning off. Confirm these settings in the free-tier estimate. An extra disk, including an orphaned boot volume on retry, breaks the budget. |
+| Independent backups | Existing Standard bucket `perfeng-demo-zot-backups` | Read-only verification returned zero bytes in this bucket. Budget the retained releases, referrers, base and staging copies, request retries and restore reads against the **tenancy-wide** 20 GB combined storage and 50,000 requests/month. The earlier December usage export recorded four requests for its reporting window. Refresh it for all compartments. Size the retained backup set against the 180-day Perfeng floor before admitting a release. |
+| Network and endpoint | One VCN, one internet gateway, two ephemeral IPv4 addresses and an existing DNS zone and certificate issuer | Intra-region transfer and OCI public IPs are free. Budget projected pulls against the unused portion of the tenancy’s 10 TB/month internet egress allowance. Use existing zero-incremental-cost DNS, certificate and CI connectivity. |
+
+The read-only inventory showed 2 OCPUs, 12 GB and 200 GB available. Physical capacity in each AD still needs confirmation. Before apply, Infrastructure records fresh quota, month-to-date usage, expected backup growth and the agreed endpoint costs. If either AD lacks capacity or any item would exceed the free allowance, pause the allocation. Reconcile any partially created resources by identity before retrying. [Always Free allowances](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) · [Network pricing](https://www.oracle.com/cloud/networking/virtual-cloud-network/pricing/) · [Public IP pricing](https://www.oracle.com/cloud/networking/virtual-cloud-network/faq/)
+
+### Network and client access
+
+The read-only inventory returned no VCN in the demo compartment. The provisioner would create a dedicated IPv4 VCN with two regional public subnets, one for each role. Choose a non-overlapping private CIDR after checking the laptop, target and CI routes. Both subnets use the VCN resolver and a shared route table with a default route to the internet gateway. Give each subnet only its own custom stateful security list. Launch each VM with a private address, then assign an ephemeral public IP to its primary VNIC. No load balancer or NAT gateway is needed.
+
+| Path | Rule and acceptance |
+| --- | --- |
+| Administration | Allow inbound TCP 22 only from the operator's approved public egress CIDR on both VMs. Use SSH keys. Confirm the operator can reach both machines. |
+| Registry | Allow TCP 443 to the serving VM from the publisher, installer laptop and fresh target's approved egress CIDRs. Use the same hostname and trusted certificate on all three paths and require zot authentication. During rehearsal, expose the recovery registry only to the isolated verification client. Admit normal traffic after restore checks pass. |
+| Recovery | Permit TCP 443 on the recovery subnet from the isolated rehearsal client. Resolve the normal registry hostname to the recovery address for this client during the exercise. For an actual cutover, the network owner admits the approved production client CIDRs and the DNS owner updates the existing record after fencing the primary. Include DNS cache expiry in the recovery time. |
+| Host egress | Allow outbound HTTPS for the pinned artifacts, OS repositories and Frankfurt Object Storage, and allow DNS and time synchronization to the selected resolver and time source. Mirror the ingress restrictions in the host firewall. Verify bucket access over TLS with each machine's own identity. |
+
+Before apply, Operations records the hostname, DNS owner and TTL, certificate issuance and recovery path, and the actual source CIDRs outside Git. Confirm how the real CI runner obtains stable egress. If its address changes, use an existing approved runner with stable egress or bring the access design back for review. Do not silently open SSH or HTTPS to all sources.
+
+### Minimum OCI permissions for this plan
+
+Use the existing read-only identity for inventory and verification. An IAM administrator grants the temporary provisioning group only the API permissions below, restricted to the demo compartment and Frankfurt for regional writes. Bind each grant to its stated operation and resource type. Use existing platform-image read access where applicable. These are proposed grants for the CLI path and still need validation on the selected image and network.
+
+| Operation | Permissions for the selected request |
+| --- | --- |
+| Create the VCN and internet gateway | `CreateVcn`: `VCN_CREATE`. `CreateInternetGateway`: `INTERNET_GATEWAY_CREATE`, `VCN_ATTACH`. |
+| Create route table, role-specific lists and subnets | `CreateRouteTable`: `ROUTE_TABLE_CREATE`, `VCN_ATTACH`, `INTERNET_GATEWAY_ATTACH`. `CreateSecurityList`: `SECURITY_LIST_CREATE`, `VCN_ATTACH`. `CreateSubnet`: `SUBNET_CREATE`, `VCN_ATTACH`, `ROUTE_TABLE_ATTACH`, `SECURITY_LIST_ATTACH`, `DHCP_ATTACH`. |
+| Launch two platform-image VMs | `LaunchInstance`: `INSTANCE_CREATE`, `INSTANCE_IMAGE_READ`, `VNIC_CREATE`, `VNIC_ATTACH`, `SUBNET_ATTACH`. The two subnets supply the security lists. `CreatePublicIp` for an ephemeral address requires `PRIVATE_IP_ASSIGN_PUBLIC_IP`. |
+| Create and attach the data volumes | `CreateVolume`: `VOLUME_CREATE`. `AttachVolume`: `VOLUME_ATTACHMENT_CREATE`, `VOLUME_WRITE`, `INSTANCE_ATTACH_VOLUME`. Match each volume's AD to its VM before attachment. |
+
+The IAM administrator owns policy and dynamic-group changes. After launch, bind each instance principal by its exact instance identity. Limit grants to `perfeng-demo-zot-backups`. Propose `OBJECT_CREATE` for the backup writer to put new, uniquely named objects and `OBJECT_READ` for the recovery principal to verify and restore objects named in the independent inventory. Use bounded chunks and single-part PUTs. Multipart upload would require overwrite authority and needs a separate review. Keep retirement and deletion with Operations. Registry publishers and clients receive zot grants only. Remove temporary create/attach permissions once verified. A later real cutover needs separate authority for the recovery security-list update and DNS record edit. [Core API permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/corepolicyreference.htm) · [Object Storage API permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/objectstoragepolicyreference.htm)
+
+### Review and execution boundary
+
+After approval, provision the network first and verify effective ingress and egress. Create and identify each VM and disk before proceeding to the next pair. Check that registry data, metadata and staging workspace fit within the usable 50 GB data filesystem on each machine. Mount the data disk by verified filesystem identity and keep zot stopped if the mount is missing. Recheck actual shape, AD, attachments, free allowances and billing after allocation. If one host cannot be allocated, preserve and report the partial inventory for an operator decision. Qualify connectivity from the three real clients and independent backup readback before the timed restore in step 5. The two-hour target remains pending that measurement.
+
 ## Availability, recovery and release approval
 
 | Objective | Limit and measurement |
