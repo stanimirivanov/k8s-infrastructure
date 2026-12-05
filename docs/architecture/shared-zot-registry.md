@@ -4,18 +4,46 @@ Status: Proposed for review under [Infrastructure #226](https://github.com/stani
 
 ## TL;DR
 
-- Infrastructure would run zot v2.1.23 on a dedicated Linux host outside consumer clusters. Rebuilding a cluster must leave the registry and its data reachable.
+- Infrastructure would run zot v2.1.23 on a Linux VM on an always-on host separate from the demo laptop and outside consumer clusters. Rebuilding a cluster must leave the registry and its data reachable.
 - Operations approves access and releases retention holds. Infrastructure enforces them. Consumers enroll their own credentials and verify their own releases.
 - Qualify two synthetic tenants through the real TLS endpoint. Repeat the digest, referrer and access tests after collection and isolated restore.
-- Review placement, connectivity, availability and recovery objectives before committing resources. Perfeng can qualify its release after Infrastructure supplies the evidence.
+- Limit planned maintenance downtime to 15 minutes per event. Recover from loss of the VM and its volume within two hours. Require a verified independent recovery copy before approving each release. The 24-hour recovery point objective applies only to reproducible, unpublished staging content.
 
 ## Deployment to review
 
-Propose a single non-root zot process supervised by systemd on an Infrastructure-managed Linux VM. Use a persistent filesystem dedicated to registry content, capacity monitoring, and an independently restorable backup in a separate failure domain. Give the service a stable DNS name and a certificate that the publisher, operator laptop and fresh target can validate. Keep the certificate issuer, DNS and registry storage available independently of every consumer cluster. This topology has one serving host. Maintenance or host loss interrupts pulls until restart or restore.
+Propose a single non-root zot process supervised by systemd on an Infrastructure-managed Linux VM on a separate, always-on host. The demo laptop and disposable target can both go offline while the registry continues serving release CI. Use a persistent filesystem dedicated to registry content, capacity monitoring, and an independently restorable backup in a separate failure domain. Give the service a stable DNS name and a certificate that the publisher, operator laptop and fresh target can validate. Keep the certificate issuer, DNS and registry storage available independently of every consumer cluster. This topology has one serving host. Maintenance or host loss interrupts pulls until restart or restore.
 
-Infrastructure and Operations should record the chosen host/site, endpoint, permitted client networks (including release CI), trust distribution, volume capacity and cost ceiling. Agree on acceptable downtime, recovery time and maximum data loss, and size the backup interval accordingly. If one host cannot meet those objectives, revisit placement before implementation. The plan selects no account or billable resources.
+Infrastructure and Operations should record the chosen host/site, endpoint, permitted client networks (including release CI), trust distribution, volume capacity and cost ceiling. Identify the replacement host capacity, independent backup destination and operator coverage for the demo window. Revisit the single-host placement if qualification misses the objectives below.
 
 For implementation, pin the platform-specific zot binary by reviewed digest and use its native service configuration, repository access controls, retention and logging. Prefer the host’s existing service manager and backup tooling. Offline review should expose the exact endpoint, storage mount identity, non-secret configuration and changes in grants. At service startup, an absent or unexpected data mount must stop startup before an empty registry can accept writes. Qualify changes to the binary or storage layout against a restored copy before rollout. Rollback uses the last compatible binary/configuration and a verified data recovery point. [zot release](https://github.com/project-zot/zot/releases/tag/v2.1.23) · [Configuration](https://zotregistry.dev/v2.1.23/admin-guide/admin-configuration/)
+
+## Availability, recovery and release approval
+
+| Objective | Limit and measurement |
+| --- | --- |
+| Planned maintenance | Schedule outside the demo and active installations. Allow at most **15 minutes per event**, from the first unavailable pull until an authenticated client fetches and verifies a retained artifact at the normal endpoint. |
+| VM and volume loss | **Two-hour recovery time objective (RTO)** from service unavailability. Include detection, replacement provisioning, restore, DNS/TLS and access checks. Stop the clock when a fresh client at the normal registry name verifies the current and designated rollback releases and the restored service enforces current access restrictions. |
+| Approved releases | **Zero data loss (RPO = 0)** from the instant of approval until authorized retirement. Recover the exact approved bytes by their original digests, including shared content and required referrers. |
+| Reproducible, unpublished staging | **24-hour maximum RPO.** Keep a completed, restorable staging recovery point at most 24 hours behind the time of failure. Allow for backup duration and failed runs when scheduling and monitoring copies. |
+
+Before Operations approves a release or Deploy marks it available, the publisher supplies the
+candidate descriptor digest and its complete member inventory. Infrastructure copies the set
+to storage independent of the serving VM and volume. Verification reads from that destination
+with access to the primary store disabled. For Perfeng the set includes the descriptor,
+workload and enrollment manifests and layers, installer inputs and handoff, SBOM, and signed
+provenance with its verification bundle and referrer relationship. Incremental copies may
+reuse content after verifying its digest and continued protection at the destination.
+
+For a full backup, quiesce writes and garbage collection while taking a consistent snapshot
+of registry content, metadata and access configuration. Keep private recovery inputs under
+separate custody. Pair the base backup with verified incremental copies for later approvals.
+
+Infrastructure records the candidate digest, recovery point identifier and successful readback
+outside the serving host. Operations checks that evidence against the exact candidate before
+approval. A partial copy, missing referrer, digest mismatch or missing confirmation leaves the
+candidate staged. Retrying verifies the same candidate and copy. A changed candidate needs its
+own evidence. Keep the copy and the independent record of approved releases through the
+applicable retention holds.
 
 ## Tenant onboarding and retention
 
@@ -32,15 +60,17 @@ Protect each approved set with release-specific tags on every required manifest 
 
 ## Qualification sequence and passing evidence
 
-Run offline configuration and policy checks first, including `make verify` and `make validate`. Live qualification needs an approved disposable registry, two synthetic tenants, disposable consumer target, independent backup destination and a bounded maintenance window. Use positive controls for each principal. A connection error or expired login cannot establish an authorization denial.
+Run offline configuration and policy checks first, including `make verify` and `make validate`. Live qualification needs an approved disposable registry, two synthetic tenants, disposable consumer target, independent backup destination and a bounded maintenance window. Use positive controls for each principal. A connection error or expired login cannot establish an authorization denial. Use independent UTC observations for each outage and recovery point.
 
 | Step | Exercise | Passing evidence |
 | --- | --- | --- |
 | 1. Independent bootstrap | Reach the same endpoint from the publisher, installer laptop and a fresh target before workloads exist. Publish synthetic data, reset the disposable consumer target and pull again. | All three paths validate DNS, hostname and CA. The original manifest and layer digests resolve after target reset. |
 | 2. OCI and audit | Publish a custom config and artifact type, one gzip content layer, and an attestation referring to the manifest. Use native OCI 1.1 referrer discovery and pull by digest. | Bytes match independently recorded digests. The referrers response names the correct subject’s artifact. Registry observations correlate authenticated principal, repository, requested digest, result and UTC interval without exposing authorization headers. |
 | 3. Tenant isolation | Give tenants A and B equivalent private repositories. Exercise each principal’s allowed route first. Attempt cross-tenant read, push, overwrite and delete in both directions. Within A, exercise the narrower repo-server and installer grants and the publisher’s protected-tag restrictions. | Each denial has an attributable authorization result. An authorized reader rechecks original tag targets and bytes. Neither read identity can publish. Repo-server cannot pull release content. |
-| 4. Retention and collection | Publish sets A1 and A2 with a shared workload manifest and independent enrollment and release objects. Protect all required members and referrers. Remove convenience tags, leave an unprotected disposable control, then run a complete collection cycle. | The control is gone. Both sets and referrers are still discoverable and byte-verifiable by the original digests. After separately approved retirement of A1, collect again and verify all of A2, including its shared member. |
-| 5. Backup and restore | Before retiring A1, quiesce writes and GC and snapshot a consistent registry store, metadata, service configuration and access policy. Back up required private dependencies under separate custody. Restore this point on an isolated host, with an isolated TLS endpoint and no route back to the original store. | Independent clients retrieve both original sets and referrers, repeat tenant denials and protected-tag tests, and measure recovery against approved objectives. Reconcile current grants and revocations before any restored service is eligible for production access. |
+| 4. Approval gate | Publish synthetic A1 and A2 with a shared workload manifest. Retain A1 as rollback. Interrupt A2’s independent copy before its provenance is present, then retry from the same candidate. | Approval and availability are withheld for the incomplete copy. Destination-only verification of the full A2 set produces evidence for its exact digest before approval. Both sets have protected tags and independent recovery records. |
+| 5. Immediate host loss and restore | Immediately after A2 approval, simulate loss of the disposable VM and its volume. Use an isolated replacement host and independent recovery data, with no route to the original store. Restore service configuration, trust and privately held dependencies. Reconcile current grants and revocations before admitting clients. | Using the normal registry hostname in the isolated test network, a fresh client verifies A1, A2 and all required referrers at their original digests. Repeat tenant denials and protected-tag tests. Record elapsed time from outage to completed client and access checks (at most two hours), and the age at failure of the last verified staging recovery point (at most 24 hours). |
+| 6. Collection and retirement | Remove convenience tags, leave an unprotected disposable control, then run a complete collection cycle. Retire A1 only after separate approval and collect again. | The control is gone. Before retirement both protected sets and referrers verify by digest. After retirement A2 still verifies, including the shared member. |
+| 7. Planned maintenance | During an approved test window exercise a service restart or upgrade, probing from an authenticated client throughout. | Record the first failed pull and the first verified post-maintenance pull, or uninterrupted success. Downtime per event is at most 15 minutes. |
 
 Infrastructure hands consumers the service revision, configuration identity, endpoint/trust information, scoped grant evidence, tested media types, and sanitized collection and restore results. Record failed trials with the stage and recovery action. A missing referrer, unauditable fetch or failed restore keeps #226 open.
 
