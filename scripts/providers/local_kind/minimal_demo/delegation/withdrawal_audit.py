@@ -282,7 +282,7 @@ def _snapshot(target: RegisteredKindTarget, node: str) -> audit.LogSnapshot:
         snapshot = audit._log_snapshot(target, node)
     except (OSError, ValueError):
         raise AuditProofError("Native delegation audit file identity is unavailable") from None
-    if snapshot.rotated or not 0 < snapshot.size <= audit.MAX_SLICE_BYTES:
+    if snapshot.rotated or not 0 < snapshot.size <= audit.MAX_LOG_BYTES:
         raise AuditProofError("Native delegation audit requires one intact bounded log")
     return snapshot
 
@@ -316,7 +316,12 @@ def _capture(
         if snapshot.identity != source["fileIdentity"] or process != source["processStart"]:
             raise AuditProofError("Native delegation audit source changed during capture")
         try:
-            data = audit._read_range(target, node, 0, snapshot.size)
+            data = b"".join(
+                audit._read_range(
+                    target, node, offset, min(audit.MAX_SLICE_BYTES, snapshot.size - offset)
+                )
+                for offset in range(0, snapshot.size, audit.MAX_SLICE_BYTES)
+            )
         except (OSError, ValueError):
             raise AuditProofError("Native delegation audit file range could not be read") from None
         last = _snapshot(target, node)
