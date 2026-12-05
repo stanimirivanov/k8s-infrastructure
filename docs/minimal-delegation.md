@@ -316,6 +316,9 @@ policy identity, fixed cutoff and complete native audit proof.
 The provider reads the intact active file in byte ranges of at most 1 MiB,
 up to the configured native file maximum of 16 MiB. Earlier records still
 count toward the API server's event total and the original prefix digest.
+The provider samples the native counter on both sides of the byte boundary.
+Traffic may append to the same file while the provider reads that prefix. The
+prefix must contain the complete counted records and pass the same identity checks.
 Only the credential-free projection is retained outside the node, with its
 existing 1 MiB limit. If preparation reports an unavailable or discontinuous
 native log, preserve the file and attempt journal for Operations review.

@@ -108,6 +108,7 @@ class NativeWithdrawalCluster:
         self.canary_tail = False
         self.process_start = "1770000000"
         self.unwritten_events = 0
+        self.append_during_capture = False
         self.file_id = "13:15"
         self.writes = []
         self.job: dict | None = None
@@ -303,7 +304,12 @@ class NativeWithdrawalCluster:
             if args[5] == "bash" and args[11] == registered_audit.AUDIT_FILE:
                 offset, count = map(int, args[12:14])
                 assert 0 < count <= registered_audit.MAX_SLICE_BYTES
-                return base64.b64encode(self.bytes()[offset : offset + count]).decode()
+                original = self.bytes()
+                if self.append_during_capture and offset + count == len(original):
+                    self.log.append(
+                        self.log[0] | {"userAgent": "appended after the sampled prefix"}
+                    )
+                return base64.b64encode(original[offset : offset + count]).decode()
         if args[5:8] == ["get", "namespace", "kube-system"]:
             return CLUSTER_UID
         if cmd[:3] == ["get", "namespace", "kube-system"]:
@@ -387,6 +393,18 @@ class WithdrawalAuditTests(unittest.TestCase):
         fixed_clock = patch.object(launch_gate, "utc_now", return_value="2026-12-03T22:29:00Z")
         fixed_clock.start()
         self.addCleanup(fixed_clock.stop)
+
+    def test_native_records_can_append_after_the_counted_prefix_is_sampled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cluster = NativeWithdrawalCluster(Path(directory))
+            cluster.append_during_capture = True
+            with (
+                patch.object(runtime, "command", side_effect=cluster.command),
+                patch.object(cli.probe, "allowed", return_value=False),
+            ):
+                cluster.bind_attempt()
+                self.assertEqual(cluster.withdraw()["reason"], "closed-without-accepted-job")
+                self.assertNotIn(cluster.observer, cluster.desired)
 
     def test_populated_audit_rechecks_the_original_prefix_on_withdrawal(self):
         for prefix_changed in (False, True):
