@@ -313,6 +313,13 @@ Configure records that admission could open before it replaces the closed
 policy. An interruption after that checkpoint requires the original
 policy identity, fixed cutoff and complete native audit proof.
 
+The provider reads the intact active file in byte ranges of at most 1 MiB,
+up to the configured native file maximum of 16 MiB. Earlier records still
+count toward the API server's event total and the original prefix digest.
+Only the credential-free projection is retained outside the node, with its
+existing 1 MiB limit. If preparation reports an unavailable or discontinuous
+native log, preserve the file and attempt journal for Operations review.
+
 After cutoff, repeat the registered withdrawal using the original operation.
 
 ```sh

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
     from .registered_qualification import QualificationTarget
 
 MAX_SLICE_BYTES = 1024**2
+AUDIT_LOG_MAX_MIB = 16
+MAX_LOG_BYTES = AUDIT_LOG_MAX_MIB * 1024**2
 NATIVE_CAPTURE = "native-audit.jsonl"
 JOB = "neutral-audit-job"
 DENIED = "/api/v1/namespaces/default/configmaps"
@@ -282,7 +285,7 @@ AUDIT_FLAGS = {
     f"--audit-log-path={AUDIT_FILE}",
     "--audit-log-mode=blocking-strict",
     "--audit-log-format=json",
-    "--audit-log-maxsize=16",
+    f"--audit-log-maxsize={AUDIT_LOG_MAX_MIB}",
     "--audit-log-maxbackup=4",
     "--audit-log-maxage=1",
 }
@@ -517,22 +520,31 @@ def _log_snapshot(target: QualificationTarget | RegisteredKindTarget, node: str)
 def _read_range(
     target: QualificationTarget | RegisteredKindTarget, node: str, offset: int, count: int
 ) -> bytes:
+    if offset < 0 or not 0 <= count <= MAX_SLICE_BYTES:
+        raise ValueError("Invalid native audit log range")
+    # Encode bytes before crossing the text-only command runner. A fixed-size
+    # range can otherwise split a UTF-8 character inside a native Event.
     output = _docker(
         target,
         [
             "exec",
             node,
-            "dd",
-            f"if={AUDIT_FILE}",
-            "iflag=skip_bytes,count_bytes",
-            f"skip={offset}",
-            f"count={count}",
-            "status=none",
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            'dd if="$1" iflag=skip_bytes,count_bytes skip="$2" count="$3" status=none '
+            "| base64 --wrap=0",
+            "audit-range",
+            AUDIT_FILE,
+            str(offset),
+            str(count),
         ],
-    ).encode()
-    if len(output) != count:
+    )
+    data = base64.b64decode(output, validate=True)
+    if len(data) != count:
         raise ValueError("Native audit log range changed during the read")
-    return output
+    return data
 
 
 def _issued_client(target: QualificationTarget) -> RegisteredKindTarget:
