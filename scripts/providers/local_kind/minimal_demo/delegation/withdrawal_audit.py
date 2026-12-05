@@ -282,7 +282,7 @@ def _snapshot(target: RegisteredKindTarget, node: str) -> audit.LogSnapshot:
         snapshot = audit._log_snapshot(target, node)
     except (OSError, ValueError):
         raise AuditProofError("Native delegation audit file identity is unavailable") from None
-    if snapshot.rotated or not 0 < snapshot.size <= audit.MAX_SLICE_BYTES:
+    if snapshot.rotated or not 0 < snapshot.size <= audit.MAX_LOG_BYTES:
         raise AuditProofError("Native delegation audit requires one intact bounded log")
     return snapshot
 
@@ -313,10 +313,20 @@ def _capture(
     while True:
         before, process = _metrics(target)
         snapshot = _snapshot(target, node)
-        if snapshot.identity != source["fileIdentity"] or process != source["processStart"]:
+        counted, counted_process = _metrics(target)
+        if (
+            snapshot.identity != source["fileIdentity"]
+            or process != source["processStart"]
+            or counted_process != process
+        ):
             raise AuditProofError("Native delegation audit source changed during capture")
         try:
-            data = audit._read_range(target, node, 0, snapshot.size)
+            data = b"".join(
+                audit._read_range(
+                    target, node, offset, min(audit.MAX_SLICE_BYTES, snapshot.size - offset)
+                )
+                for offset in range(0, snapshot.size, audit.MAX_SLICE_BYTES)
+            )
         except (OSError, ValueError):
             raise AuditProofError("Native delegation audit file range could not be read") from None
         last = _snapshot(target, node)
@@ -329,12 +339,12 @@ def _capture(
             or confirmed.size < last.size
         ):
             raise AuditProofError("Native delegation audit file changed during capture")
-        # Kubernetes increments before writing each blocking-strict audit
-        # event. A persistent deficit can hide a whole request pair. Require
-        # equality with the process-wide counter, including unrelated records.
+        # Bracket the byte boundary with the counter before reading its prefix.
+        # New records may append during the read, but the counted prefix must
+        # contain every event recorded at that boundary, including unrelated ones.
         if (
-            snapshot == last == confirmed
-            and before == current["eventCount"] == data.count(b"\n")
+            before == counted == data.count(b"\n")
+            and current["eventCount"] >= counted
             and data.endswith(b"\n")
         ):
             events = _read_events(data, operation, process_start)
@@ -352,7 +362,7 @@ def _capture(
                     {
                         **current,
                         "eventCount": data.count(b"\n"),
-                        "verifiedEventCount": current["eventCount"],
+                        "verifiedEventCount": counted,
                     },
                 )
             problem = "Native delegation audit lacks the required boundary witness"
