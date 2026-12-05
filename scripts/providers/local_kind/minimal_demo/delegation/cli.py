@@ -67,11 +67,8 @@ def render_namespaces(target: DelegationTarget) -> list[dict]:
     return documents
 
 
-def check_prerequisites(target: DelegationTarget) -> None:
-    desired = database_assets.storage_class(target)
-    actual = database_runtime.inventory(target, [desired]).get(reference(desired))
-    if actual is None:
-        raise ValueError("Expected existing provider local-retained StorageClass")
+def check_retained_storage_class(desired: dict, actual: dict) -> None:
+    """Verify that the provider class still has the reviewed Retain settings."""
     for field in ("provisioner", "reclaimPolicy", "volumeBindingMode", "allowVolumeExpansion"):
         if desired[field] != actual.get(field):
             raise ValueError("Expected provider local-retained provisioning and Retain semantics")
@@ -85,6 +82,14 @@ def check_prerequisites(target: DelegationTarget) -> None:
         raise ValueError(
             "Retained storage exposure and placement options differ from provider contract"
         )
+
+
+def check_prerequisites(target: DelegationTarget) -> None:
+    desired = database_assets.storage_class(target)
+    actual = database_runtime.inventory(target, [desired]).get(reference(desired))
+    if actual is None:
+        raise ValueError("Expected existing provider local-retained StorageClass")
+    check_retained_storage_class(desired, actual)
     for item in render_namespaces(target):
         name = item["metadata"]["name"]
         found = json.loads(kube(target, ["get", "namespace", name, "-o", "json"]))
@@ -1640,14 +1645,26 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
     observer_account = resource(
         "ServiceAccount", observer["name"], foreign, automountServiceAccountToken=False
     )
-    fixtures = [
-        database_assets.storage_class(target),
-        *render_namespaces(target),
-        resource("Namespace", foreign, None),
-    ]
-    with runtime.deadline(580):
-        if database_runtime.inventory(target, [*fixtures, *render(target, operation)]):
+    storage_class = database_assets.storage_class(target)
+    storage_reference = reference(storage_class)
+    fixtures = [*render_namespaces(target), resource("Namespace", foreign, None)]
+    # The five audited cases can spend 450 seconds waiting for serial cutoffs.
+    # Leave room for setup, API checks and durable withdrawal around the windows.
+    with runtime.deadline(900):
+        existing = database_runtime.inventory(
+            target, [storage_class, *fixtures, *render(target, operation)]
+        )
+        retained = existing.pop(storage_reference, None)
+        if existing:
             raise ValueError("Existing demo fixtures refuse disposable qualification")
+        retained_uid = None
+        if retained is None:
+            fixtures.insert(0, storage_class)
+        else:
+            check_retained_storage_class(storage_class, retained)
+            retained_uid = retained["metadata"].get("uid")
+            if not isinstance(retained_uid, str) or not retained_uid:
+                raise ValueError("Provider local-retained StorageClass has no verified UID")
         path = minimal_network.reserve_receipt(target, capability="delegation")
         receipt = {
             **identity(target),
@@ -1719,6 +1736,19 @@ def qualify_registered(target: RegisteredKindTarget, incarnation: str) -> dict:
                 live = json.loads(kube(target, ["get", "namespace", "kube-system", "-o", "json"]))
                 if live["metadata"]["uid"] != incarnation:
                     raise ValueError("Registered kind UID changed during delegation qualification")
+                if retained_uid is not None:
+                    current = database_runtime.inventory(target, [storage_class]).get(
+                        storage_reference
+                    )
+                    if current is None or current["metadata"].get("uid") != retained_uid:
+                        raise ValueError(
+                            "Provider local-retained StorageClass changed during qualification"
+                        )
+                    check_retained_storage_class(storage_class, current)
+                    receipt["reusedStorageClass"] = {
+                        "name": storage_class["metadata"]["name"],
+                        "uid": retained_uid,
+                    }
                 receipt.update(outcome="qualified", installedAttemptObserverQualified=True)
                 publish("completion")
             return receipt
