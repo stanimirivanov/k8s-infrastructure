@@ -1,6 +1,6 @@
 # Shared zot registry deployment and qualification plan
 
-Status: Proposed for review under [Infrastructure #226](https://github.com/stanimirivanov/k8s-infrastructure/issues/226), M06. Service qualification is pending.
+Status: Local implementation in review under [Infrastructure #226](https://github.com/stanimirivanov/k8s-infrastructure/issues/226), M06. Service qualification is pending.
 
 ## TL;DR
 
@@ -15,7 +15,7 @@ Infrastructure installs one non-root zot replica with Helm in a dedicated local 
 
 Retain the kind cluster configuration, pinned kind node image, reviewed Helm chart version and checksum, zot v2.1.23 image digest and non-secret Helm values independently of the registry. A fresh cluster must be able to obtain all bootstrap artifacts while the original registry is down. Check the rendered workload for the selected image, PVC mount, TLS and access configuration. Size the laptop for both clusters and a fresh restore volume. Qualify changes on a restored copy and retain the last compatible chart, image, values and recovery point for rollback.
 
-Operations schedules a window covering publication, installation, verification and any rollback or restore rehearsal. Keep the laptop awake and connected throughout. Open the window after checking the registry from the protected publisher, installer and fresh target at the normal TLS hostname. At close, quiesce writes and garbage collection, finish the final backup and verify its recovery point in Object Storage before powering down. Schedule jobs that need the registry inside a window.
+Operations schedules a window covering publication, installation, verification and any rollback or restore rehearsal. Keep the laptop awake and connected throughout. Open the window after checking the registry from the protected publisher, installer and fresh target at the normal TLS hostname. At close, quiesce writes and garbage collection, finish the final backup and verify its recovery point in the local S3 bucket before powering down. Schedule jobs that need the registry inside a window.
 
 ### Access and recovery inputs
 
@@ -25,11 +25,21 @@ Keep the cluster rebuild inputs, approved digest inventory, current grants and r
 
 ### Independent backup and $0 ceiling
 
-Use the existing private Standard OCI Object Storage bucket `perfeng-demo-zot-backups` in Frankfurt (`eu-frankfurt-1`), compartment `root/perfeng-demo`. The read-only preflight verified `NoPublicAccess` and an empty bucket. Operations requires a successful readback of each candidate’s complete set from the bucket before approval.
+Run from the Infrastructure checkout on a Linux amd64 laptop with Docker Engine, Bash, curl with SigV4, OpenSSL, Python with bcrypt, jq, flock, gzip, tar and sha256sum. The first run downloads checksum-pinned tools and the Helm chart. It needs network access to their public sources and container registries. Preview the resource names with `addons/zot-demo/demo.sh plan`.
 
-Use separate bucket-scoped identities available to the authorized operator. The backup writer needs `OBJECT_CREATE` for uniquely named, single-part objects. The independent verifier and restore reader need `OBJECT_READ` for the keys in the recovery inventory. Keep deletion with the retirement authority. Restore onto a new persistent volume using the reader. [Object Storage permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/objectstoragepolicyreference.htm)
+```sh
+addons/zot-demo/demo.sh prepare --execute
+```
 
-The demo uses existing laptop capacity and the $0 OCI allowance. Before admitting real releases, measure a base copy and the unique bytes and requests added by a second release. Project the expected approval cadence, staging, retries, restores and retention holds against the tenancy’s remaining storage, monthly request and outbound transfer allowances. The Perfeng retention floor is 180 days. Confirm free laptop disk space and a zero-incremental-cost network and TLS route before qualification. [Always Free allowances](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+This command provisions both services, publishes synthetic current and rollback releases, takes a quiescent snapshot, and reads it back through a separate bucket reader. Repeating it on the same laptop checks the existing release digests and creates a new recovery point. The registry serves HTTPS on loopback port 15443. The pinned SeaweedFS S3 provider serves HTTPS on loopback port 18334 in a separate Docker container and named volume. The operator needs no cloud account or manually provisioned bucket credentials.
+
+The private bucket is `perfeng-demo-zot-backups`. Setup, backup writer and read-only verifier have separate generated identities. The writer uses conditional creation at a key derived from the archive SHA-256. The verifier downloads the archive, checks the SHA-256 against the recovery point, then walks the rollback and current OCI graphs and their referrers against the independent publication inventory. The archive contains the quiesced registry volume, public CA, chart, values, kind configuration and release inventory. Current private credentials and trust keys remain under operator custody on the laptop.
+
+The operator can repeat readback with `addons/zot-demo/demo.sh verify --execute`. Inspect the value-free release digests and latest recovery point in `${XDG_STATE_HOME:-$HOME/.local/state}/perfeng/zot-226/evidence/`. Preserve that directory and the adjacent private state. If ownership checks fail, inspect the dedicated kind cluster UID, Docker resource labels and state directory before retrying. An interrupted quiescent snapshot can leave zot scaled down. Run `addons/zot-demo/demo.sh deploy --execute` to reconcile it and verify access before taking another backup.
+
+The local disk is shared by the serving and backup failure domains. Before admitting real releases, measure free space against full snapshots, approval cadence, restore workspace and retention holds over the 180-day floor. Physical laptop loss requires an additional independently operated destination. External runner and consumer access still need an approved route and trust configuration.
+
+The separately authorized `addons/zot-demo/demo.sh restore --execute` rehearsal stops the original kind node, brings up a new cluster with a fresh volume, restores from the local bucket and checks the published digests and access at the original endpoint. Reserve the maintenance window and verify available capacity first. If interrupted after fencing, preserve both clusters and inspect their identities and endpoint ownership before recovery. Record the observed elapsed time before claiming the two-hour target.
 
 ## Availability, recovery and release approval
 
@@ -53,7 +63,7 @@ of registry content, metadata and access configuration. Keep private recovery in
 separate custody. Pair the base backup with verified incremental copies for later approvals.
 
 Infrastructure records the candidate digest, recovery point identifier and successful readback
-outside the serving host. Operations checks that evidence against the exact candidate before
+outside the serving cluster and its volume. Operations checks that evidence against the exact candidate before
 approval. A partial copy, missing referrer, digest mismatch or missing confirmation leaves the
 candidate staged. Retrying verifies the same candidate and copy. A changed candidate needs its
 own evidence. Keep the copy and the independent record of approved releases through the
