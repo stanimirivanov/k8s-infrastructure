@@ -27,6 +27,10 @@ The provider implementation is responsible for proving the claims it emits.
 The consumer is responsible for deciding whether those claims meet its
 requirements before reconciling workloads.
 
+The [shared zot registry proposal](shared-zot-registry.md) describes how
+Infrastructure would qualify an external registry for isolated consumers.
+The issue tracks service qualification before consumer enrollment.
+
 ## Perfeng deployment consumer
 
 [Perfeng Deploy](https://github.com/stanimirivanov/perfeng-deploy) owns target placement requirements, product listener selection and the first workload root for new deployment releases. The provider owns registration, plan and state custody, UID checks, controller bootstrap and evidence of the qualified substrate.
