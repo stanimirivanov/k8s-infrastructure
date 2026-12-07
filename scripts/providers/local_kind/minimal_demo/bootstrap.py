@@ -884,7 +884,9 @@ def _down(target: Target) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("create", "qualify", "down", "source-digest", "prepare"))
+    parser.add_argument(
+        "action", choices=("create", "qualify", "down", "source-digest", "prepare", "stage-images")
+    )
     parser.add_argument("--consumer")
     parser.add_argument("--docker-context")
     parser.add_argument("--state-root", type=Path)
@@ -894,9 +896,44 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--confirm-delete")
     parser.add_argument("--selection", type=Path, action="append")
     parser.add_argument("--provider-checkout", type=Path, action="append")
+    parser.add_argument("--phase", choices=("network", "database", "delegation", "argo"))
+    parser.add_argument("--inventory", type=Path)
+    parser.add_argument("--inventory-digest")
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.action == "stage-images":
+            from .image_staging import stage_images
+
+            if (
+                args.state_root is None
+                or args.phase is None
+                or args.inventory is None
+                or any(
+                    value is not None
+                    for value in (
+                        args.consumer,
+                        args.docker_context,
+                        args.https_port,
+                        args.request,
+                        args.host_id,
+                        args.confirm_delete,
+                        args.selection,
+                        args.provider_checkout,
+                    )
+                )
+                or args.execute != (args.inventory_digest is not None)
+            ):
+                raise ValueError(
+                    "Staging requires the prepared attempt, phase and reviewed inventory"
+                )
+            result = stage_images(
+                args.state_root, args.phase, args.inventory, approved_digest=args.inventory_digest
+            )
+            print(json.dumps(result, indent=2))
+            return int(args.execute and result["status"] != "staged")
+        if any(value is not None for value in (args.phase, args.inventory, args.inventory_digest)):
+            raise ValueError("Phase and inventory are image staging inputs")
         if args.action == "prepare":
             from .preparation import prepare
 

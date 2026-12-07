@@ -35,15 +35,10 @@ managed namespace use the approved template allowlist. Review source and
 consumer workload authority in the deployment-owned release workflow.
 
 Verify the public Argo manifests with `make delegated-argo-asset-check`.
-The offline preview lists the reviewed immutable worker images. Stage them on
-the exact worker before any resume, in a separately authorized preparation
-window. Obtain the immutable worker ID from the cold-bootstrap receipt and use
-one listed digest-qualified reference per invocation:
-
-```sh
-docker --context default exec "$OWNED_WORKER_ID" \
-  crictl --image-endpoint unix:///run/containerd/containerd.sock pull "$IMAGE_REF"
-```
+Use the offline preview's `requiredWorkerImages` field with the
+[reviewed Argo staging procedure](minimal-preparation.md#stage-reviewed-images)
+to stage the listed immutable controller images on the original worker
+before any resume.
 
 The reviewed controller allocation per component is 50m/500m CPU and
 64Mi/384Mi memory (request/limit). Each reviewed one-shot initializer has a

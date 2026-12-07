@@ -536,10 +536,10 @@ CloudNativePG and retained-filesystem evidence.
 ## Disposable qualification and evidence
 
 Use a fresh `qual-` consumer and the same reviewed source for the capped
-bootstrap, network and database receipts. Preview `qualify` to see the two
-digest-qualified worker probe images. Stage them on the exact capped worker
-in the separately approved preparation window. Use the [database guide's
-staging procedure](minimal-database.md#scope-and-prerequisites).
+bootstrap, network and database receipts. Use the `workerProbeImages` field
+from the `qualify` preview with the
+[reviewed delegation staging procedure](minimal-preparation.md#stage-reviewed-images)
+to stage the two probe images on the original worker.
 
 After authorization for this disposable target, run the native gate in the
 admitted tooling cgroup:

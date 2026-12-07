@@ -42,21 +42,10 @@ upstream source for the [three control-plane requests](https://github.com/kubern
 and [CoreDNS resources](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/phases/addons/dns/manifests.go).
 
 `make network-asset-check` verifies the upstream assets and performs actual Helm
-rendering for each profile. The minimal-demo report includes exact image
-references by node and effective CPU/memory accounting. For each approved
-network image, stage the digest reference into the Kubernetes CRI image store on
-its assigned capped node. Use a separately authorized preparation window within
-the approved host tooling and disk budgets, and serialize this work with other
-heavy preparation. The accepted inputs are digest-qualified references printed
-under `minimalDemoRequiredImages`. For approved registry preparation, the exact
-node means the immutable `<node-id>` taken from the matching private cold
-bootstrap receipt. Use the exact selected Docker context and one image per
-invocation.
-
-```sh
-docker --context default exec "<node-id>" \
-  timeout --signal=TERM --kill-after=5s 120s crictl --image-endpoint unix:///run/containerd/containerd.sock pull "<image-ref>"
-```
+rendering for each profile. Use the report's `minimalDemoRequiredImages`
+field with the [reviewed network staging procedure](minimal-preparation.md#stage-reviewed-images).
+It stages the immutable references on their assigned capped nodes under a
+separate approval.
 
 The runtime verifies each CRI repository digest and records the observed image
 config digest before applying Cilium objects. Each installed container image ID

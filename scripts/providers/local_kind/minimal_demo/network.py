@@ -28,6 +28,8 @@ from ....capabilities.network.assets import (
 )
 from ....capabilities.network.fixtures import workloads
 from ....kube.objects import contains, reference
+from ....local_kind import ROOT
+from ....runtime.processes import checked_output
 from .. import runtime
 from ..kubernetes import kube
 from ..profile import (
@@ -791,40 +793,64 @@ def cached_images(
     return staged_images(target, journals, resources.required_images(controllers, fixtures))
 
 
+def image_command(
+    target: Target, node_id: str, args: list[str], *, endpoint: str | None = None
+) -> str:
+    """Address the original immutable node and its CRI image service."""
+    if endpoint is None:
+        return runtime.command(
+            target, ["docker", "--context", target.docker_context, "exec", node_id, *args]
+        )
+    return checked_output(
+        ["docker", "--host", endpoint, "exec", node_id, *args],
+        ROOT,
+        env={"PATH": os.environ.get("PATH", os.defpath)},
+        timeout=runtime.remaining_timeout(130),
+        limit=262144,
+    ).decode("utf-8")
+
+
+CRI_IMAGE = ["crictl", "--image-endpoint", "unix:///run/containerd/containerd.sock"]
+
+
+def repository_digest(image: str) -> str:
+    """Return the digest-qualified reference in the CRI repository format."""
+    tagged, digest = image.split("@", 1)
+    return tagged.rsplit(":", 1)[0] + "@" + digest
+
+
+def inspect_staged_image(
+    target: Target, journal: dict, image: str, *, endpoint: str | None = None
+) -> dict[str, str]:
+    """Read back configuration and repository identities for the exact ref."""
+    response = image_command(
+        target,
+        journal["id"],
+        [*CRI_IMAGE, "inspecti", "-o", "json", image],
+        endpoint=endpoint,
+    )
+    observed = json.loads(response)["status"]
+    expected = repository_digest(image)
+    config = observed.get("id")
+    digests = observed.get("repoDigests")
+    if (
+        not isinstance(digests, list)
+        or expected not in digests
+        or not isinstance(config, str)
+        or not re.fullmatch(r"sha256:[a-f0-9]{64}", config)
+    ):
+        raise ValueError(f"Exact immutable image must already be staged on the {journal['role']}")
+    return {"configDigest": config, "repoDigest": expected}
+
+
 def staged_images(target: Target, journals: list[dict], images: dict[str, list[str]]) -> dict:
-    evidence = {}
-    for journal in journals:
-        node = journal["name"]
-        evidence[node] = {}
-        for image in sorted(images[journal["role"]]):
-            response = runtime.command(
-                target,
-                [
-                    "docker",
-                    "--context",
-                    target.docker_context,
-                    "exec",
-                    journal["id"],
-                    "crictl",
-                    "--image-endpoint",
-                    "unix:///run/containerd/containerd.sock",
-                    "inspecti",
-                    "-o",
-                    "json",
-                    image,
-                ],
-            )
-            observed = json.loads(response)["status"]
-            repository, digest = image.split("@", 1)
-            expected = repository.rsplit(":", 1)[0] + "@" + digest
-            if expected not in observed.get("repoDigests", []) or not re.fullmatch(
-                r"sha256:[a-f0-9]{64}", observed.get("id", "")
-            ):
-                raise ValueError(
-                    f"Exact immutable image must already be staged on the {journal['role']}"
-                )
-            evidence[node][image] = {"configDigest": observed["id"], "repoDigest": expected}
-    return evidence
+    return {
+        journal["name"]: {
+            image: inspect_staged_image(target, journal, image)
+            for image in sorted(images[journal["role"]])
+        }
+        for journal in journals
+    }
 
 
 def disk_floor(request: dict, host_id: str, decision: dict) -> dict[str, int]:
