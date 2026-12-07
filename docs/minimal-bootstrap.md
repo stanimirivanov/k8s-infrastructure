@@ -94,8 +94,11 @@ refused. Other category paths follow the admission collector's existing rules.
 
 ## Commands and outcomes
 
-Prepare an existing private state root and the reviewed request JSON outside
-Git. Preview performs no provider commands or filesystem mutations:
+Use [cold-host preparation](minimal-preparation.md) to validate one reviewed
+selection and generate the private state root, request and fresh admission
+record for a disposable attempt. Direct callers can supply their own existing
+private state root and reviewed request JSON outside Git. Preview performs no
+provider commands or filesystem mutations:
 
 ```sh
 uv run --locked --offline python -m scripts.minimal_bootstrap qualify \

@@ -19,6 +19,7 @@
 | Changing infrastructure code or target safety | [Engineering standards](development/engineering-standards.md) |
 | Changing the substrate/consumer handoff | [Capability contract](architecture/substrate-capability.md) and [ADR index](decisions/README.md) |
 | Reviewing the provider target for the FleetIQ demo book | [FleetIQ demo target contract](fleetiq-demo-target-contract.md) |
+| Prepare a reviewed private minimal-demo attempt | [Cold-host preparation](minimal-preparation.md) |
 | Minimal-demo capped creation and cold-bootstrap qualification | [Minimal bootstrap](minimal-bootstrap.md) |
 | Minimal-demo staged Cilium, traffic and TLS qualification | [Minimal network](minimal-network.md) |
 | Physical host memory/disk admission | [Host admission](host-admission.md) |
