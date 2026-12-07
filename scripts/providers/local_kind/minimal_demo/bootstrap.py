@@ -892,8 +892,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--request", type=Path)
     parser.add_argument("--host-id")
     parser.add_argument("--confirm-delete")
-    parser.add_argument("--selection", type=Path)
-    parser.add_argument("--provider-checkout", type=Path)
+    parser.add_argument("--selection", type=Path, action="append")
+    parser.add_argument("--provider-checkout", type=Path, action="append")
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -901,8 +901,8 @@ def main(argv: list[str] | None = None) -> int:
             from .preparation import prepare
 
             if (
-                args.selection is None
-                or args.provider_checkout is None
+                len(args.selection or ()) != 1
+                or len(args.provider_checkout or ()) != 1
                 or any(
                     value is not None
                     for value in (
@@ -917,7 +917,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ):
                 raise ValueError("Preparation requires one selection and its provider checkout")
-            result = prepare(args.selection, args.provider_checkout, execute=args.execute)
+            result = prepare(args.selection[0], args.provider_checkout[0], execute=args.execute)
             print(json.dumps(result, indent=2))
             return int(args.execute and not result["liveAdmission"])
         if args.selection is not None or args.provider_checkout is not None:

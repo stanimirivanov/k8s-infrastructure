@@ -71,6 +71,26 @@ example path and identity. The attempts root must already exist, belong to the
 operator and have no group or other access. Use a disposable `qual-` consumer
 and its reviewed loopback HTTPS port.
 
+After the physical disk reservations exist, read the identities of the exact
+reviewed directories in the preparation checkout. Use the same account IDs and
+paths in this command and the selection:
+
+```sh
+uv run --locked --offline --no-sync python -B -c '
+import json
+import sys
+from scripts.host_admission import digest
+from scripts.host_observation import host_id, ordinary_path
+
+boot = host_id()
+accounts = {}
+for account, path in zip(sys.argv[1::2], sys.argv[2::2], strict=True):
+    info = ordinary_path(path).stat()
+    accounts[account] = digest([boot, info.st_dev, info.st_ino])
+print(json.dumps(accounts, indent=2))
+' data /srv/demo/data layers /srv/demo/layers runtime /srv/demo/runtime artifacts /srv/demo/artifacts
+```
+
 ```json
 {
   "version": 1,
@@ -83,6 +103,12 @@ and its reviewed loopback HTTPS port.
   "loopbackHttpsPort": 18443,
   "hostId": "sha256:REPLACE_WITH_CURRENT_BOOT_DIGEST",
   "toolingCgroupIds": {"tools": "sha256:REPLACE_WITH_REVIEWED_SCOPE_ID"},
+  "diskPhysicalIds": {
+    "data": "sha256:REPLACE_WITH_REVIEWED_DATA_ID",
+    "layers": "sha256:REPLACE_WITH_REVIEWED_LAYERS_ID",
+    "runtime": "sha256:REPLACE_WITH_REVIEWED_RUNTIME_ID",
+    "artifacts": "sha256:REPLACE_WITH_REVIEWED_ARTIFACTS_ID"
+  },
   "attemptsRoot": "/private/demo-attempts",
   "memory": [
     {"id": "nodes", "kind": "workload", "limitBytes": 12884901888},
@@ -110,9 +136,10 @@ all attempt files and the dedicated kubeconfig private.
 
 Use the repository's preparation command with the selected file and an explicit
 path to the reviewed provider checkout. Preview reads the local Git checkout,
-checks its revision and clean status, runs its offline `source-digest` without
-sync or bytecode writes, and validates the selection. Preview prints JSON with
-`liveAdmission: false` and creates no files.
+checks its revision and clean status, and validates the selection. Preview
+prints JSON with `artifactVerified: false` and `liveAdmission: false`. It
+creates no attempt or provider files and runs no Python from the selected
+checkout.
 
 ```sh
 uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap prepare \
@@ -127,10 +154,13 @@ uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap prepa
   --selection "$selection" --provider-checkout "$provider" --execute
 ```
 
-Preparation checks the boot and tooling lifetime, listener, daemon, tools,
-shared network, cached image, name availability, physical stores and resource
-floors. It performs no cluster, network, Docker configuration, cache or host
-setup. Each explicit check that reaches host observation uses a new private
+Explicit preparation runs the pin's offline `source-digest` from a private
+temporary archive of its committed files before checking the host. A match is
+recorded as `artifactVerified: true`. Preparation then checks the boot and
+tooling lifetime, listener, daemon, tools, shared network, cached image, name
+availability, reviewed physical disk identities and resource floors. It
+performs no cluster, network, Docker configuration, cache or host setup. Each
+explicit check that reaches host observation uses a new private
 directory as its `stateRoot`. It keeps `selection.json`,
 `admission-request.json` and the completed `admission.json` there. The receipt
 binds the provider revision and digests, exact target and port, daemon, hashed
@@ -142,21 +172,32 @@ attempt, preserving every prior attempt directory.
 
 ## Review and separately authorize bootstrap
 
-Require `liveAdmission: true`, `admission.admitted: true` and an exact match
-with the reviewed selection and private request. Review the observed stores,
-tooling and versions. Keep the scope running. Recheck the local Docker endpoint
-and Engine ID with the commands above before the handoff. If the pin, daemon,
-boot, scope, physical stores or selection changed, preserve the receipts and
-prepare a new attempt for review.
+Require `artifactVerified: true`, `liveAdmission: true`,
+`admission.admitted: true` and an exact match with the reviewed selection and
+private request. Keep the tooling scope running. Immediately before handoff,
+repeat the `prepare --execute` command above with the same selection and
+provider checkout. Require a fresh admitted receipt and compare these fields
+with the reviewed receipt:
 
-Use `providerCheckout` as the working directory. The receipt's
-`bootstrapArgv` lists the exact arguments for the pinned Python invocation
-after `uv run --locked --offline --no-sync python -B`. Use them as separate
-arguments. Before approval they preview the exact target. Authorized creation
-adds `--execute` to that same invocation. The pinned bootstrap still performs
-its own live host admission before reserving ownership. It relies on
-Operations to compare the prepared Engine ID and endpoint at handoff.
-Preparation is a snapshot for review with no creation or cleanup authority.
+- `selectionDigest`, `requestDigest`, `providerRevision` and `artifactDigest`
+- `hostId`, `toolingCgroupIds`, `dockerEndpoint` and `dockerEngineId`
+- `diskPhysicalIds` and `dockerStoreIds`
+
+If any comparison differs, keep both attempts for review. Review the latest
+receipt's paths before approving it, since rechecking allocates a fresh attempt
+directory. Verify that `git status --porcelain --ignored --untracked-files=all -- scripts`
+in `providerCheckout` prints nothing so the separately invoked pinned Python
+command uses a clean source tree.
+
+Run the latest receipt's `bootstrapCommand` to preview the exact target. It
+quotes the working directory and arguments for a POSIX shell. For callers that
+invoke a process directly, use `providerCheckout` and the separate argument
+array in `bootstrapArgv` after `uv run --locked --offline --no-sync python -B`.
+Authorized creation adds `--execute` to the same command. The historical pin
+performs its own live resource admission before reserving ownership. The
+operator's recheck binds the observed daemon and physical directory identities
+at handoff. The historical `qualify` command does not accept a preparation
+receipt and does not enforce those reviewed identities itself.
 
 ## Diagnose a refusal
 

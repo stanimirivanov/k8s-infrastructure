@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
+import secrets
+import shlex
 import stat
-import subprocess
 import sys
+import sysconfig
+import tarfile
 import tempfile
 import time
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -19,6 +23,7 @@ from ....capabilities.host_admission import observation as host
 from ....capabilities.host_admission import policy as admission
 from ....local_kind import ROOT, normalize_state_root
 from ....runtime import diagnostics as failure
+from ....runtime.processes import checked_output
 from .. import runtime
 from ..profile import MINIMAL_PROFILE, Target, identity, load_profile
 from . import bootstrap, docker
@@ -34,6 +39,7 @@ SELECTION_FIELDS = {
     "loopbackHttpsPort",
     "hostId",
     "toolingCgroupIds",
+    "diskPhysicalIds",
     "attemptsRoot",
     "memory",
     "disk",
@@ -75,7 +81,7 @@ def private_selection(path: Path) -> dict[str, Any]:
     if any(
         not isinstance(value[key], str)
         for key in SELECTION_FIELDS
-        - {"version", "loopbackHttpsPort", "toolingCgroupIds", "memory", "disk"}
+        - {"version", "loopbackHttpsPort", "toolingCgroupIds", "diskPhysicalIds", "memory", "disk"}
     ):
         raise ValueError("Invalid reviewed selection values")
     if (
@@ -91,30 +97,89 @@ def private_selection(path: Path) -> dict[str, Any]:
     return value
 
 
+def git_output(checkout: Path, args: list[str], *, limit: int = 65536) -> bytes:
+    return checked_output(
+        [
+            "git",
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.attributesFile=/dev/null",
+            "-c",
+            "protocol.allow=never",
+            *args,
+        ],
+        checkout,
+        env={
+            "PATH": os.environ.get("PATH", os.defpath),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_NO_LAZY_FETCH": "1",
+            "GIT_NO_REPLACE_OBJECTS": "1",
+        },
+        timeout=15,
+        limit=limit,
+    )
+
+
 def reviewed_checkout(checkout: Path, selection: dict) -> None:
-    """Check the selected Git source and use that source's own artifact algorithm."""
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-
-    def checked(args: list[str]) -> str:
-        # Keep Git and the pinned offline command bounded and their raw output private.
-        return subprocess.check_output(
-            args, cwd=checkout, env=env, stderr=subprocess.PIPE, text=True, timeout=15
-        ).strip()
-
-    git = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(checkout)]
+    """Check the local Git revision and status without executing its Python."""
+    if not (checkout / ".git").exists():
+        raise failure.IdentityMismatch("Expected an exact Git checkout")
+    # Git can invoke configured clean filters while checking worktree files.
+    keys = git_output(checkout, ["config", "--name-only", "--list"]).splitlines()
+    if any(key.startswith(b"filter.") for key in keys):
+        raise ValueError("Reviewed checkout must not configure Git content filters")
     if (
-        not (checkout / ".git").exists()
-        or checked([*git, "rev-parse", "--show-toplevel"]) != str(checkout)
-        or checked([*git, "rev-parse", "HEAD"]) != selection["providerRevision"]
-        or checked([*git, "status", "--porcelain", "--untracked-files=all"])
+        git_output(checkout, ["rev-parse", "--show-toplevel"]).rstrip(b"\n")
+        != os.fsencode(checkout)
+        or git_output(checkout, ["rev-parse", "HEAD"]).strip()
+        != selection["providerRevision"].encode("ascii")
+        or git_output(checkout, ["status", "--porcelain", "--untracked-files=all"])
     ):
         raise failure.IdentityMismatch("Reviewed provider checkout or revision differs")
-    artifact = checked(
-        [sys.executable, "-E", "-s", "-B", "-m", "scripts.minimal_bootstrap", "source-digest"]
-    )
-    if artifact != selection["artifactDigest"]:
-        raise failure.IdentityMismatch("Reviewed provider artifact differs")
     load_profile(checkout / "clusters/local-kind/minimal-demo/profile.yaml", name=MINIMAL_PROFILE)
+
+
+def verify_artifact(checkout: Path, selection: dict) -> None:
+    """Run the selected digest algorithm from a private archive of the pin."""
+    archive = git_output(
+        checkout, ["archive", "--format=tar", selection["providerRevision"]], limit=16 * 1024**2
+    )
+    with tempfile.TemporaryDirectory(prefix="reviewed-provider-", dir="/tmp") as directory:
+        source = Path(directory)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tracked:
+            tracked.extractall(source, filter="data")
+        load_profile(source / "clusters/local-kind/minimal-demo/profile.yaml", name=MINIMAL_PROFILE)
+        # Skip startup hooks while retaining the current locked dependencies.
+        runner = (
+            "import runpy, sys\n"
+            "sys.path.extend(sys.argv[1:3])\n"
+            "del sys.argv[1:3]\n"
+            "sys.path.insert(0, '.')\n"
+            "runpy.run_module('scripts.minimal_bootstrap', run_name='__main__', alter_sys=True)\n"
+        )
+        artifact = checked_output(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                "-c",
+                runner,
+                sysconfig.get_path("purelib"),
+                sysconfig.get_path("platlib"),
+                "source-digest",
+            ],
+            source,
+            env={"PATH": os.defpath},
+            timeout=15,
+            limit=128,
+        )
+    if artifact.strip() != selection["artifactDigest"].encode("ascii"):
+        raise failure.IdentityMismatch("Reviewed provider artifact differs")
 
 
 def request_for(selection: dict, target: Target) -> dict:
@@ -126,25 +191,44 @@ def request_for(selection: dict, target: Target) -> dict:
         "disk": selection["disk"],
     }
     bootstrap.validate_request(target, request, selection["artifactDigest"])
-    for kind, allowed in (
-        ("memory", {"id", "kind", "limitBytes", "cpuMillicores", "cgroup"}),
-        ("disk", {"id", "category", "limitBytes", "path"}),
+    for accounts, allowed in (
+        (request["memory"], {"id", "kind", "limitBytes", "cpuMillicores", "cgroup"}),
+        (request["disk"], {"id", "category", "limitBytes", "path"}),
     ):
-        if any(set(item) - allowed for item in request[kind]):
+        if any(set(item) - allowed for item in accounts):
             raise ValueError("Unexpected resource account field")
-    scopes = selection["toolingCgroupIds"]
     tooling = [item for item in request["memory"] if item["kind"] == "tooling"]
-    if (
-        not isinstance(scopes, dict)
-        or set(scopes) != {item["id"] for item in tooling}
-        or any(
-            not isinstance(value, str) or not DIGEST.fullmatch(value) for value in scopes.values()
-        )
-        or any(not Path(item.get("cgroup", "")).is_absolute() for item in tooling)
-        or any(not Path(item["path"]).is_absolute() for item in request["disk"])
+    for selected, accounts in (
+        (selection["toolingCgroupIds"], tooling),
+        (selection["diskPhysicalIds"], request["disk"]),
     ):
-        raise ValueError("Reviewed absolute disk and tooling paths and scope identities required")
+        if (
+            not isinstance(selected, dict)
+            or set(selected) != {item["id"] for item in accounts}
+            or any(
+                not isinstance(value, str) or not DIGEST.fullmatch(value)
+                for value in selected.values()
+            )
+        ):
+            raise ValueError("Reviewed identities required for all tooling and disk accounts")
+    if any(not Path(item.get("cgroup", "")).is_absolute() for item in tooling) or any(
+        not Path(item["path"]).is_absolute() for item in request["disk"]
+    ):
+        raise ValueError("Reviewed absolute disk and tooling paths required")
     return request
+
+
+def verify_directory(path: Path, expected: os.stat_result) -> None:
+    try:
+        actual = normalize_state_root(path).stat()
+    except (OSError, ValueError):
+        raise failure.IdentityMismatch("Private attempt directory changed") from None
+    if (
+        not os.path.samestat(actual, expected)
+        or actual.st_uid != os.geteuid()
+        or actual.st_mode & 0o077
+    ):
+        raise failure.IdentityMismatch("Private attempt directory changed")
 
 
 def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> dict:
@@ -158,11 +242,12 @@ def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> 
             selection["loopbackHttpsPort"],
         )
         root = target.state_root
+        root_info = root.stat()
         if (
             not target.consumer.startswith("qual-")
             or str(root) != selection["attemptsRoot"]
-            or root.stat().st_uid != os.geteuid()
-            or root.stat().st_mode & 0o077
+            or root_info.st_uid != os.geteuid()
+            or root_info.st_mode & 0o077
         ):
             raise ValueError("Expected a disposable qual- consumer and an existing private root")
         request = request_for(selection, target)
@@ -175,6 +260,8 @@ def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> 
         ):
             raise ValueError("Keep the selection and attempts outside the provider checkouts")
         reviewed_checkout(checkout, selection)
+        if execute:
+            verify_artifact(checkout, selection)
     result = {
         **bootstrap.preview(target, "prepare"),
         "effects": "Read-only host preparation with private attempt evidence",
@@ -182,6 +269,7 @@ def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> 
         "profileDigest": identity(target)["profileDigest"],
         "providerRevision": selection["providerRevision"],
         "artifactDigest": request["artifactDigest"],
+        "artifactVerified": execute,
         "selectionDigest": admission.digest(selection),
         "requestDigest": admission.digest(request),
         "liveAdmission": False,
@@ -190,15 +278,43 @@ def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> 
     if not execute:
         return result
 
+    with ExitStack() as descriptors:
+        return prepare_attempt(descriptors, root_info, target, checkout, selection, request, result)
+
+
+def prepare_attempt(
+    descriptors: ExitStack,
+    root_info: os.stat_result,
+    target: Target,
+    checkout: Path,
+    selection: dict,
+    request: dict,
+    result: dict,
+) -> dict:
     # A new directory is the state root for the exact later invocation. Never
     # resume preparation into a directory that may hold an earlier receipt.
     with failure.phase("attempt-inputs", "private-evidence-unavailable"):
-        attempt = Path(tempfile.mkdtemp(prefix=f"{target.name}-", dir=root))
+        root = target.state_root
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        verify_directory(root, root_info)
+        root_fd = os.open(root, flags)
+        descriptors.callback(os.close, root_fd)
+        if not os.path.samestat(os.fstat(root_fd), root_info):
+            raise failure.IdentityMismatch("Private attempts root changed")
+        name = f"{target.name}-{secrets.token_hex(8)}"
+        os.mkdir(name, mode=0o700, dir_fd=root_fd)
+        descriptor = os.open(name, flags, dir_fd=root_fd)
+        descriptors.callback(os.close, descriptor)
+        attempt = root / name
+        attempt_info = os.fstat(descriptor)
+        verify_directory(attempt, attempt_info)
         target = replace(target, state_root=attempt)
+        # Pin receipt writes to the directory even if its pathname changes.
+        evidence = Path(f"/proc/self/fd/{descriptor}")
         request_path = attempt / "admission-request.json"
         receipt_path = attempt / "admission.json"
-        docker.write_receipt(attempt / "selection.json", selection, exclusive=True)
-        docker.write_receipt(request_path, request, exclusive=True)
+        docker.write_receipt(evidence / "selection.json", selection, exclusive=True)
+        docker.write_receipt(evidence / request_path.name, request, exclusive=True)
     result.update(
         stateRoot=str(attempt),
         kubeconfig=str(target.path("kubeconfig")),
@@ -212,7 +328,11 @@ def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> 
         # Provider commands print progress. Keep stdout a single JSON receipt.
         with redirect_stdout(sys.stderr), runtime.deadline(90):
             observe(target, selection, request, result)
+        with failure.phase("attempt-receipt", "private-evidence-unavailable"):
+            verify_directory(root, root_info)
+            verify_directory(attempt, attempt_info)
     except (failure.Failure, KeyboardInterrupt) as error:
+        result["liveAdmission"] = False
         result["failure"] = failure.evidence(error, "host-preparation")
     result["finishedAt"] = int(time.time())
     if result["liveAdmission"]:
@@ -233,8 +353,13 @@ def prepare(selection_path: Path, provider_checkout: Path, *, execute: bool) -> 
             "--host-id",
             selection["hostId"],
         ]
+        command = shlex.join(
+            ["uv", "run", "--locked", "--offline", "--no-sync", "python", "-B"]
+            + result["bootstrapArgv"]
+        )
+        result["bootstrapCommand"] = f"cd -- {shlex.quote(str(checkout))} && {command}"
     with failure.phase("attempt-receipt", "private-evidence-unavailable"):
-        docker.write_receipt(receipt_path, result)
+        docker.write_receipt(evidence / receipt_path.name, result)
     return result
 
 
@@ -314,10 +439,12 @@ def observe(target: Target, selection: dict, request: dict, result: dict) -> Non
             raise failure.Failure({"phase": "physical-admission", "category": error.code}) from None
         bootstrap.verify_stores(request, observation, stores)
         verify_scope(selection, observation["memory"])
-        if store_ids(boot, stores) != roots or any(
-            physical_id(boot, Path(item["path"])) != observation["disk"][item["id"]]["physicalId"]
-            for item in request["disk"]
-        ):
+        disk_ids = {name: account["physicalId"] for name, account in observation["disk"].items()}
+        if disk_ids != selection["diskPhysicalIds"]:
+            raise failure.IdentityMismatch("Reviewed disk account changed")
+        if store_ids(boot, stores) != roots or disk_ids != {
+            item["id"]: physical_id(boot, Path(item["path"])) for item in request["disk"]
+        }:
             raise failure.IdentityMismatch("Physical stores changed during observation")
         verify_daemon(target, selection)
         decision = admission.evaluate(
@@ -327,8 +454,10 @@ def observe(target: Target, selection: dict, request: dict, result: dict) -> Non
             admission=decision,
             dockerEndpoint=endpoint,
             dockerEngineId=selection["dockerEngineId"],
+            hostId=boot,
             toolingCgroupIds=selection["toolingCgroupIds"],
             dockerStoreIds=roots,
+            diskPhysicalIds=disk_ids,
             diskAccounts=observation["disk"],
         )
         if not decision["admitted"]:

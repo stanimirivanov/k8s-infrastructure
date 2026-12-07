@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -17,7 +18,7 @@ from scripts import minimal_bootstrap
 from scripts.capabilities.host_admission import observation as host
 from scripts.capabilities.host_admission import policy as admission
 from scripts.providers.local_kind import runtime
-from scripts.providers.local_kind.minimal_demo import bootstrap
+from scripts.providers.local_kind.minimal_demo import bootstrap, preparation
 from scripts.providers.local_kind.profile import load_profile
 from tests.test_host_admission import GIB, request
 
@@ -33,29 +34,24 @@ class PreparationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.attempts = self.root / "attempts"
+        self.attempts = self.root / "demo attempts"
         self.attempts.mkdir(mode=0o700)
-        self.checkout = self.root / "provider"
+        self.checkout = self.root / "reviewed provider"
         scripts = self.checkout / "scripts"
         scripts.mkdir(parents=True)
         (scripts / "__init__.py").touch()
         (scripts / "minimal_bootstrap.py").write_text(
-            f"import sys\nassert sys.argv[1:] == ['source-digest']\nprint({ARTIFACT!r})\n"
+            "import sys\nassert sys.flags.no_site\n"
+            "try:\n    from . import ignored_local\nexcept ImportError:\n    pass\n"
+            f"assert sys.argv[1:] == ['source-digest']\nprint({ARTIFACT!r})\n"
         )
         profile = Path("clusters/local-kind/minimal-demo/profile.yaml")
         (self.checkout / profile).parent.mkdir(parents=True)
         shutil.copyfile(profile, self.checkout / profile)
-        self.git("init", "--quiet")
+        (self.checkout / ".gitignore").write_text("/scripts/ignored_local.py\n")
+        self.git("init", "--quiet", "--template=")
         self.git("add", ".")
-        self.git(
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.invalid",
-            "commit",
-            "-qm",
-            "Reviewed bootstrap",
-        )
+        self.git("commit", "-qm", "Reviewed bootstrap")
         self.selection_file = self.root / "selection.json"
         value = request()
         value["memory"][2]["cgroup"] = "/sys/fs/cgroup/preparation.scope"
@@ -70,6 +66,7 @@ class PreparationTests(unittest.TestCase):
             "loopbackHttpsPort": 18443,
             "hostId": BOOT,
             "toolingCgroupIds": {"tools": SCOPE},
+            "diskPhysicalIds": {item["id"]: SCOPE for item in value["disk"]},
             "attemptsRoot": str(self.attempts),
             "memory": value["memory"],
             "disk": value["disk"],
@@ -77,7 +74,23 @@ class PreparationTests(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.check_output(
-            ["git", "-C", str(self.checkout), *args], text=True, timeout=10
+            [
+                "git",
+                "-C",
+                str(self.checkout),
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgSign=false",
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                *args,
+            ],
+            env={"PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+            text=True,
+            timeout=10,
         ).strip()
 
     def prepare(self, *args):
@@ -98,6 +111,10 @@ class PreparationTests(unittest.TestCase):
         return code, json.loads(output.getvalue())
 
     def test_preview_uses_the_reviewed_checkout_and_leaves_attempts_untouched(self):
+        self.selection["artifactDigest"] = BOOT
+        (self.checkout / "scripts" / "ignored_local.py").write_text(
+            "raise RuntimeError('preview ran provider Python')\n"
+        )
         with (
             patch.dict(os.environ, {"PYTHONPATH": str(Path.cwd())}),
             patch.object(runtime, "run", side_effect=AssertionError("provider access")),
@@ -108,8 +125,9 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(result["target"], "qual-demo-local")
         self.assertEqual(result["context"], "kind-qual-demo-local")
         self.assertEqual(result["loopbackHttpsPort"], 18443)
-        self.assertEqual(result["artifactDigest"], ARTIFACT)
+        self.assertEqual(result["artifactDigest"], BOOT)
         self.assertEqual(result["providerRevision"], self.selection["providerRevision"])
+        self.assertFalse(result["artifactVerified"])
         self.assertFalse(result["liveAdmission"])
         self.assertEqual(list(self.attempts.iterdir()), [])
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
@@ -137,6 +155,10 @@ class PreparationTests(unittest.TestCase):
             path = self.root / item["id"]
             path.mkdir()
             item["path"] = str(path)
+            info = path.stat()
+            self.selection["diskPhysicalIds"][item["id"]] = admission.digest(
+                [BOOT, info.st_dev, info.st_ino]
+            )
         self.mounts = [(self.root, "ext4")]
         self.engine_endpoint = ENDPOINT
         self.engine_id = ENGINE
@@ -217,10 +239,14 @@ class PreparationTests(unittest.TestCase):
 
     def test_explicit_preparation_writes_an_admitted_private_attempt_for_pinned_bootstrap(self):
         self.mock_host()
+        (self.checkout / "scripts" / "ignored_local.py").write_text(
+            "raise RuntimeError('unreviewed module was imported')\n"
+        )
         code, result = self.prepare("--execute")
 
         self.assertEqual(code, 0)
         self.assertTrue(result["liveAdmission"])
+        self.assertTrue(result["artifactVerified"])
         self.assertTrue(result["admission"]["admitted"])
         self.assertEqual(result["admission"]["memoryRemainingBytes"], 4 * GIB)
         self.assertEqual(result["admission"]["filesystems"][0]["remainingBytes"], 10 * GIB)
@@ -262,6 +288,40 @@ class PreparationTests(unittest.TestCase):
                 BOOT,
             ],
         )
+        self.assertEqual(
+            shlex.split(result["bootstrapCommand"]),
+            [
+                "cd",
+                "--",
+                str(self.checkout),
+                "&&",
+                "uv",
+                "run",
+                "--locked",
+                "--offline",
+                "--no-sync",
+                "python",
+                "-B",
+                *result["bootstrapArgv"],
+            ],
+        )
+
+    def test_refuses_oversized_artifact_probe_output(self):
+        self.mock_host()
+        (self.checkout / "scripts" / "minimal_bootstrap.py").write_text(
+            "print('private-output' * 10000)\n"
+        )
+        self.git("add", "--all")
+        self.git("commit", "-qm", "Oversized digest output")
+        self.selection["providerRevision"] = self.git("rev-parse", "HEAD")
+        code, result = self.prepare("--execute")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            result["failure"], {"phase": "reviewed-provider", "category": "invalid-configuration"}
+        )
+        self.assertNotIn("private-output", json.dumps(result))
+        self.assertEqual(list(self.attempts.iterdir()), [])
+        self.command.assert_not_called()
 
     def test_refuses_unreviewed_provider_source_without_reserving_an_attempt(self):
         self.mock_host()
@@ -308,6 +368,47 @@ class PreparationTests(unittest.TestCase):
             result["failure"], {"phase": "tooling-scope", "category": "identity-mismatch"}
         )
         self.assertNotIn("bootstrapArgv", result)
+
+    def test_refuses_replaced_reviewed_disk_even_if_the_path_matches(self):
+        self.mock_host()
+        path = Path(self.selection["disk"][0]["path"])
+        path.rename(self.root / "original-store")
+        path.mkdir()
+        code, result = self.prepare("--execute")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            result["failure"], {"phase": "physical-admission", "category": "identity-mismatch"}
+        )
+        self.assertNotIn("bootstrapArgv", result)
+
+    def test_refuses_attempt_root_replaced_during_checkout_validation(self):
+        original_root = self.root / "original-attempts"
+        check = preparation.reviewed_checkout
+
+        def redirected(*args):
+            check(*args)
+            self.attempts.rename(original_root)
+            self.attempts.mkdir(mode=0o700)
+
+        with patch.object(preparation, "reviewed_checkout", side_effect=redirected):
+            code, result = self.prepare("--execute")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            result["failure"], {"phase": "attempt-inputs", "category": "identity-mismatch"}
+        )
+        self.assertEqual(list(self.attempts.iterdir()), [])
+        self.assertEqual(list(original_root.iterdir()), [])
+
+    def test_timed_out_host_probe_keeps_inputs_and_withholds_bootstrap(self):
+        self.mock_host()
+        self.command.side_effect = subprocess.TimeoutExpired("docker", 1)
+        code, result = self.prepare("--execute")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            result["failure"], {"phase": "docker-daemon", "category": "timeout", "timedOut": True}
+        )
+        self.assertNotIn("bootstrapArgv", result)
+        self.assertTrue((Path(result["stateRoot"]) / "admission-request.json").is_file())
 
     def test_refuses_occupied_port_and_unsupported_mount(self):
         self.mock_host()
@@ -371,4 +472,15 @@ class PreparationTests(unittest.TestCase):
         code, result = self.prepare("--execute", "--https-port", "19443")
         self.assertEqual(code, 1)
         self.assertEqual(result["failure"]["category"], "invalid-configuration")
+        self.assertEqual(list(self.attempts.iterdir()), [])
+
+    def test_preparation_refuses_repeated_reviewed_input_flags(self):
+        for flag, path in (
+            ("--selection", self.selection_file),
+            ("--provider-checkout", self.checkout),
+        ):
+            with self.subTest(flag=flag):
+                code, result = self.prepare(flag, str(path))
+                self.assertEqual(code, 1)
+                self.assertEqual(result["failure"]["category"], "invalid-configuration")
         self.assertEqual(list(self.attempts.iterdir()), [])
