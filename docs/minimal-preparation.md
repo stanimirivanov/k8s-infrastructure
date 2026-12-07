@@ -246,8 +246,13 @@ PYTHON
 
 For delegation and Argo, use the exact preview array as the value of
 `"worker"` and use `[]` for `"control-plane"`. Review the original output,
-the phase, placement and every immutable reference. For each phase, run this
-offline preview from the staging checkout with absolute private paths:
+the phase, placement and every immutable reference. The staging checkout
+verifies the exact role inventories offline. The network and database asset
+checks compare their renders against the [staging inventory](../clusters/local-kind/minimal-demo/staging-images.yaml).
+The delegation and Argo inventories use the same pinned inputs as their
+previews. If the selected checkout produces a different inventory, stop and
+review the provider revision and staging catalog together. For each phase,
+run this offline preview from the staging checkout with absolute private paths:
 
 ```sh
 uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap stage-images \
@@ -257,9 +262,9 @@ uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap stage
 Review the exact attempted target and its local evidence. Approve the printed
 `inventoryDigest` after comparing the references with the selected provider's
 producer output. It binds the phase, inventory, attempt path, reviewed
-provider artifact, staging executable digest, original owner, Docker engine,
-node IDs and cluster incarnation. Pass the approved digest to a separately
-authorized execution:
+provider artifact, staging executable digest, physical attempt directory,
+original owner, Docker engine, node IDs and cluster incarnation. Pass the
+approved digest to a separately authorized execution:
 
 ```sh
 uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap stage-images \
@@ -268,24 +273,38 @@ uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap stage
 ```
 
 Execution holds the minimal-demo target lock. It rechecks the verified daemon,
-original node containers, Kubernetes identity and host budget before pulling
-a missing reference directly into the assigned capped node's CRI store. Each
-pull can run for up to 120 seconds plus its termination grace period. Each
-phase has a 900-second deadline. Already verified cache entries skip the pull.
+original node containers and their lifetimes, cluster incarnation and approved
+tooling cgroups. It records Kubernetes Node UIDs from live observations and
+compares them across pulls and earlier staging receipts. A missing reference
+is pulled directly into the assigned capped node's CRI store. Each pull can
+run for up to 120 seconds plus its termination grace period. Each phase has
+a 900-second deadline. Already verified cache entries skip the pull.
+
+The node's writable Docker `/var` volume must resolve to a native ext4
+filesystem covered by a positive image allowance in the prepared selection.
+This matters when the Docker daemon's image store and its node volumes use
+different devices. Staging checks free space before and after pulls against
+the 10 GiB floor and the per-filesystem image allowance. The allowance
+comparison uses the drop in shared filesystem free space since cold admission.
+Unrelated disk activity can affect this observation in either direction,
+and a single pull may cross the threshold before the next check.
 Use the separate network, database, delegation and Argo commands for the
 installed qualification gates.
 
 Require a private `image-staging-<phase>-<id>.json` receipt with
 `status: staged` and the observed repository and config digests for every
-assigned image. The receipt includes Docker container IDs, Kubernetes Node
-UIDs and the disposition of each image. Live qualification remains pending
-until the operation is exercised on an approved disposable target.
+assigned image. The receipt includes Docker container IDs, live Kubernetes
+Node UIDs, the last image filesystem budget observation and each image's
+disposition. Live qualification remains pending until the operation is
+exercised on an approved disposable target.
 
 For `invalid-inventory`, `inventory-changed` or `unreviewed-image-digest`,
 check the frozen producer report, the approved preview and any reported
 cache mismatch. A changed input needs a new review. For `identity-mismatch`,
-stop and compare the retained target, daemon and node records. For
-`resource-floor`, inspect the approved physical stores and tooling scope.
+stop and compare the retained attempt, tooling, daemon and node records. For
+`unsupported-storage`, verify the node's Docker volume source and the
+approved image filesystem. For `resource-floor`, compare available bytes,
+the cold baseline and the reviewed allowance, and inspect the tooling scope.
 
 Keep incomplete receipts for `timeout` or `cancelled`. A `pendingPull` records
 the image, node and retry horizon even if interruption leaves its cache

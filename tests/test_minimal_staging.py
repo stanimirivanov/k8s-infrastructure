@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -10,11 +11,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import yaml
+
 from scripts import minimal_bootstrap
 from scripts.capabilities.host_admission import observation as host
 from scripts.capabilities.host_admission import policy as admission
 from scripts.providers.local_kind import runtime, state
 from scripts.providers.local_kind.minimal_demo import bootstrap, docker, network
+from scripts.providers.local_kind.minimal_demo.argo import assets as argo_assets
+from scripts.providers.local_kind.minimal_demo.delegation import cli as delegation_cli
 from scripts.providers.local_kind.profile import (
     LABEL,
     MINIMAL_PROFILE,
@@ -30,9 +35,17 @@ SCOPE = "sha256:" + "c" * 64
 ENGINE_ID = "fixture-daemon"
 ENDPOINT = "unix:///var/run/docker.sock"
 REVISION = "d" * 40
-IMAGE = "quay.io/cilium/cilium:v1.19.0@sha256:" + "e" * 64
+RENDERED_INVENTORIES = yaml.safe_load(
+    (bootstrap.ROOT / "clusters/local-kind/minimal-demo/staging-images.yaml").read_bytes()
+)
+PHASE_INVENTORIES = {
+    **RENDERED_INVENTORIES,
+    "argo": {"control-plane": [], "worker": sorted(argo_assets.required_images())},
+    "delegation": {"control-plane": [], "worker": sorted(delegation_cli.probe_images())},
+}
+IMAGE = RENDERED_INVENTORIES["network"]["control-plane"][0]
 CONFIG = "sha256:" + "f" * 64
-REPO_DIGEST = IMAGE.split(":v")[0] + "@" + IMAGE.split("@")[1]
+REPO_DIGEST = IMAGE.split("@")[0].rsplit(":", 1)[0] + "@" + IMAGE.split("@")[1]
 INCARNATION = "10000000-0000-0000-0000-000000000001"
 
 
@@ -88,6 +101,10 @@ class ReviewedImageStagingTests(unittest.TestCase):
             "qual-staging", "default", self.attempt, MINIMAL_PROFILE, 18443
         )
         self.request = selected = request()
+        self.docker_root = self.root / "docker"
+        self.docker_root.mkdir()
+        self.stores = dict.fromkeys(("runtime", "retained", "images"), [self.docker_root])
+        self.mount_sources = {}
         selected.update(target=target.name, artifactDigest=ARTIFACT)
         selected["memory"][2]["cgroup"] = "/sys/fs/cgroup/staging.scope"
         disk_ids = {}
@@ -97,6 +114,7 @@ class ReviewedImageStagingTests(unittest.TestCase):
             item["path"] = str(path)
             info = path.stat()
             disk_ids[item["id"]] = admission.digest([BOOT, info.st_dev, info.st_ino])
+        self.filesystem_id = admission.digest([BOOT, self.root.stat().st_dev])
         self.selection = selection = {
             "version": 1,
             "providerRevision": REVISION,
@@ -119,7 +137,13 @@ class ReviewedImageStagingTests(unittest.TestCase):
             "artifactDigest": ARTIFACT,
             "target": target.name,
             "hostId": BOOT,
-            "filesystems": [{"filesystemId": admission.digest([BOOT, self.root.stat().st_dev])}],
+            "filesystems": [
+                {
+                    "filesystemId": self.filesystem_id,
+                    "incrementalBytes": 35 * GIB,
+                    "remainingBytes": 15 * GIB,
+                }
+            ],
         }
         self.write(self.attempt / "selection.json", selection)
         self.write(self.attempt / "admission-request.json", selected)
@@ -143,7 +167,10 @@ class ReviewedImageStagingTests(unittest.TestCase):
                 "hostId": BOOT,
                 "toolingCgroupIds": selection["toolingCgroupIds"],
                 "diskPhysicalIds": selection["diskPhysicalIds"],
-                "dockerStoreIds": {},
+                "dockerStoreIds": {
+                    key: [admission.digest([BOOT, path.stat().st_dev, path.stat().st_ino])]
+                    for key, (path,) in self.stores.items()
+                },
                 "admission": decision,
             },
         )
@@ -162,6 +189,9 @@ class ReviewedImageStagingTests(unittest.TestCase):
                 "target": target.name,
             }
             journals.append(item)
+            mount_source = self.docker_root / "volumes" / item["id"] / "_data"
+            mount_source.mkdir(parents=True)
+            self.mount_sources[item["id"]] = mount_source
             docker.write_receipt(directory / f"{name}.json", item, exclusive=True)
         self.journals = journals
         self.kubeconfig = json.dumps(
@@ -197,6 +227,7 @@ class ReviewedImageStagingTests(unittest.TestCase):
                 "stage": "pre-cilium",
                 "coldBootstrapQualified": True,
                 "admission": decision,
+                "memoryAccountIdentities": {"tools": SCOPE},
                 "allocatable": {
                     "cluster": target.name,
                     "incarnation": INCARNATION,
@@ -219,9 +250,9 @@ class ReviewedImageStagingTests(unittest.TestCase):
                 "kernelEvidence": self.kernel,
             },
         )
-        self.write(self.inventory, {"control-plane": [IMAGE], "worker": [IMAGE]})
+        self.write(self.inventory, PHASE_INVENTORIES["network"])
 
-    def test_preview_binds_exact_attempt_and_changed_inventory_refuses_offline(self):
+    def test_preview_binds_exact_attempt_and_requires_its_digest(self):
         self.prepare_attempt()
         before = set(self.attempt.rglob("*"))
 
@@ -233,14 +264,71 @@ class ReviewedImageStagingTests(unittest.TestCase):
             self.assertEqual(preview["nodeIds"], self.owner["nodeIds"])
             self.assertEqual(preview["incarnation"], INCARNATION)
             self.assertEqual(preview["status"], "preview")
-            self.write(self.inventory, {"control-plane": [IMAGE], "worker": [IMAGE[:-1] + "a"]})
-            code, refused = self.invoke(
-                "--execute", "--inventory-digest", preview["inventoryDigest"]
-            )
+            code, refused = self.invoke("--execute", "--inventory-digest", ARTIFACT)
 
         self.assertEqual(code, 1)
         self.assertEqual(refused["failure"]["category"], "inventory-changed")
         self.assertEqual(set(self.attempt.rglob("*")), before)
+
+    def test_preview_and_execute_refuse_well_formed_nonproducer_inventories(self):
+        self.prepare_attempt()
+        approved = json.loads(self.inventory.read_text())
+        extra = "quay.io/other/unreviewed:v1@sha256:" + "a" * 64
+        before = set(self.attempt.rglob("*"))
+
+        with patch.object(runtime, "run", side_effect=AssertionError("provider access")):
+            code, preview = self.invoke()
+            self.assertEqual(code, 0)
+            for refs in (
+                [extra, *approved["worker"][1:]],
+                approved["worker"][1:],
+                [*approved["worker"], extra],
+            ):
+                self.write(self.inventory, {**approved, "worker": refs})
+                for args in ([], ["--execute", "--inventory-digest", preview["inventoryDigest"]]):
+                    with self.subTest(worker=refs, args=args):
+                        code, result = self.invoke(*args)
+
+                        self.assertEqual(code, 1)
+                        self.assertEqual(
+                            result["failure"],
+                            {"phase": "phase-inventory", "category": "unreviewed-image-digest"},
+                        )
+        self.assertEqual(set(self.attempt.rglob("*")), before)
+
+    def test_approval_is_invalid_after_copying_attempt_to_same_path(self):
+        self.prepare_attempt()
+        with patch.object(runtime, "run", side_effect=AssertionError("provider access")):
+            code, preview = self.invoke()
+            self.assertEqual(code, 0)
+            old_attempt = self.attempt.with_name("old-attempt")
+            self.attempt.rename(old_attempt)
+            shutil.copytree(old_attempt, self.attempt)
+
+            code, result = self.invoke(
+                "--execute", "--inventory-digest", preview["inventoryDigest"]
+            )
+
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "inventory-changed")
+        self.assertEqual(list(self.attempt.glob("image-staging-*.json")), [])
+
+    def test_refuses_missing_or_contradictory_cold_tooling_identity_offline(self):
+        self.prepare_attempt()
+        receipt = bootstrap.artifact_path(self.target, "bootstrap.json")
+        cold = json.loads(receipt.read_text())
+
+        with patch.object(runtime, "run", side_effect=AssertionError("provider access")):
+            for identities in ({}, {"tools": BOOT}, []):
+                with self.subTest(identities=identities):
+                    self.write(receipt, {**cold, "memoryAccountIdentities": identities})
+                    code, result = self.invoke()
+
+                    self.assertEqual(code, 1)
+                    self.assertEqual(
+                        result["failure"],
+                        {"phase": "attempt-binding", "category": "identity-mismatch"},
+                    )
 
     def execute(self, *, phase="network"):
         code, preview = self.invoke(phase=phase)
@@ -280,7 +368,13 @@ class ReviewedImageStagingTests(unittest.TestCase):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         self.calls = []
-        self.cache = {item["id"] for item in self.journals}
+        self.cache = {
+            (journal["id"], image)
+            for journal in self.journals
+            for phase in PHASE_INVENTORIES.values()
+            for image in phase[journal["role"]]
+        }
+        self.available = 50 * GIB
         self.foreign = False
         self.replace_after_cache_read = False
         self.pull_error = None
@@ -295,9 +389,13 @@ class ReviewedImageStagingTests(unittest.TestCase):
             patch.object(host, "memory_observation", return_value={"tools": {"cgroupId": SCOPE}})
         )
         stack.enter_context(patch.object(bootstrap, "node_metrics", return_value=self.kernel))
-        stack.enter_context(patch.object(bootstrap, "physical_engine", return_value={}))
+        stack.enter_context(patch.object(bootstrap, "physical_engine", return_value=self.stores))
+        stack.enter_context(patch.object(host, "physical_filesystem"))
         stack.enter_context(
-            patch("os.statvfs", return_value=SimpleNamespace(f_bavail=20 * GIB, f_frsize=1))
+            patch(
+                "os.statvfs",
+                side_effect=lambda path: SimpleNamespace(f_bavail=self.available, f_frsize=1),
+            )
         )
 
     def provider(self, args, **kwargs):
@@ -323,6 +421,21 @@ class ReviewedImageStagingTests(unittest.TestCase):
         if args[:5] == ["docker", "--context", "default", "inspect", "--format"]:
             item = next(journal for journal in self.journals if journal["name"] == args[-1])
             return self.node(item)
+        if args[:4] == ["docker", "--host", ENDPOINT, "inspect"]:
+            self.assertEqual(args[4:-1], ["--type", "container", "--format", "{{json .Mounts}}"])
+            source = self.mount_sources[args[-1]]
+            return json.dumps(
+                [
+                    {
+                        "Type": "volume",
+                        "Destination": "/var",
+                        "Driver": "local",
+                        "Source": str(source),
+                        "Name": source.parent.name,
+                        "RW": True,
+                    }
+                ]
+            )
         if args[:4] == ["docker", "--host", ENDPOINT, "exec"]:
             return self.runtime_image(args[4], args[5:])
         raise AssertionError(f"Unexpected provider access: {args}")
@@ -386,25 +499,98 @@ class ReviewedImageStagingTests(unittest.TestCase):
     def runtime_image(self, node_id, args):
         self.assertIn(node_id, self.owner["nodeIds"].values())
         command = ["crictl", "--image-endpoint", "unix:///run/containerd/containerd.sock"]
-        image = {
-            "id": CONFIG,
-            "repoDigests": [REPO_DIGEST if not self.bad_digest else REPO_DIGEST[:-1] + "a"],
-            "repoTags": [IMAGE.split("@")[0]],
-        }
+
+        def report(image):
+            repo, tagged_digest = image.split("@")
+            digest = tagged_digest if not self.bad_digest else "sha256:" + "0" * 64
+            return {
+                "id": CONFIG,
+                "repoDigests": [repo.rsplit(":", 1)[0] + "@" + digest],
+                "repoTags": [repo],
+            }
+
         if args == [*command, "images", "-o", "json"]:
             if self.replace_after_cache_read:
                 self.foreign = True
-            return json.dumps({"images": [image] if node_id in self.cache else []})
-        if args == [*command, "inspecti", "-o", "json", IMAGE]:
-            self.assertIn(node_id, self.cache)
-            return json.dumps({"status": image})
+            return json.dumps(
+                {"images": [report(image) for node, image in self.cache if node == node_id]}
+            )
+        if args[:-1] == [*command, "inspecti", "-o", "json"]:
+            self.assertIn((node_id, args[-1]), self.cache)
+            return json.dumps({"status": report(args[-1])})
         if args[:3] == ["timeout", "--signal=TERM", "--kill-after=5s"]:
-            self.assertEqual(args[4:], [*command, "pull", IMAGE])
-            self.cache.add(node_id)
+            self.assertEqual(args[4:-1], [*command, "pull"])
+            self.cache.add((node_id, args[-1]))
             if self.pull_error:
                 raise self.pull_error
             return ""
         raise AssertionError(f"Unexpected image operation: {args}")
+
+    def test_unapproved_node_var_filesystem_cannot_pull(self):
+        self.prepare_attempt()
+        self.fake_provider()
+        original_path = host.ordinary_path
+        source = self.mount_sources["2" * 64]
+
+        def different_device(value):
+            if Path(value) == source:
+                return SimpleNamespace(
+                    stat=lambda: SimpleNamespace(st_dev=self.root.stat().st_dev + 1)
+                )
+            return original_path(value)
+
+        with patch.object(host, "ordinary_path", side_effect=different_device):
+            code, result = self.execute()
+
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            result["failure"], {"phase": "image-store", "category": "unsupported-storage"}
+        )
+        self.assertFalse(any("crictl" in args for args in self.calls))
+
+    def test_charges_shared_disk_reduction_after_a_pull(self):
+        self.prepare_attempt()
+        self.fake_provider()
+        self.cache.clear()
+        normal = self.runtime_image
+
+        def growing_pull(node, args):
+            reply = normal(node, args)
+            if "pull" in args:
+                self.available = 37 * GIB
+            return reply
+
+        with patch.object(self, "runtime_image", side_effect=growing_pull):
+            code, result = self.execute()
+
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            result["failure"], {"phase": "staging-budget", "category": "resource-floor"}
+        )
+        self.assertEqual(sum("pull" in args for args in self.calls), 1)
+        budget = result["imageFilesystemBudget"][self.filesystem_id]
+        self.assertEqual(budget["imageAllowanceBytes"], 12 * GIB)
+        self.assertEqual(budget["freeSpaceReductionBytes"], 13 * GIB)
+
+    def test_initial_receipt_is_published_after_serialization(self):
+        self.prepare_attempt()
+        self.fake_provider()
+        dump = json.dump
+        published_early = []
+
+        def observe_publication(value, stream, *args, **kwargs):
+            if value.get("status") == "in-progress" and not value["nodes"]:
+                receipt = Path(value["receipt"])
+                if receipt.exists():
+                    published_early.append(receipt)
+            return dump(value, stream, *args, **kwargs)
+
+        with patch.object(docker.json, "dump", side_effect=observe_publication):
+            code, result = self.execute()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(published_early, [])
+        self.assertEqual(json.loads(Path(result["receipt"]).read_text())["status"], "staged")
 
     def test_existing_cache_reports_actual_digests_without_pulling(self):
         self.prepare_attempt()
@@ -513,14 +699,14 @@ class ReviewedImageStagingTests(unittest.TestCase):
     def test_database_delegation_and_argo_stage_only_the_worker(self):
         self.prepare_attempt()
         self.fake_provider()
-        self.write(self.inventory, {"control-plane": [], "worker": [IMAGE]})
-
         for phase in ("database", "delegation", "argo"):
             with self.subTest(phase=phase):
+                self.write(self.inventory, PHASE_INVENTORIES[phase])
                 self.calls.clear()
                 code, result = self.execute(phase=phase)
 
                 self.assertEqual(code, 0)
                 self.assertEqual(result["phase"], phase)
+                self.assertEqual(result["images"], PHASE_INVENTORIES[phase])
                 self.assertEqual(set(result["nodes"]), {f"{self.target.name}-worker"})
                 self.assertEqual({args[4] for args in self.calls if "crictl" in args}, {"2" * 64})

@@ -21,9 +21,8 @@ from .. import lifecycle, runtime, state
 from ..capacity.cli import observations
 from ..profile import MINIMAL_PROFILE, Target, identity
 from . import bootstrap, docker, network, preparation, resource_peaks
+from .image_catalog import PHASES, ROLES, expected_images
 
-ROLES = ("control-plane", "worker")
-PHASES = {"network", "database", "delegation", "argo"}
 UID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 REFERENCE = re.compile(
     r"[a-z0-9][a-z0-9.-]*\.[a-z0-9.-]+/"
@@ -41,8 +40,6 @@ def inventory(path: Path, phase: str) -> dict[str, list[str]]:
             or not isinstance(value, dict)
             or set(value) != set(ROLES)
             or any(not isinstance(refs, list) or len(refs) > 16 for refs in value.values())
-            or not value["worker"]
-            or bool(value["control-plane"]) != (phase == "network")
         ):
             raise ValueError("Unexpected qualification image inventory or node placement")
         for refs in value.values():
@@ -55,7 +52,12 @@ def inventory(path: Path, phase: str) -> dict[str, list[str]]:
                 )
             if len(set(refs)) != len(refs):
                 raise ValueError("Repeated qualification image reference")
-        return {role: sorted(refs) for role, refs in value.items()}
+        images = {role: sorted(refs) for role, refs in value.items()}
+        if images != expected_images(phase):
+            raise failure.Failure(
+                {"phase": "phase-inventory", "category": "unreviewed-image-digest"}
+            )
+        return images
 
 
 @dataclass(frozen=True)
@@ -73,9 +75,14 @@ class Attempt:
 
 
 def private_directory(path: Path) -> os.stat_result:
-    info = normalize_state_root(path).stat()
-    preparation.verify_directory(path, info)
-    return info
+    canonical = normalize_state_root(path)
+    descriptor = os.open(canonical, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(descriptor)
+        preparation.verify_directory(path, info)
+        return info
+    finally:
+        os.close(descriptor)
 
 
 def prepared_attempt(path: Path) -> Attempt:
@@ -100,7 +107,8 @@ def prepared_attempt(path: Path) -> Attempt:
     request = preparation.request_for(selection, target)
     if preparation.private_json(path / "admission-request.json") != request:
         raise failure.IdentityMismatch("Prepared admission request changed")
-    prepared = preparation.private_json(path / "admission.json")
+    prepared = receipt_object(preparation.private_json(path / "admission.json"))
+    preparation_admission = receipt_object(prepared.get("admission"))
     target_identity = identity(target)
     expected = {
         "action": "prepare",
@@ -123,15 +131,19 @@ def prepared_attempt(path: Path) -> Attempt:
         any(prepared.get(key) != value for key, value in expected.items())
         or prepared.get("artifactVerified") is not True
         or prepared.get("liveAdmission") is not True
-        or prepared["admission"]["admitted"] is not True
-        or prepared["admission"]["requestDigest"] != expected["requestDigest"]
-        or prepared["admission"]["hostId"] != selection["hostId"]
+        or preparation_admission.get("admitted") is not True
+        or preparation_admission.get("requestDigest") != expected["requestDigest"]
+        or preparation_admission.get("hostId") != selection["hostId"]
     ):
         raise failure.IdentityMismatch("Expected admitted evidence for the prepared target")
 
     owner = state.load(target)
-    cold = preparation.private_json(bootstrap.artifact_path(target, "bootstrap.json"))
-    previous = cold["admission"]
+    cold = receipt_object(
+        preparation.private_json(bootstrap.artifact_path(target, "bootstrap.json"))
+    )
+    previous = receipt_object(cold.get("admission"))
+    cold_available(previous)
+    cold_accounts = receipt_object(cold.get("memoryAccountIdentities"))
     if (
         owner["phase"] != "provisioned"
         or owner["endpoint"] != selection["dockerEndpoint"]
@@ -147,33 +159,65 @@ def prepared_attempt(path: Path) -> Attempt:
             "providerDirty": False,
             "sourceBinding": "git-observed",
         }
-        or previous["requestDigest"] != expected["requestDigest"]
-        or previous["hostId"] != selection["hostId"]
-        or previous["admitted"] is not True
+        or previous.get("requestDigest") != expected["requestDigest"]
+        or previous.get("hostId") != selection["hostId"]
+        or previous.get("admitted") is not True
+        or any(
+            cold_accounts.get(key) != value for key, value in selection["toolingCgroupIds"].items()
+        )
     ):
         raise failure.IdentityMismatch("Cold bootstrap differs from approved preparation")
-    bootstrap.check_allocatable(cold["allocatable"], target, owner["incarnation"])
+    allocatable = receipt_object(cold.get("allocatable"))
+    for node in receipt_object(allocatable.get("nodes")).values():
+        receipt_object(node)
+    bootstrap.check_allocatable(allocatable, target, owner["incarnation"])
     journals = read_journals(target)
     bootstrap.verify_journals(target, owner, journals)
     if (
-        journals != cold["nodes"]
-        or {row["name"]: row["id"] for row in journals} != owner["nodeIds"]
+        journals != cold.get("nodes")
         or any(
-            row["name"] != f"{target.name}-{row['role']}"
+            row.get("role") != role
+            or row["name"] != f"{target.name}-{role}"
+            or not isinstance(row.get("id"), str)
             or not re.fullmatch(r"[a-f0-9]{64}", row["id"])
-            for row in journals
+            for role, row in zip(ROLES, journals, strict=True)
         )
+        or {row["name"]: row["id"] for row in journals} != owner["nodeIds"]
         or not isinstance(owner["incarnation"], str)
         or not UID.fullmatch(owner["incarnation"])
     ):
         raise failure.IdentityMismatch("Cold-bootstrap journal or node identity differs")
+    kernel = receipt_object(cold.get("kernelEvidence"))
+    if set(kernel) != set(owner["nodeIds"]) or any(
+        not isinstance(receipt_object(row).get(field), str)
+        for row in kernel.values()
+        for field in ("id", "startedAt", "cgroupIdentity")
+    ):
+        raise failure.IdentityMismatch("Invalid cold-kernel evidence")
+    preparation.verify_directory(path, directory_info)
     return Attempt(target, directory_info, selection, request, prepared, owner, cold, journals)
+
+
+def receipt_object(value: object) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError("Malformed private staging evidence")
+    return value
 
 
 def read_journals(target: Target) -> list[dict]:
     directory = bootstrap.artifact_path(target, "bounded-docker")
     private_directory(directory)
-    return [preparation.private_json(directory / f"{target.name}-{role}.json") for role in ROLES]
+    journals = [
+        receipt_object(preparation.private_json(directory / f"{target.name}-{role}.json"))
+        for role in ROLES
+    ]
+    if any(
+        not isinstance(row.get(field), str)
+        for row in journals
+        for field in ("name", "nonce", "target", "phase")
+    ):
+        raise ValueError("Invalid private node journal")
+    return journals
 
 
 def stage_images(
@@ -188,6 +232,13 @@ def stage_images(
             "action": "stage-images",
             "phase": phase,
             "stateRoot": str(attempt),
+            "attemptDirectoryId": digest(
+                [
+                    selected.selection["hostId"],
+                    selected.directory_info.st_dev,
+                    selected.directory_info.st_ino,
+                ]
+            ),
             **identity(selected.target),
             "providerRevision": selected.selection["providerRevision"],
             "artifactDigest": selected.selection["artifactDigest"],
@@ -242,23 +293,110 @@ def verify_live(attempt: Attempt, expected_uids: dict | None = None) -> dict[str
     return uids
 
 
-def verify_staging_budget(attempt: Attempt) -> None:
-    """Check that the execution still uses the reviewed physical stores and scope."""
+def cold_available(decision: dict) -> dict[str, int]:
+    """Recover the pre-reservation free bytes from the cold admission observation."""
+    filesystems = decision.get("filesystems")
+    if not isinstance(filesystems, list) or not filesystems:
+        raise ValueError("Missing cold disk evidence")
+    available = {}
+    for value in filesystems:
+        row = receipt_object(value)
+        filesystem = row.get("filesystemId")
+        incremental, remaining = row.get("incrementalBytes"), row.get("remainingBytes")
+        if (
+            not isinstance(filesystem, str)
+            or not preparation.DIGEST.fullmatch(filesystem)
+            or filesystem in available
+            or type(incremental) is not int
+            or incremental < 0
+            or type(remaining) is not int
+            or remaining < 10 * GIB
+        ):
+            raise ValueError("Invalid cold disk evidence")
+        available[filesystem] = incremental + remaining
+    return available
+
+
+def verify_node_image_store(attempt: Attempt, journal: dict, roots: list[Path]) -> int:
+    """Resolve the kind node's writable /var volume on the Docker host."""
+    mounts = json.loads(
+        network.docker_at_endpoint(
+            attempt.selection["dockerEndpoint"],
+            ["inspect", "--type", "container", "--format", "{{json .Mounts}}", journal["id"]],
+        )
+    )
+    if not isinstance(mounts, list) or any(
+        not isinstance(row, dict) or not isinstance(row.get("Destination"), str) for row in mounts
+    ):
+        raise ValueError("Malformed node volume inventory")
+    containerd = Path("/var/lib/containerd")
+    candidates = [
+        row
+        for row in mounts
+        if containerd.is_relative_to(Path(row["Destination"]))
+        or Path(row["Destination"]).is_relative_to(containerd)
+    ]
+    if len(candidates) != 1:
+        raise ValueError("Expected one native kind /var mount for containerd")
+    mount = candidates[0]
+    name, source = mount.get("Name"), mount.get("Source")
+    if (
+        mount["Destination"] != "/var"
+        or mount.get("Type") != "volume"
+        or mount.get("Driver") != "local"
+        or mount.get("RW") is not True
+        or not isinstance(name, str)
+        or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name)
+        or not isinstance(source, str)
+        or not any(Path(source) == root / "volumes" / name / "_data" for root in roots)
+    ):
+        raise ValueError("Expected the Docker-owned local kind volume")
+    path = host.ordinary_path(source)
+    host.physical_filesystem(path)
+    return path.stat().st_dev
+
+
+def verify_staging_budget(attempt: Attempt, result: dict) -> None:
+    """Check the reviewed physical stores, aggregate disk guard and tooling scope."""
     target, selection, request = attempt.target, attempt.selection, attempt.request
     boot = selection["hostId"]
     preparation.verify_scope(selection, host.memory_observation(request))
     stores = bootstrap.physical_engine(target, selection["dockerEndpoint"])
     bootstrap.verify_stores(request, None, stores)
+    paths = {item["id"]: host.ordinary_path(item["path"]) for item in request["disk"]}
     if (
-        preparation.store_ids(boot, stores) != attempt.admission["dockerStoreIds"]
-        or {
-            item["id"]: preparation.physical_id(boot, host.ordinary_path(item["path"]))
-            for item in request["disk"]
-        }
+        preparation.store_ids(boot, stores) != attempt.admission.get("dockerStoreIds")
+        or {key: preparation.physical_id(boot, path) for key, path in paths.items()}
         != selection["diskPhysicalIds"]
     ):
         raise failure.IdentityMismatch("Reviewed disk identity changed")
-    network.disk_floor(request, boot, attempt.cold["admission"])
+    allowance: dict[int, int] = {}
+    for item in request["disk"]:
+        if item["category"] == "images" and item["limitBytes"] > 0:
+            device = paths[item["id"]].stat().st_dev
+            allowance[device] = allowance.get(device, 0) + item["limitBytes"]
+    with failure.phase("image-store", "unsupported-storage"):
+        image_devices = {
+            verify_node_image_store(attempt, journal, stores["retained"])
+            for journal in attempt.journals
+        }
+        if not image_devices <= allowance.keys():
+            raise ValueError("Kind node image store has no approved image filesystem account")
+    decision = attempt.cold["admission"]
+    available = network.disk_floor(request, boot, decision)
+    baseline = cold_available(decision)
+    budgets = {}
+    for device in image_devices:
+        filesystem = digest([boot, device])
+        budgets[filesystem] = {
+            "coldAvailableBytes": baseline[filesystem],
+            "currentAvailableBytes": available[filesystem],
+            "imageAllowanceBytes": allowance[device],
+            "freeSpaceReductionBytes": max(0, baseline[filesystem] - available[filesystem]),
+        }
+    result["imageFilesystemBudget"] = budgets
+    if any(row["freeSpaceReductionBytes"] > row["imageAllowanceBytes"] for row in budgets.values()):
+        raise ValueError("Shared filesystem reduction exceeds the reviewed image allowance")
     if host.mem_available() < 4 * GIB:
         raise ValueError("Host memory fell below the reviewed floor")
 
@@ -282,7 +420,7 @@ def execute(attempt: Attempt, result: dict) -> dict:
                 startedAt=int(time.time()),
                 nodes={},
             )
-            docker.write_receipt(path, result, exclusive=True)
+            docker.write_receipt(path, result)
             run_stage(attempt, result, path, directory)
         finally:
             os.close(descriptor)
@@ -300,7 +438,7 @@ def run_stage(attempt: Attempt, result: dict, path: Path, directory: os.stat_res
                         preparation.verify_directory(attempt.target.state_root, directory)
                         result["kubernetesNodeUids"] = verify_live(attempt)
                     with failure.phase("staging-budget", "resource-floor"):
-                        verify_staging_budget(attempt)
+                        verify_staging_budget(attempt, result)
                     with failure.phase("prior-phase-receipts", "private-evidence-unavailable"):
                         retry_after = earlier_pull_deadline(attempt, result, path)
                     stage_inventory(attempt, result, path, directory, retry_after=retry_after)
@@ -346,13 +484,14 @@ def in_cache(attempt: Attempt, journal: dict, image: str) -> bool:
 def earlier_pull_deadline(attempt: Attempt, result: dict, path: Path) -> int:
     """Retain prior evidence and detect an in-node pull that may still run."""
     latest = 0
+    phase_pattern = "|".join(PHASES)
     for prior in attempt.target.state_root.glob("image-staging-*.json"):
         if prior.name == path.name or not re.fullmatch(
-            r"image-staging-(network|database|delegation|argo)-[0-9a-f]{16}\.json", prior.name
+            rf"image-staging-({phase_pattern})-[0-9a-f]{{16}}\.json", prior.name
         ):
             continue
         runtime.remaining_timeout()
-        previous = preparation.private_json(prior)
+        previous = receipt_object(preparation.private_json(prior))
         if (
             previous.get("nonce") != result["nonce"]
             or previous.get("incarnation") != result["incarnation"]
@@ -363,8 +502,11 @@ def earlier_pull_deadline(attempt: Attempt, result: dict, path: Path) -> int:
             and previous["kubernetesNodeUids"] != result["kubernetesNodeUids"]
         ):
             raise failure.IdentityMismatch("Kubernetes node identity changed since earlier staging")
-        if pending := previous.get("pendingPull"):
-            latest = max(latest, pending["retryAfterMonotonic"])
+        if "pendingPull" in previous:
+            pending = receipt_object(previous["pendingPull"]).get("retryAfterMonotonic")
+            if type(pending) is not int or pending < 0:
+                raise ValueError("Invalid pending-pull deadline")
+            latest = max(latest, pending)
     return latest
 
 
@@ -389,7 +531,7 @@ def stage_inventory(
                         {"phase": "image-pull", "category": "earlier-pull-pending"}
                     )
                 with failure.phase("staging-budget", "resource-floor"):
-                    verify_staging_budget(attempt)
+                    verify_staging_budget(attempt, result)
                 with failure.phase("live-identity", "identity-mismatch"):
                     preparation.verify_directory(target.state_root, directory)
                     verify_live(attempt, result["kubernetesNodeUids"])
@@ -401,11 +543,14 @@ def stage_inventory(
             result["nodes"].setdefault(node, {})[image] = observed
             result.pop("pendingPull", None)
             docker.write_receipt(path, result)
+            if not cached:
+                with failure.phase("staging-budget", "resource-floor"):
+                    verify_staging_budget(attempt, result)
     with failure.phase("live-identity", "identity-mismatch"):
         preparation.verify_directory(target.state_root, directory)
         verify_live(attempt, result["kubernetesNodeUids"])
     with failure.phase("staging-budget", "resource-floor"):
-        verify_staging_budget(attempt)
+        verify_staging_budget(attempt, result)
 
 
 def pull_image(attempt: Attempt, journal: dict, image: str, result: dict, path: Path) -> None:

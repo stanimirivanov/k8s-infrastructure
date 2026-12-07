@@ -801,8 +801,13 @@ def image_command(
         return runtime.command(
             target, ["docker", "--context", target.docker_context, "exec", node_id, *args]
         )
+    return docker_at_endpoint(endpoint, ["exec", node_id, *args])
+
+
+def docker_at_endpoint(endpoint: str, args: list[str]) -> str:
+    """Run a bounded command against the previously verified physical daemon."""
     return checked_output(
-        ["docker", "--host", endpoint, "exec", node_id, *args],
+        ["docker", "--host", endpoint, *args],
         ROOT,
         env={"PATH": os.environ.get("PATH", os.defpath)},
         timeout=runtime.remaining_timeout(130),
