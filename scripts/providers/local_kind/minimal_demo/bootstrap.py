@@ -88,6 +88,16 @@ def validate_engine(info: dict) -> None:
         )
 
 
+def listener_available(target: Target) -> None:
+    if target.https_port is not None:
+        # Docker still has to acquire this exact binding at the first start.
+        with socket.socket() as listener:
+            try:
+                listener.bind(("127.0.0.1", target.https_port))
+            except OSError as error:
+                raise ValueError("Reviewed loopback HTTPS port is unavailable") from error
+
+
 def cached_image(target: Target) -> None:
     image = load_profile(name=target.profile)["nodeImage"]
     result = json.loads(
@@ -200,13 +210,7 @@ def _create(
     with failure.phase("prerequisites", "missing-prerequisite"):
         endpoint = runtime.prerequisites(target, creating=True)
         versions = runtime.tools(target)
-        if target.https_port is not None:
-            # Docker still has to acquire this exact binding at the first start.
-            with socket.socket() as listener:
-                try:
-                    listener.bind(("127.0.0.1", target.https_port))
-                except OSError as error:
-                    raise ValueError("Reviewed loopback HTTPS port is unavailable") from error
+        listener_available(target)
     with failure.phase("cached-node-image", "missing-prerequisite"):
         cached_image(target)
     from ..lifecycle import source_identity
@@ -880,7 +884,7 @@ def _down(target: Target) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("create", "qualify", "down", "source-digest"))
+    parser.add_argument("action", choices=("create", "qualify", "down", "source-digest", "prepare"))
     parser.add_argument("--consumer")
     parser.add_argument("--docker-context")
     parser.add_argument("--state-root", type=Path)
@@ -888,9 +892,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--request", type=Path)
     parser.add_argument("--host-id")
     parser.add_argument("--confirm-delete")
+    parser.add_argument("--selection", type=Path, action="append")
+    parser.add_argument("--provider-checkout", type=Path, action="append")
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.action == "prepare":
+            from .preparation import prepare
+
+            if (
+                len(args.selection or ()) != 1
+                or len(args.provider_checkout or ()) != 1
+                or any(
+                    value is not None
+                    for value in (
+                        args.consumer,
+                        args.docker_context,
+                        args.state_root,
+                        args.https_port,
+                        args.request,
+                        args.host_id,
+                        args.confirm_delete,
+                    )
+                )
+            ):
+                raise ValueError("Preparation requires one selection and its provider checkout")
+            result = prepare(args.selection[0], args.provider_checkout[0], execute=args.execute)
+            print(json.dumps(result, indent=2))
+            return int(args.execute and not result["liveAdmission"])
+        if args.selection is not None or args.provider_checkout is not None:
+            raise ValueError("Selection and provider checkout are preparation inputs")
         if args.action == "source-digest":
             print(source_digest())
             return 0
