@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
                 rendered_bounds,
                 required_images,
             )
+            from ...providers.local_kind.minimal_demo.image_catalog import verify_rendered_images
 
             assets = download()
             with tempfile.TemporaryDirectory(prefix="database-assets-") as directory:
@@ -49,10 +50,12 @@ def main(argv: list[str] | None = None) -> int:
                     "qual-validation", "local-engine", Path(directory), MINIMAL_PROFILE, 18444
                 )
                 minimal_groups = render(minimal, assets)
+                minimal_images = required_images(minimal_groups)
+                verify_rendered_images("database", minimal_images)
                 print(
                     json.dumps(
                         {
-                            "minimalDemoRequiredImages": required_images(minimal_groups),
+                            "minimalDemoRequiredImages": minimal_images,
                             "minimalDemoResourceEnvelope": rendered_bounds(minimal, minimal_groups),
                         },
                         sort_keys=True,

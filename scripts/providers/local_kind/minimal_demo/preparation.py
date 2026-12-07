@@ -55,9 +55,10 @@ def unique_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return value
 
 
-def private_selection(path: Path) -> dict[str, Any]:
+def private_json(path: Path, *, limit: int = 65536) -> Any:
+    """Read bounded, unshared, operator-owned private JSON."""
     if not path.is_absolute() or path.resolve(strict=True) != path:
-        raise ValueError("Expected a canonical private selection path")
+        raise ValueError("Expected a canonical private input path")
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         metadata = os.fstat(stream.fileno())
         if (
@@ -66,11 +67,15 @@ def private_selection(path: Path) -> dict[str, Any]:
             or metadata.st_mode & 0o077
             or metadata.st_nlink != 1
         ):
-            raise ValueError("Expected a private ordinary selection file")
-        data = stream.read(65537)
-    if len(data) > 65536:
-        raise ValueError("Selection exceeds its size limit")
-    value = json.loads(data, object_pairs_hook=unique_keys)
+            raise ValueError("Expected a private ordinary input file")
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Private input exceeds its size limit")
+    return json.loads(data, object_pairs_hook=unique_keys)
+
+
+def private_selection(path: Path) -> dict[str, Any]:
+    value = private_json(path)
     if (
         not isinstance(value, dict)
         or set(value) != SELECTION_FIELDS

@@ -41,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "asset-check":
             import tempfile
 
+            from ...providers.local_kind.minimal_demo.image_catalog import verify_rendered_images
+
             assets = download()
             with tempfile.TemporaryDirectory(prefix="network-assets-") as directory:
                 for profile in (*NETWORK_PROFILES, MINIMAL_PROFILE):
@@ -52,12 +54,14 @@ def main(argv: list[str] | None = None) -> int:
                         from . import resources
                         from .fixtures import workloads
 
+                        minimal_images = resources.required_images(
+                            resources.controllers(documents), workloads(target)
+                        )
+                        verify_rendered_images("network", minimal_images)
                         print(
                             json.dumps(
                                 {
-                                    "minimalDemoRequiredImages": resources.required_images(
-                                        resources.controllers(documents), workloads(target)
-                                    ),
+                                    "minimalDemoRequiredImages": minimal_images,
                                     "minimalDemoResourceEnvelope": resources.rendered_bounds_with_envelopes(
                                         scheduler_envelopes(target), documents
                                     ),

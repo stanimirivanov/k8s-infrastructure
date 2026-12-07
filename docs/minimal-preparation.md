@@ -8,7 +8,8 @@
   host and Docker and writes a new private attempt.
 - Review the attempt and approve the pinned bootstrap invocation separately.
   Keep the selection, generated admission request and receipt together.
-- A failed, interrupted or repeated check leaves prior attempt files intact.
+- Stage each reviewed qualification phase separately on the original owned
+  nodes. Failed, interrupted and repeated operations preserve prior evidence.
 
 ## Prerequisites and reviewed values
 
@@ -198,6 +199,119 @@ performs its own live resource admission before reserving ownership. The
 operator's recheck binds the observed daemon and physical directory identities
 at handoff. The historical `qualify` command does not accept a preparation
 receipt and does not enforce those reviewed identities itself.
+
+## Stage reviewed images
+
+Run `stage-images` from the checkout containing the staging command after a
+successful cold bootstrap. Keep the bootstrap and capability gates in the
+reviewed provider checkout identified in the preparation receipt. This lets
+staging use the prepared attempt at the historical FleetIQ book pin. Use the
+same private attempt, bounded tooling cgroup and approved Docker daemon and
+physical stores throughout.
+
+For each phase, capture the inventory produced by the **reviewed provider
+checkout**. Keep the producer output and the extracted inventory in the
+private attempt. The asset checks download and verify public release
+manifests and charts. Run those checks in the approved preparation window.
+
+| Phase | Existing producer | Inventory field |
+|:--|:--|:--|
+| `network` | `make network-asset-check` | `minimalDemoRequiredImages` |
+| `database` | `make database-asset-check` | `minimalDemoRequiredImages` |
+| `delegation` | [`scripts.minimal_delegation qualify` preview](minimal-delegation.md#disposable-qualification-and-evidence) | `workerProbeImages` |
+| `argo` | [`scripts.minimal_argo install` preview](minimal-argo-lifecycle.md#preview-and-execute) | `requiredWorkerImages` |
+
+For network and database, copy the field's role-indexed JSON object verbatim
+into the inventory file. This example extracts it from the JSON line in
+`$report`, preserving the remaining producer output in its original file.
+Use one fresh mode-`0600` inventory file per phase.
+
+```sh
+umask 077
+python3 -B - "$report" "$inventory" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+reports = [
+    json.loads(line)
+    for line in Path(sys.argv[1]).read_text().splitlines()
+    if line.startswith('{"minimalDemoRequiredImages":')
+]
+assert len(reports) == 1, "Expected one asset-check inventory"
+with Path(sys.argv[2]).open("x") as handle:
+    json.dump(reports[0]["minimalDemoRequiredImages"], handle, indent=2)
+PYTHON
+```
+
+For delegation and Argo, use the exact preview array as the value of
+`"worker"` and use `[]` for `"control-plane"`. Review the original output,
+the phase, placement and every immutable reference. The staging checkout
+verifies the exact role inventories offline. The network and database asset
+checks compare their renders against the [staging inventory](../clusters/local-kind/minimal-demo/staging-images.yaml).
+The delegation and Argo inventories use the same pinned inputs as their
+previews. If the selected checkout produces a different inventory, stop and
+review the provider revision and staging catalog together. For each phase,
+run this offline preview from the staging checkout with absolute private paths:
+
+```sh
+uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap stage-images \
+  --state-root "$attempt" --phase "$phase" --inventory "$inventory"
+```
+
+Review the exact attempted target and its local evidence. Approve the printed
+`inventoryDigest` after comparing the references with the selected provider's
+producer output. It binds the phase, inventory, attempt path, reviewed
+provider artifact, staging executable digest, physical attempt directory,
+original owner, Docker engine, node IDs and cluster incarnation. Pass the
+approved digest to a separately authorized execution:
+
+```sh
+uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap stage-images \
+  --state-root "$attempt" --phase "$phase" --inventory "$inventory" \
+  --inventory-digest "$reviewed_inventory_digest" --execute
+```
+
+Execution holds the minimal-demo target lock. It rechecks the verified daemon,
+original node containers and their lifetimes, cluster incarnation and approved
+tooling cgroups. It records Kubernetes Node UIDs from live observations and
+compares them across pulls and earlier staging receipts. A missing reference
+is pulled directly into the assigned capped node's CRI store. Each pull can
+run for up to 120 seconds plus its termination grace period. Each phase has
+a 900-second deadline. Already verified cache entries skip the pull.
+
+The node's writable Docker `/var` volume must resolve to a native ext4
+filesystem covered by a positive image allowance in the prepared selection.
+This matters when the Docker daemon's image store and its node volumes use
+different devices. Staging checks free space before and after pulls against
+the 10 GiB floor and the per-filesystem image allowance. The allowance
+comparison uses the drop in shared filesystem free space since cold admission.
+Unrelated disk activity can affect this observation in either direction,
+and a single pull may cross the threshold before the next check.
+Use the separate network, database, delegation and Argo commands for the
+installed qualification gates.
+
+Require a private `image-staging-<phase>-<id>.json` receipt with
+`status: staged` and the observed repository and config digests for every
+assigned image. The receipt includes Docker container IDs, live Kubernetes
+Node UIDs, the last image filesystem budget observation and each image's
+disposition. Live qualification remains pending until the operation is
+exercised on an approved disposable target.
+
+For `invalid-inventory`, `inventory-changed` or `unreviewed-image-digest`,
+check the frozen producer report, the approved preview and any reported
+cache mismatch. A changed input needs a new review. For `identity-mismatch`,
+stop and compare the retained attempt, tooling, daemon and node records. For
+`unsupported-storage`, verify the node's Docker volume source and the
+approved image filesystem. For `resource-floor`, compare available bytes,
+the cold baseline and the reviewed allowance, and inspect the tooling scope.
+
+Keep incomplete receipts for `timeout` or `cancelled`. A `pendingPull` records
+the image, node and retry horizon even if interruption leaves its cache
+outcome unknown. An approved retry repeats the same invocation, verifies the
+live target again and writes a new receipt. It can reuse any verified cache
+entries. If an earlier pull may still be running, an `earlier-pull-pending`
+refusal blocks further pulls until the earlier receipt's `retryAfter` time.
 
 ## Diagnose a refusal
 

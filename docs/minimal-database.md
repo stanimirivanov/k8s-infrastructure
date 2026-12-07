@@ -37,17 +37,9 @@ connection pool, and backup/restore acceptance remain deployment-owned.
 
 Review the [database asset pins](../clusters/local-kind/isolated-network-local/database/releases.json)
 and run `make database-asset-check` to verify the public assets and rendered
-provider inventory. The `minimalDemoRequiredImages` field lists the images this
-gate needs. In a separately authorized preparation window, stage each listed
-image into the Kubernetes CRI on the owned worker. Obtain
-the worker's immutable container ID from the matching cold-bootstrap receipt.
-Use one digest-qualified image per invocation and charge staging to the approved
-image and tooling budgets. For example:
-
-```sh
-docker --context default exec "<owned-worker-id>" \
-  crictl --image-endpoint unix:///run/containerd/containerd.sock pull "<image-ref>"
-```
+provider inventory. Use its `minimalDemoRequiredImages` field with the
+[reviewed database staging procedure](minimal-preparation.md#stage-reviewed-images)
+to stage the five required controller images on the original worker.
 
 ## Commands
 
