@@ -10,6 +10,8 @@ Status: installed qualification requires separate authorization for the selected
   Workflow admission and waits for the actual owned Pods to terminate.
 - Resume one controller at a time within the worker envelope. Keep the private
   receipt and use its phase to recover an interrupted operation.
+- Use `cycle` to measure an approved disposable suspend and resume, then run
+  teardown under a separate approval.
 
 ## Ownership and prerequisites
 
@@ -110,26 +112,59 @@ consumer resources in place while recovering.
 
 ## Disposable lifecycle and peak qualification
 
-Use a separately approved `qual-` target. Complete a dormant install and an
-initial explicit resume. Run the [resource peak collector](minimal-resource-peaks.md)
-in its admitted tooling cgroup before another suspend/resume cycle. Use the
-same original admission request, source and host boot digest. One bounded
-choice for a 10-minute cycle uses `--duration-seconds 600 --interval-seconds 10`.
-Confirm the collection window covers both operations
-and retain its private JSONL receipt. Record actual controller termination and
-restoration with separately approved `suspend` and `resume` invocations.
+Use a separately approved `qual-` target from [host preparation](minimal-preparation.md)
+with a successful cold bootstrap and the provider capability gates. Keep the
+private selection, original admission request, cold receipt and owner journals.
+Use the [FleetIQ namespace and delegation selection](https://github.com/stanimirivanov/fleetiq-deploy/issues/194)
+when following its demo book. Store that public delegation as a mode-`0600`
+JSON file. Require a successful [Argo staging receipt](minimal-preparation.md#stage-reviewed-images),
+a dormant install, and a separately approved initial resume of all nine
+controllers on the original worker. Keep the cluster, release Workflows and
+Application intent quiescent throughout the measured cycle.
 
-Compare the captured cycle from the same admitted tooling cgroup. The
-qualification action reads the current target and the captured receipts:
+From the coordination checkout, preview with the original attempt and exact
+selection. This reads local evidence and gives the lower bound for the window.
+Run the bootstrap, installation and initial resume from the reviewed provider
+checkout recorded at preparation. The coordinator uses a private copy of that
+exact Git revision and the matching locked Python dependencies for the native
+collector, lifecycle and qualifier. For the [FleetIQ book](fleetiq-demo-target-contract.md),
+that revision remains `db9f01b7db30a4a72581781af35c04f38f9a1ec7`.
 
 ```sh
-uv run --locked --offline python -m scripts.minimal_argo qualify \
-  --consumer qual-argo-01 --docker-context default --state-root /private/state \
-  --https-port 18443 --delegation /private/argo-delegation.json \
-  --request /private/minimal-request.json --host-id sha256:CURRENT_BOOT_DIGEST \
-  --peak-receipt /private/state/.local/qual-argo-01.peaks.jsonl \
-  --confirm-target qual-argo-01-local --execute
+uv run --locked --offline --no-sync python -B -m scripts.minimal_argo cycle \
+  --consumer qual-argo-01 --docker-context default --state-root "$attempt" \
+  --https-port 18443 --delegation "$delegation" --staging-receipt "$argo_staging"
 ```
+
+The 600-second default allows two 120-second actions, three 30-second status
+reads, two 30-second approvals, and opening and closing sample margins at the
+10-second interval. Adjust `--duration-seconds`, `--interval-seconds`,
+`--timeout-seconds` and `--approval-seconds` together. The collector's normal
+cadence limits still apply. Preflight, collector setup and finalization,
+qualification, and process cleanup have separate bounds. The source copy
+and receipts use the original preparation allocation. The coordinator removes
+its temporary provider copy when it exits normally and retains the receipts.
+
+After approval for the exact target and plan, repeat the invocation inside the
+admitted tooling cgroup with `--cycle-digest "$reviewed_cycle_digest"`,
+`--confirm-target qual-argo-01-local` and `--execute`. Keep standard input
+available for the two prompts. Enter `suspend <approvalDigest>` at the first
+prompt after reviewing the target, original lifecycle and completed opening
+sample. The second prompt appears only after observed suspension. Review the
+new lifecycle receipt and enter `resume <approvalDigest>` once its separate
+approval is granted. Press Ctrl-C or end input to cancel. Native lifecycle
+checks confirm quiescence and the approved receipt under the target lock
+before each mutation. A missing approval, stale identity or inadequate
+remaining window leaves the operation at its last observed phase.
+
+The coordinator waits for the full native sampling cadence, including samples
+started after observed resume, and calls the existing `qualify` action. It
+writes a private `<target>.argo-cycle.<cycleId>.json` with the original
+lifecycle receipt, phase checkpoints and the linked peak JSONL and native
+qualification receipt. The outcome is `qualified` only when the exact native
+qualifier succeeds. Use `scripts.minimal_argo qualify` from the reviewed
+provider checkout to recheck a completed receipt with the same original
+request and host boot digest.
 
 Qualification checks the complete requested sampling cadence and recomputes
 native summaries from the raw measurements. It requires witnessed controller
@@ -149,3 +184,37 @@ completion, incomplete relevant native evidence, breached pressure floors or
 stale target evidence blocks the scoped result. All receipts carry
 `installedAcceptance: false`. Keep the private qualification receipt with
 the lifecycle and peak receipts.
+
+
+## Interrupted cycles and teardown evidence
+
+Keep the cycle JSON, peak prefix and native receipts on refusal, cancellation,
+timeout or interrupted lifecycle. Compare `step`, `pendingAction`,
+`originalLifecycle` and `latestLifecycle` against the native `status` read
+from the original provider checkout. An `incomplete` peak window can contain
+valid samples and still lack the required cadence or final identity checks.
+If `requiresLifecycleInspection` is true, use the [recovery procedure](#recovery)
+and exact-target approval for any further lifecycle action. Review a new
+cycle while the original installation is again observed running.
+
+Record the live qualification and owned retirement on one approved target.
+Before the separate teardown approval, privately inspect the immutable
+control-plane and worker container IDs from the original journals, their
+owned Docker volumes, plus the IDs of reviewed unrelated containers, images,
+volumes or shared networks on the same daemon. Use explicit Docker context and
+bounded reads. Retain the successful cold-bootstrap receipt separately before
+its live path is updated to the teardown tombstone. From the original provider
+checkout, after exact deletion approval, run:
+
+```sh
+uv run --locked --offline --no-sync python -B -m scripts.minimal_bootstrap down \
+  --consumer qual-argo-01 --docker-context default --state-root "$attempt" \
+  --https-port 18443 --confirm-delete qual-argo-01-local --execute
+```
+
+Keep the `phase: removed` receipt and owner tombstone. Recheck that the exact
+journaled nodes and their owned disposable volumes are gone, that the target
+label selects no containers, and that the reviewed unrelated identities are
+unchanged. Keep the observations private beside the cycle receipt. Live
+acceptance, including these teardown checks, remains pending for the
+[approved FleetIQ clean-target run](https://github.com/stanimirivanov/fleetiq-deploy/issues/195).

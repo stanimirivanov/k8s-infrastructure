@@ -13,11 +13,11 @@ from unittest.mock import patch
 
 import yaml
 
-from scripts import minimal_bootstrap
+from scripts import delegated_argo_config, minimal_argo, minimal_bootstrap
 from scripts.capabilities.host_admission import observation as host
 from scripts.capabilities.host_admission import policy as admission
 from scripts.providers.local_kind import runtime, state
-from scripts.providers.local_kind.minimal_demo import bootstrap, docker, network
+from scripts.providers.local_kind.minimal_demo import bootstrap, docker, network, preparation
 from scripts.providers.local_kind.minimal_demo.argo import assets as argo_assets
 from scripts.providers.local_kind.minimal_demo.delegation import cli as delegation_cli
 from scripts.providers.local_kind.profile import (
@@ -251,6 +251,84 @@ class ReviewedImageStagingTests(unittest.TestCase):
             },
         )
         self.write(self.inventory, PHASE_INVENTORIES["network"])
+
+    def cycle_args(self):
+        self.prepare_attempt()
+        self.fake_provider()
+        self.write(self.inventory, PHASE_INVENTORIES["argo"])
+        code, staged = self.execute(phase="argo")
+        self.assertEqual(code, 0)
+        delegation = self.attempt / "delegation.json"
+        self.write(
+            delegation,
+            {
+                "consumer": self.target.consumer,
+                "workloadNamespaces": [f"{self.target.consumer}-app"],
+                "approvedTemplates": ["release-template"],
+            },
+        )
+        selected = delegated_argo_config.load_delegation(delegation, self.target)
+        original = {
+            **minimal_argo.binding(self.target, selected, self.owner),
+            "sourceArtifactDigest": ARTIFACT,
+            "installation": INCARNATION,
+            "phase": "running",
+            "history": {"prior": "retained"},
+        }
+        self.write(minimal_argo.receipt_path(self.target), original)
+        (self.root / "reviewed-provider").mkdir()
+        self.enterContext(patch.object(preparation, "reviewed_checkout"))
+        return [
+            "cycle",
+            "--consumer",
+            self.target.consumer,
+            "--docker-context",
+            "default",
+            "--state-root",
+            str(self.attempt),
+            "--https-port",
+            "18443",
+            "--delegation",
+            str(delegation),
+            "--staging-receipt",
+            staged["receipt"],
+        ], original
+
+    def invoke_cycle(self, args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = minimal_argo.main(args)
+        return code, json.loads(output.getvalue())
+
+    def test_cycle_preview_binds_original_receipts_and_refuses_a_stale_approval(self):
+        args, original = self.cycle_args()
+        before = set(self.attempt.rglob("*"))
+        with patch.object(runtime, "run", side_effect=AssertionError("provider access")):
+            code, preview = self.invoke_cycle(args)
+            self.assertEqual(code, 0)
+            self.assertEqual(preview["providerRevision"], REVISION)
+            self.assertEqual(preview["artifactDigest"], ARTIFACT)
+            self.assertEqual(preview["originalLifecycleDigest"], admission.digest(original))
+            self.assertEqual(preview["ownerNonce"], self.owner["nonce"])
+            self.assertEqual(preview["incarnation"], INCARNATION)
+            self.assertEqual(preview["execution"], "not-performed")
+            self.write(
+                minimal_argo.receipt_path(self.target),
+                {**original, "history": {"changed": "different"}},
+            )
+            code, refused = self.invoke_cycle(
+                [
+                    *args,
+                    "--execute",
+                    "--confirm-target",
+                    self.target.name,
+                    "--cycle-digest",
+                    preview["cycleDigest"],
+                ]
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(refused["failure"]["category"], "cycle-changed")
+        self.assertEqual(set(self.attempt.rglob("*")), before)
 
     def test_preview_binds_exact_attempt_and_requires_its_digest(self):
         self.prepare_attempt()
