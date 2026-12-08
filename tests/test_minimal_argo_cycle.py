@@ -1,18 +1,79 @@
 """Exercise bounded coordination at the public minimal-demo Argo CLI."""
 
 import contextlib
+import hashlib
 import io
 import json
+import os
+import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scripts import minimal_argo
+from scripts import consumer_capacity, minimal_argo, minimal_bootstrap
 from scripts.capabilities.host_admission.policy import digest
-from scripts.providers.local_kind.minimal_demo.argo import cycle, cycle_process, cycle_window
+from scripts.providers.local_kind.minimal_demo.argo import (
+    _cycle_child,
+    cycle,
+    cycle_process,
+    cycle_window,
+)
 from tests import test_minimal_staging as staging_fixture
+
+
+class NativeCycleProcessTests(unittest.TestCase):
+    def test_reads_final_json_written_as_the_native_process_exits(self):
+        reader, writer = os.pipe()
+
+        def exit_with_result():
+            with os.fdopen(writer, "wb") as stream:
+                stream.write(b'{"state":"observed"}')
+            return 0
+
+        with os.fdopen(reader, "rb") as stdout:
+            process = Mock(spec=subprocess.Popen, stdout=stdout, poll=exit_with_result)
+            result = cycle_process.Child(process, 5).poll()
+
+        self.assertEqual(result, (0, {"state": "observed"}))
+
+    def test_suspend_refuses_active_applications_under_the_native_lifecycle_lock(self):
+        target = Mock(spec=cycle.Target)
+        delegation = Mock(spec=cycle.cli.delegated_argo_config.Delegation)
+        lifecycle = {"phase": "running"}
+        guard = {"lifecycleDigest": digest(lifecycle), "nodeUids": {"worker": "uid"}}
+        argv = ["child", "site", "site", "minimal_argo", "artifact", json.dumps(guard), "suspend"]
+
+        def operate(*args, **kwargs):
+            minimal_argo.load_receipt(Path("lifecycle.json"), {})
+            self.fail("Native suspend proceeded with active Applications")
+
+        def main(args):
+            minimal_argo.operate(target, delegation, args[0], 10)
+            return 0
+
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(sys, "path", list(sys.path)),
+            patch.object(minimal_bootstrap, "source_digest", return_value="artifact"),
+            patch.object(minimal_argo, "main", side_effect=main),
+            patch.object(minimal_argo, "operate", side_effect=operate),
+            patch.object(minimal_argo, "load_receipt", return_value=lifecycle),
+            patch.object(minimal_argo, "terminal_workflows"),
+            patch.object(
+                minimal_argo, "reviewed_applications", side_effect=ValueError("Active Applications")
+            ),
+            patch.object(
+                consumer_capacity,
+                "observations",
+                return_value={"worker": {"metadata": {"name": "worker", "uid": "uid"}}},
+            ),
+            self.assertRaisesRegex(ValueError, "Active Applications"),
+        ):
+            _cycle_child.main()
 
 
 class MeasuredArgoCycleTests(unittest.TestCase):
@@ -205,9 +266,17 @@ class CycleProvider:
             self.case.assertTrue(self.completed)
             name = f"{self.target.name}.argo-qualification.{self.collection}.json"
             outcome.update(phase="qualified", reasons=[], qualificationEvidence=name)
+            assert self.peak is not None
+            peak = hashlib.sha256(self.peak.read_bytes()).hexdigest()
+            if self.mode == "mismatched-qualification":
+                peak = "0" * 64
             self.staged.write(
                 self.target.directory / name,
-                {**outcome, "lifecycleReceiptDigest": digest(current)},
+                {
+                    **outcome,
+                    "lifecycleReceiptDigest": digest(current),
+                    "peakReceiptDigest": f"sha256:{peak}",
+                },
             )
         yield SimpleNamespace(poll=lambda: (0, outcome))
 
@@ -239,7 +308,43 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         self.enterContext(patch.object(cycle, "time", provider))
         self.enterContext(patch.object(cycle_window, "time", provider))
         self.enterContext(patch.object(cycle, "approve", side_effect=provider.approve))
-        self.enterContext(patch.object(cycle.resource_peaks, "preparation_account"))
+        preparation_check = self.enterContext(
+            patch.object(cycle.resource_peaks, "preparation_account")
+        )
+        if mode == "preparation-full":
+            preparation_check.side_effect = cycle.failure.Failure(
+                {"category": "resource-bound-exceeded", "phase": "receipt-setup"}
+            )
+        if mode in {"checkpoint-interruption", "slow-checkpoint", "replaced-peak"}:
+            sync = os.fsync
+            injected = False
+
+            def checkpoint_sync(descriptor):
+                nonlocal injected
+                if not injected and stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    descriptor_path = Path(f"/proc/self/fd/{descriptor}")
+                    name = descriptor_path.readlink().name
+                    if ".argo-cycle." in name and not name.endswith(".jsonl"):
+                        document = json.loads(descriptor_path.read_bytes())
+                        if (
+                            mode == "checkpoint-interruption"
+                            and document.get("step") == "suspend-status"
+                        ):
+                            injected = True
+                            raise KeyboardInterrupt
+                        if mode == "slow-checkpoint" and document.get("step") == "suspend":
+                            injected = True
+                            provider.sleep(450)
+                        if mode == "replaced-peak" and document.get("step") == "qualify":
+                            injected = True
+                            peak = staged.target.directory / document["peakReceipt"]
+                            replacement = peak.with_suffix(".copy")
+                            replacement.write_bytes(peak.read_bytes())
+                            replacement.chmod(0o600)
+                            replacement.replace(peak)
+                sync(descriptor)
+
+            self.enterContext(patch.object(os, "fsync", side_effect=checkpoint_sync))
         code, preview = staged.invoke_cycle(args)
         self.assertEqual(code, 0)
         code, result = staged.invoke_cycle(
@@ -252,6 +357,11 @@ class ExecutedArgoCycleTests(unittest.TestCase):
                 preview["cycleDigest"],
             ]
         )
+        if mode == "preparation-full":
+            self.assertEqual(preparation_check.call_count, 1)
+            self.assertEqual(list(staged.target.directory.glob("*.argo-cycle.*")), [])
+            self.assertEqual(provider.commands, [])
+            return code, result, {}, provider
         journal = staged.target.directory / result["cycleReceipt"]
         self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
         receipt = json.loads(journal.read_text(encoding="utf-8"))
@@ -277,6 +387,23 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         )
         self.assertLess(result["resumeCompletedAtUnixNs"], result["closingSampleStartedAtUnixNs"])
 
+    def test_refuses_to_write_cycle_files_without_preparation_headroom(self):
+        code, result, _, _ = self.run_cycle("preparation-full")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "resource-bound-exceeded")
+
+    def test_refuses_qualification_of_different_peak_bytes(self):
+        code, result, _, provider = self.run_cycle("mismatched-qualification")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "identity-mismatch")
+        self.assertEqual(provider.commands[-1], "qualify")
+
+    def test_refuses_a_replaced_peak_path_even_with_identical_bytes(self):
+        code, result, _, provider = self.run_cycle("replaced-peak")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "identity-mismatch")
+        self.assertNotIn("qualify", provider.commands)
+
     def test_missing_final_sample_does_not_run_the_qualifier(self):
         code, result, _, provider = self.run_cycle("incomplete")
         self.assertEqual(code, 1)
@@ -291,6 +418,23 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         self.assertTrue(result["requiresLifecycleInspection"])
         self.assertEqual(receipt["latestLifecycle"]["phase"], "suspended")
         self.assertEqual(provider.commands, ["collect", "status", "suspend", "status"])
+
+    def test_refuses_to_launch_when_the_checkpoint_consumes_the_window_margin(self):
+        code, result, receipt, provider = self.run_cycle("slow-checkpoint")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "inadequate-window")
+        self.assertEqual(receipt["latestLifecycle"]["phase"], "running")
+        self.assertEqual(provider.commands, ["collect", "status"])
+
+    def test_interrupted_checkpoint_still_records_cancellation_and_latest_phase(self):
+        code, result, receipt, provider = self.run_cycle("checkpoint-interruption")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "cancelled")
+        self.assertTrue(result["requiresLifecycleInspection"])
+        self.assertEqual(receipt["originalLifecycle"]["phase"], "running")
+        self.assertEqual(receipt["latestLifecycle"]["phase"], "suspended")
+        self.assertEqual(provider.commands, ["collect", "status", "suspend"])
+        self.assertEqual(list(provider.target.directory.glob("*.pending")), [])
 
     def test_interrupted_suspend_preserves_both_receipts_and_never_resumes(self):
         code, result, receipt, provider = self.run_cycle("interruption")

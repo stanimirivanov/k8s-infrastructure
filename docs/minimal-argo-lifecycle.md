@@ -141,9 +141,15 @@ reads, two 30-second approvals, and opening and closing sample margins at the
 10-second interval. Adjust `--duration-seconds`, `--interval-seconds`,
 `--timeout-seconds` and `--approval-seconds` together. The collector's normal
 cadence limits still apply. Preflight, collector setup and finalization,
-qualification, and process cleanup have separate bounds. The source copy
-and receipts use the original preparation allocation. The coordinator removes
-its temporary provider copy when it exits normally and retains the receipts.
+qualification, and process cleanup have separate bounds. Before creating the
+cycle lock or saving any cycle evidence, the coordinator checks the original
+physical preparation account and free-space floor for the peak receipt,
+private source, journals and filesystem allocation overhead. The private
+source is limited to 16 MiB and 1,024 tracked files and directories. Its
+local Git index points to the pinned tree in the original object store. Each
+cycle journal is capped at 8 MiB, with space allowed for atomic replacement.
+The coordinator removes its temporary provider copy when it exits normally
+and retains the receipts.
 
 After approval for the exact target and plan, repeat the invocation inside the
 admitted tooling cgroup with `--cycle-digest "$reviewed_cycle_digest"`,
@@ -153,16 +159,19 @@ prompt after reviewing the target, original lifecycle and completed opening
 sample. The second prompt appears only after observed suspension. Review the
 new lifecycle receipt and enter `resume <approvalDigest>` once its separate
 approval is granted. Press Ctrl-C or end input to cancel. Native lifecycle
-checks confirm quiescence and the approved receipt under the target lock
-before each mutation. A missing approval, stale identity or inadequate
-remaining window leaves the operation at its last observed phase.
+checks confirm Workflow and Application quiescence and the approved receipt
+under the target lock before each mutation. The coordinator checks the window
+again after saving the approved action checkpoint. A missing approval, stale
+identity or inadequate remaining window leaves the operation at its last
+observed phase.
 
 The coordinator waits for the full native sampling cadence, including samples
 started after observed resume, and calls the existing `qualify` action. It
 writes a private `<target>.argo-cycle.<cycleId>.json` with the original
 lifecycle receipt, phase checkpoints and the linked peak JSONL and native
 qualification receipt. The outcome is `qualified` only when the exact native
-qualifier succeeds. Use `scripts.minimal_argo qualify` from the reviewed
+qualifier succeeds and its peak digest matches the complete JSONL observed by
+the coordinator. Use `scripts.minimal_argo qualify` from the reviewed
 provider checkout to recheck a completed receipt with the same original
 request and host boot digest.
 

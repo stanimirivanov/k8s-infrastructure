@@ -10,6 +10,7 @@ import re
 import select
 import stat
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, redirect_stdout
@@ -21,11 +22,12 @@ from .....capabilities.host_admission.policy import digest
 from .....runtime import diagnostics as failure
 from ... import runtime
 from ...profile import MINIMAL_PROFILE, Target, identity
-from .. import bootstrap, docker, image_staging, network, preparation, resource_peaks
+from .. import bootstrap, image_staging, network, preparation, resource_peaks
 from ..image_catalog import expected_images
 from . import cli, cycle_process
 from .cycle_window import Window
 
+JOURNAL_BYTES = 8 * 1024**2
 STATUS_SECONDS = 30
 POLL_MARGIN_SECONDS = 5
 POLL_SECONDS = 0.1
@@ -281,20 +283,35 @@ def lifecycle_record(target: Target, original: dict) -> dict:
     return record
 
 
-def verify_staging_live(plan: Plan) -> None:
-    """Recheck the live original engine, nodes, and contents of the Argo cache."""
+def verify_preparation_space(plan: Plan) -> None:
+    """Check the existing physical account before reserving cycle files."""
     target = plan.attempt.target
+    preparation.verify_directory(target.state_root, plan.attempt.directory_info)
+    info = image_staging.private_directory(target.directory)
     fd = os.open(target.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        if not os.path.samestat(info, os.fstat(fd)):
+            raise failure.IdentityMismatch("Private cycle directory changed")
+        space = os.fstatvfs(fd)
+        # Allow block rounding for the source tree, Git index, lock and
+        # retained native files as well as both copies of the cycle journal.
+        block = max(64 * 1024, space.f_bsize, space.f_frsize)
+        overhead = 8 * 1024**2 + (cycle_process.SOURCE_ENTRIES + 64) * block
         resource_peaks.preparation_account(
             target.directory,
             fd,
             plan.attempt.request,
             plan.evidence["hostId"],
             plan.attempt.cold,
+            additional_bytes=cycle_process.SOURCE_BYTES + 2 * JOURNAL_BYTES + overhead,
         )
     finally:
         os.close(fd)
+
+
+def verify_staging_live(plan: Plan) -> None:
+    """Recheck the live original engine, nodes, and contents of the Argo cache."""
+    target = plan.attempt.target
     with bootstrap.network_operation(target):
         image_staging.verify_live(plan.attempt, plan.staged["kubernetesNodeUids"])
         for journal in plan.attempt.journals:
@@ -304,6 +321,28 @@ def verify_staging_live(plan: Plan) -> None:
                 )
                 if any(row[key] != value for key, value in observed.items()):
                     raise failure.IdentityMismatch("Live Argo image differs from staged evidence")
+
+
+def checkpoint(path: Path, record: dict) -> None:
+    """Durably replace the bounded journal with an interruptible write."""
+    payload = json.dumps(record).encode("utf-8")
+    if len(payload) > JOURNAL_BYTES:
+        raise ValueError("Cycle journal exceeds its byte bound")
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
+    pending = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, path)
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def execute(plan: Plan) -> dict:
@@ -333,10 +372,12 @@ def execute(plan: Plan) -> dict:
         + plan.budget.action
         + 3 * cycle_process.STOP_SECONDS
     )
+    with resource_peaks.operation_limit(90):
+        verify_preparation_space(plan)
     with cycle_lock(plan.attempt):
-        docker.write_receipt(path, record)
         try:
             with resource_peaks.operation_limit(lifetime), ExitStack() as resources:
+                checkpoint(path, record)
                 with runtime.deadline(90):
                     if (
                         digest(lifecycle_record(target, plan.original))
@@ -375,7 +416,7 @@ def execute(plan: Plan) -> dict:
             record.get("pendingAction") or record.get("suspendCompletedAtUnixNs")
         )
         with resource_peaks.operation_limit(5):
-            docker.write_receipt(path, record)
+            checkpoint(path, record)
     return {
         key: value
         for key, value in record.items()
@@ -507,7 +548,7 @@ def run_cycle(
         plan.evidence["hostId"],
     ]
     record["step"] = "collector-start"
-    docker.write_receipt(path, record)
+    checkpoint(path, record)
     window = Window(
         peak,
         resources,
@@ -587,9 +628,11 @@ def run_cycle(
         record["closingSampleStartedAtUnixNs"] = closing[0]
         record["postResumeSampleCount"] = len(closing)
         record["samples"] = len(window.samples)
+        record["peakReceiptDigest"] = window.final_digest()
 
     record["step"] = "qualify"
-    docker.write_receipt(path, record)
+    checkpoint(path, record)
+    window.verify_final()
     report = run_native(
         plan,
         source,
@@ -614,11 +657,13 @@ def run_cycle(
     if (
         evidence.get("phase") != "qualified"
         or evidence.get("lifecycleReceiptDigest") != qualified_lifecycle
+        or evidence.get("peakReceiptDigest") != record["peakReceiptDigest"]
         or evidence.get("incarnation") != plan.evidence["incarnation"]
         or evidence.get("installedAcceptance") is not False
         or evidence.get("reasons") != []
     ):
         raise failure.IdentityMismatch("Native qualification receipt differs from the cycle")
+    window.verify_final()
     record.update(status="qualified", step="complete", qualifiedLifecycleDigest=qualified_lifecycle)
 
 
@@ -638,9 +683,8 @@ def run_transitions(
         ("resume", "running", 0),
     ):
         record["step"] = f"{action}-approval"
-        window.require_remaining(
-            budget.approval + budget.action + STATUS_SECONDS + remaining + closing
-        )
+        action_window = budget.action + STATUS_SECONDS + remaining + closing
+        window.require_remaining(budget.approval + action_window)
         prompt = {
             "action": action,
             "target": target.name,
@@ -656,10 +700,12 @@ def run_transitions(
         prompt["approvalDigest"] = digest(prompt)
         approve(sys.stdin.fileno(), prompt, budget.approval, collecting)
         collecting()
-        window.require_remaining(budget.action + STATUS_SECONDS + remaining + closing)
+        window.require_remaining(action_window)
         record["approvals"][action] = {**prompt, "approvedAtUnixNs": time.time_ns()}
         record.update(step=action, pendingAction=action)
-        docker.write_receipt(path, record)
+        checkpoint(path, record)
+        collecting()
+        window.require_remaining(action_window)
         previous = latest
         native = run_native(plan, source, action, previous, budget.action, collecting)
         latest = lifecycle_record(target, plan.original)
@@ -691,7 +737,7 @@ def run_transitions(
         record[f"{action}StartedAtUnixNs"] = started
         record[f"{action}CompletedAtUnixNs"] = ended
         record["step"] = f"{action}-status"
-        docker.write_receipt(path, record)
+        checkpoint(path, record)
         observed = run_native(plan, source, "status", latest, STATUS_SECONDS, collecting)
         require_status(observed, expected, latest)
     return latest

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -42,6 +43,8 @@ class Window:
         self.end: float | None = None
         self.samples: list[tuple[int, int]] = []
         self.result: dict | None = None
+        self.checksum = hashlib.sha256()
+        self.final_info: tuple[int, int, int] | None = None
 
     def refresh(self) -> None:
         """Read available records from the exact private collector file."""
@@ -51,16 +54,7 @@ class Window:
             except FileNotFoundError:
                 return
             self.handle = self.resources.enter_context(os.fdopen(descriptor, "rb"))
-        info = os.fstat(self.handle.fileno())
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_mode & 0o077
-            or info.st_nlink != 1
-            or not os.path.samestat(info, self.path.lstat())
-            or not self.handle.tell() <= info.st_size <= resource_peaks.MAX_RECEIPT_BYTES
-        ):
-            raise failure.IdentityMismatch("Private collector receipt changed")
+        info = self.receipt_info()
         while self.handle.tell() < info.st_size:
             offset = self.handle.tell()
             line = self.handle.readline(info.st_size - offset)
@@ -71,6 +65,52 @@ class Window:
             if not isinstance(row, dict):
                 raise ValueError("Invalid collector record")
             self.append(row)
+            self.checksum.update(line)
+
+    def receipt_info(self) -> os.stat_result:
+        """Recheck that the path identifies the original private descriptor."""
+        assert self.handle is not None
+        info = os.fstat(self.handle.fileno())
+        try:
+            named = self.path.lstat()
+        except FileNotFoundError:
+            raise failure.IdentityMismatch("Private collector receipt disappeared") from None
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077
+            or info.st_nlink != 1
+            or not os.path.samestat(info, named)
+            or not self.handle.tell() <= info.st_size <= resource_peaks.MAX_RECEIPT_BYTES
+        ):
+            raise failure.IdentityMismatch("Private collector receipt changed")
+        return info
+
+    def final_digest(self) -> str:
+        """Prove the finalized bytes match the records already observed."""
+        assert self.handle is not None
+        info = self.receipt_info()
+        if self.handle.tell() != info.st_size:
+            raise ValueError("Collector receipt ends with a partial record")
+        self.final_info = (info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        checksum = hashlib.sha256()
+        offset = 0
+        while offset < info.st_size:
+            chunk = os.pread(self.handle.fileno(), min(65536, info.st_size - offset), offset)
+            if not chunk:
+                raise failure.IdentityMismatch("Collector receipt shrank after completion")
+            checksum.update(chunk)
+            offset += len(chunk)
+        self.verify_final()
+        if checksum.digest() != self.checksum.digest():
+            raise failure.IdentityMismatch("Collector receipt changed during observation")
+        return f"sha256:{checksum.hexdigest()}"
+
+    def verify_final(self) -> None:
+        """Require the same finalized receipt before passing its path to Argo."""
+        info = self.receipt_info()
+        if self.final_info != (info.st_size, info.st_mtime_ns, info.st_ctime_ns):
+            raise failure.IdentityMismatch("Collector receipt changed after completion")
 
     def append(self, row: dict) -> None:
         """Validate the collector's ordering, identity and requested cadence."""

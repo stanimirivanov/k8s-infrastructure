@@ -58,8 +58,7 @@ def main() -> int:
                 # Run under the lock already acquired by the original CLI.
                 # Resume also checks these inputs during and after restore.
                 minimal_argo.terminal_workflows(target, delegation)
-                if action == "resume":
-                    minimal_argo.reviewed_applications(target, delegation)
+                minimal_argo.reviewed_applications(target, delegation)
             return recorded
 
         vars(minimal_argo)["load_receipt"] = guarded_receipt

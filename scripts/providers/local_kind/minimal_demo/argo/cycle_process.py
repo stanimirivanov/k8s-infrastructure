@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
 import sysconfig
+import tarfile
 import tempfile
 import time
 from collections.abc import Iterator
@@ -20,6 +22,8 @@ from .....runtime.processes import checked_output, terminate
 from .. import preparation
 
 OUTPUT_BYTES = 64 * 1024
+SOURCE_BYTES = 16 * 1024**2
+SOURCE_ENTRIES = 1024
 STOP_SECONDS = 15
 CHILD = Path(__file__).with_name("_cycle_child.py")
 
@@ -46,57 +50,53 @@ def native_command(artifact: str, module: str, guard: dict, args: list[str]) -> 
 @contextmanager
 def reviewed_source(checkout: Path, selection: dict, attempt: Path) -> Iterator[Path]:
     """Materialize the exact Git tree without running from the user's tree."""
-    git_env = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_ATTR_NOSYSTEM": "1",
-        "GIT_NO_LAZY_FETCH": "1",
-        "GIT_NO_REPLACE_OBJECTS": "1",
-    }
-    git = [
-        "git",
-        "--no-optional-locks",
-        "-c",
-        "protocol.allow=never",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "core.fsmonitor=false",
-    ]
+    revision = selection["providerRevision"]
+    tree = preparation.git_output(
+        checkout, ["ls-tree", "-r", "-t", "-l", "-z", revision], limit=1024**2
+    )
+    entries = tree.rstrip(b"\0").split(b"\0")
+    total = 0
+    for entry in entries:
+        metadata, _, _name = entry.partition(b"\t")
+        mode, _, _oid, size = metadata.split()
+        if mode in {b"100644", b"100755"}:
+            total += int(size)
+        elif mode != b"040000":
+            raise ValueError("Reviewed provider tree requires ordinary files and directories")
+    if len(entries) > SOURCE_ENTRIES or total > SOURCE_BYTES:
+        raise ValueError("Reviewed provider tree exceeds its size bound")
+    archive = preparation.git_output(
+        checkout, ["archive", "--format=tar", revision], limit=SOURCE_BYTES
+    )
+    objects = preparation.git_output(
+        checkout, ["rev-parse", "--path-format=absolute", "--git-path", "objects"], limit=4096
+    ).removesuffix(b"\n")
+    if not os.path.isabs(objects) or b"\n" in objects:
+        raise ValueError("Expected an ordinary Git object directory path")
+
     with tempfile.TemporaryDirectory(prefix="cycle-provider-", dir=attempt) as directory:
-        source = Path(directory) / "provider"
-        checked_output(
-            [
-                *git,
-                "-c",
-                "protocol.file.allow=always",
-                "clone",
-                "--shared",
-                "--no-checkout",
-                "--template=",
-                str(checkout),
-                str(source),
-            ],
-            checkout,
-            env=git_env,
-            timeout=15,
-            limit=4096,
-        )
-        checked_output(
-            [*git, "checkout", "--detach", selection["providerRevision"]],
-            source,
-            env=git_env,
-            timeout=15,
-            limit=4096,
-        )
+        source = Path(directory)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tracked:
+            members = tracked.getmembers()
+            if len(members) > SOURCE_ENTRIES or any(
+                not (member.isfile() or member.isdir()) or ".git" in member.name.lower().split("/")
+                for member in members
+            ):
+                raise ValueError("Invalid reviewed provider archive")
+            tracked.extractall(source, members=members, filter="data")
+        preparation.git_output(source, ["init", "--quiet", "--template=", "--object-format=sha1"])
+        # A detached HEAD and index prove the native Git provenance. The
+        # immutable committed objects stay in the original local object store.
+        (source / ".git/objects/info/alternates").write_bytes(objects + b"\n")
+        (source / ".git/HEAD").write_text(revision + "\n", encoding="ascii")
+        preparation.git_output(source, ["read-tree", revision])
         preparation.reviewed_checkout(source, selection)
         if (source / "uv.lock").read_bytes() != (ROOT / "uv.lock").read_bytes():
             raise failure.IdentityMismatch("Provider and coordinator dependency locks differ")
         checked_output(
             native_command(selection["artifactDigest"], "minimal_bootstrap", {}, []),
             source,
-            env=git_env,
+            env={"PATH": os.environ.get("PATH", os.defpath)},
             timeout=15,
             limit=4096,
         )
@@ -116,18 +116,20 @@ class Child:
 
     def poll(self) -> tuple[int, dict] | None:
         """Read the child's final result or enforce its independent deadline."""
-        while True:
+        code = self.process.poll()
+        eof = False
+        while time.monotonic() < self.deadline:
             try:
                 chunk = os.read(self.fd, min(4096, OUTPUT_BYTES + 1 - len(self.output)))
             except BlockingIOError:
                 break
             if not chunk:
+                eof = True
                 break
             self.output.extend(chunk)
             if len(self.output) > OUTPUT_BYTES:
                 raise ValueError("Native result exceeds the output bound")
-        code = self.process.poll()
-        if code is None:
+        if code is None or not eof:
             if time.monotonic() >= self.deadline:
                 raise TimeoutError("Native operation deadline exhausted")
             return None
