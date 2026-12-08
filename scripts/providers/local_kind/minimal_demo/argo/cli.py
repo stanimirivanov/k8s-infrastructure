@@ -40,7 +40,7 @@ from . import fence as minimal_argo_fence
 from . import qualification as minimal_argo_qualification
 
 SCHEMA = "minimal-argo-lifecycle.v1"
-ACTIONS = ("install", "suspend", "resume", "status", "qualify")
+ACTIONS = ("install", "suspend", "resume", "status", "qualify", "cycle")
 GOVERNING_KINDS = {
     "Namespace",
     "ConfigMap",
@@ -1059,13 +1059,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-root", type=Path, required=True)
     parser.add_argument("--https-port", type=int)
     parser.add_argument("--delegation", type=Path, required=True)
-    parser.add_argument("--timeout-seconds", type=int, default=300)
+    parser.add_argument("--timeout-seconds", type=int)
     parser.add_argument("--request", type=Path)
     parser.add_argument("--host-id")
     parser.add_argument("--peak-receipt", type=Path)
     parser.add_argument("--confirm-target")
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--staging-receipt", type=Path)
+    parser.add_argument("--cycle-digest")
+    parser.add_argument("--duration-seconds", type=int)
+    parser.add_argument("--interval-seconds", type=int)
+    parser.add_argument("--approval-seconds", type=int)
     args = parser.parse_args(argv)
+    if args.action == "cycle":
+        from . import cycle
+
+        return cycle.main(args)
+    if any(
+        value is not None
+        for value in (
+            args.staging_receipt,
+            args.cycle_digest,
+            args.duration_seconds,
+            args.interval_seconds,
+            args.approval_seconds,
+        )
+    ):
+        parser.error("Measured window and approval options are only available for cycle")
+    if args.timeout_seconds is None:
+        args.timeout_seconds = 300
     try:
         target = Target(
             args.consumer, args.docker_context, args.state_root, MINIMAL_PROFILE, args.https_port

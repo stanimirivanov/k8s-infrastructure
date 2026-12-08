@@ -220,6 +220,38 @@ def read_journals(target: Target) -> list[dict]:
     return journals
 
 
+def stage_binding(
+    selected: Attempt, phase: str, images: dict[str, list[str]], staging_artifact: str
+) -> dict:
+    """Return the immutable review fields shared by staging and its consumers."""
+    return {
+        "version": 1,
+        "action": "stage-images",
+        "phase": phase,
+        "stateRoot": str(selected.target.state_root),
+        "attemptDirectoryId": digest(
+            [
+                selected.selection["hostId"],
+                selected.directory_info.st_dev,
+                selected.directory_info.st_ino,
+            ]
+        ),
+        **identity(selected.target),
+        "providerRevision": selected.selection["providerRevision"],
+        "artifactDigest": selected.selection["artifactDigest"],
+        "stagingArtifactDigest": staging_artifact,
+        "selectionDigest": selected.admission["selectionDigest"],
+        "preparationReceiptDigest": digest(selected.admission),
+        "bootstrapReceiptDigest": digest(selected.cold),
+        "dockerEngineId": selected.selection["dockerEngineId"],
+        "dockerEndpoint": selected.selection["dockerEndpoint"],
+        "nonce": selected.owner["nonce"],
+        "incarnation": selected.owner["incarnation"],
+        "nodeIds": selected.owner["nodeIds"],
+        "images": images,
+    }
+
+
 def stage_images(
     attempt: Path, phase: str, inventory_path: Path, *, approved_digest: str | None
 ) -> dict:
@@ -227,32 +259,7 @@ def stage_images(
     images = inventory(inventory_path, phase)
     with failure.phase("attempt-binding", "identity-mismatch"):
         selected = prepared_attempt(attempt)
-        binding = {
-            "version": 1,
-            "action": "stage-images",
-            "phase": phase,
-            "stateRoot": str(attempt),
-            "attemptDirectoryId": digest(
-                [
-                    selected.selection["hostId"],
-                    selected.directory_info.st_dev,
-                    selected.directory_info.st_ino,
-                ]
-            ),
-            **identity(selected.target),
-            "providerRevision": selected.selection["providerRevision"],
-            "artifactDigest": selected.selection["artifactDigest"],
-            "stagingArtifactDigest": bootstrap.source_digest(),
-            "selectionDigest": selected.admission["selectionDigest"],
-            "preparationReceiptDigest": digest(selected.admission),
-            "bootstrapReceiptDigest": digest(selected.cold),
-            "dockerEngineId": selected.selection["dockerEngineId"],
-            "dockerEndpoint": selected.selection["dockerEndpoint"],
-            "nonce": selected.owner["nonce"],
-            "incarnation": selected.owner["incarnation"],
-            "nodeIds": selected.owner["nodeIds"],
-            "images": images,
-        }
+        binding = stage_binding(selected, phase, images, bootstrap.source_digest())
         result = {**binding, "inventoryDigest": digest(binding), "installedAcceptance": False}
     if approved_digest is None:
         return {**result, "status": "preview", "execution": "not-performed"}

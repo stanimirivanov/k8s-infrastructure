@@ -811,9 +811,15 @@ def collect(
 
 
 def preparation_account(
-    directory: Path, parent: int, request: dict, host_id: str, cold: dict
+    directory: Path,
+    parent: int,
+    request: dict,
+    host_id: str,
+    cold: dict,
+    *,
+    additional_bytes: int = 0,
 ) -> dict:
-    """Charge the capped output to the existing preparation allocation on the same store."""
+    """Charge capped output and caller overhead to the same physical store."""
     candidates = [
         item
         for item in request["disk"]
@@ -844,7 +850,7 @@ def preparation_account(
         or file_identity(directory.stat(follow_symlinks=False)) != directory_id
     ):
         raise failure.IdentityMismatch("Preparation account or receipt directory changed")
-    receipt_bound = MAX_RECEIPT_BYTES + RECEIPT_ALLOCATION_MARGIN
+    receipt_bound = MAX_RECEIPT_BYTES + RECEIPT_ALLOCATION_MARGIN + additional_bytes
     if (
         used + receipt_bound > account["limitBytes"]
         or available.f_bavail * available.f_frsize < 10 * GIB + receipt_bound
