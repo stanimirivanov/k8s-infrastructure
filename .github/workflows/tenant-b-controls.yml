@@ -1,0 +1,97 @@
+name: Qualify private tenant B controls
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Publish to private packages, or bootstrap missing names with a public-safe marker
+        required: true
+        type: choice
+        options: [publish, bootstrap]
+
+permissions: {}
+concurrency:
+  group: tenant-b-controls
+  cancel-in-progress: false
+
+env:
+  TAG: fixture-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  publish:
+    if: github.repository == 'stanimirivanov/k8s-infrastructure' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [argo, releases]
+    steps:
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz
+          checksum: 6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64
+      - name: Publish fixed synthetic marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ matrix.kind }}
+          PHASE: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          api="users/stanimirivanov/packages/container/registry-qualification-b%2F$KIND"
+          package="ghcr.io/stanimirivanov/registry-qualification-b/$KIND"
+          status=$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+            curl -q --config - --silent --show-error --max-time 30 --output metadata \
+              --write-out '%{http_code}' "https://api.github.com/$api")
+          if [[ "$status" == 200 ]]; then
+            jq -e '.visibility == "private"' metadata >/dev/null
+            if [[ "$PHASE" == bootstrap ]]; then exit 0; fi
+            [[ "$PHASE" == publish ]]
+            printf 'registry-qualification-b/%s control v1\n' "$KIND" > marker
+          else
+            [[ "$PHASE" == bootstrap && "$status" == 404 ]]
+            printf 'Synthetic tenant B bootstrap marker\n' > marker
+          fi
+          printf %s "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          oras push "$package:$TAG" --annotation org.opencontainers.image.created=2026-01-01T00:00:00Z marker:text/plain
+          gh api "$api" | jq -e '.visibility == "private"' >/dev/null
+
+  readback:
+    needs: publish
+    if: inputs.phase == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: argo
+            digest: sha256:cd7f03b4a9121af4acc11085c45e9208f62d25e0eeb96578a9c7149bf85552bb
+          - kind: releases
+            digest: sha256:5fce32bc728623af4ac1f1bf575101a587300c115ba8f371145a48b1ce06538b
+    steps:
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz
+          checksum: 6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64
+      - name: Verify private manifest and marker by digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ matrix.kind }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          set -euo pipefail
+          package="ghcr.io/stanimirivanov/registry-qualification-b/$KIND"
+          gh api "users/stanimirivanov/packages/container/registry-qualification-b%2F$KIND" |
+            jq -e '.visibility == "private"' >/dev/null
+          printf %s "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          [[ "$(oras resolve "$package:$TAG")" == "$DIGEST" ]]
+          oras manifest fetch "$package@$DIGEST" --output manifest
+          printf '%s  manifest\n' "${DIGEST#sha256:}" | sha256sum --check
+          oras pull "$package@$DIGEST" --output fetched
+          printf 'registry-qualification-b/%s control v1\n' "$KIND" | cmp - fetched/marker
+          printf 'Verified private `%s@%s` and marker bytes.\n' "$package" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
