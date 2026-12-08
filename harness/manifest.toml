@@ -297,3 +297,9 @@ destroy = "operational"
 
 [inventory.just."clusters/local-kind/registered-kind/adapter.just"]
 _kind = "operational"
+
+[inventory.ci.".github/workflows/tenant-b-controls.yml"]
+"publish / oras-project/setup-oras" = { kind = "declarative", command = "oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6", sha256 = "6e9425116010ab1a4575d73fd804fd63ac786d015c873b21fef0228d63fc963c" }
+"publish / Publish fixed synthetic marker" = { kind = "operational", command = "set -euo pipefail", sha256 = "efcc3e91cdb942418fab600ccbec5386d50b05c3073ca52d7f51916074caa29d" }
+"readback / oras-project/setup-oras" = { kind = "declarative", command = "oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6", sha256 = "6e9425116010ab1a4575d73fd804fd63ac786d015c873b21fef0228d63fc963c" }
+"readback / Verify private manifest and marker by digest" = { kind = "operational", command = "set -euo pipefail", sha256 = "2f99b11dbd2f7d30407d1d73c4a540c1ce7911f6cea8e749738075c81b7188f5" }

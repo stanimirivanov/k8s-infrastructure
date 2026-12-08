@@ -49,3 +49,9 @@
 This map routes readers to technical guidance. [AGENTS.md](../AGENTS.md) selects
 the installed Matt Pocock workflow; [CONTRIBUTING.md](../CONTRIBUTING.md) owns
 technical verification and external-operation constraints.
+
+## Private GHCR qualification controls
+
+For Infrastructure #226, use **Qualify private tenant B controls** on protected main. Operations owns package visibility and grants. If the two package names are new, dispatch `bootstrap` first. Only the public-safe bootstrap marker may be uploaded to a missing name. If GitHub creates a public package, the visibility check fails. Confirm both packages are private, give the Infrastructure repository Actions Write, and verify that the tenant A principals have no grant before dispatching `publish`. A package or API error leaves qualification open.
+
+Publication targets only `registry-qualification-b/argo` and `registry-qualification-b/releases` under `ghcr.io/stanimirivanov/`. Each attempt uses a new fixture tag. Use both read-only job summaries as evidence: each checks the private package, exact manifest digest and original marker bytes. If a job fails, inspect the visibility, repository grant and reported digest before retrying. Record both references in #226 for the reader isolation test. Merging this workflow does not dispatch it.

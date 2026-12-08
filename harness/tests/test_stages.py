@@ -20,6 +20,7 @@ FIXTURE_FILES = (
     ".github/workflows/kind-plan.yml",
     ".github/workflows/kind-rehearsal.yml",
     ".github/workflows/pr-metadata.yml",
+    ".github/workflows/tenant-b-controls.yml",
     ".github/workflows/validate.yml",
     ".gitignore",
     "Makefile",
