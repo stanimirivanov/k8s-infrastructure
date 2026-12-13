@@ -61,7 +61,7 @@ check_destroy_plan() {
     jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
       --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
       select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding
-      and ($profile == "kind-baseline" or (.variables | with_entries(.value |= .value)) == $variables)
+      and ($profile == "kind-baseline" or (.variables | with_entries(.value |= .value) | if .audit_policy_path == null then del(.audit_policy_path) else . end) == $variables)
       and .configuration.provider_config ==
         {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}}
       and (.configuration.root_module | (.module_calls // {}) == {} and (.outputs // {}) == {})

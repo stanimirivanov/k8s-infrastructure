@@ -894,3 +894,14 @@ storage. Publish the reviewed provider revision only after qualification.
   If only `destroy-attempted.json` exists, use explicit Operations recovery to
   establish the state and Docker outcome under the target lock. Retain the key,
   ciphertext, registration, journals and diagnostics privately for that review.
+
+### Disposable checkout first-create audit
+
+Set `metadataAudit: true` in the fresh `kind-perfeng-checkout` declaration
+for a cluster whose name ends in `-disposable`. Registration and the saved
+plan bind the policy digest. The single API server starts with blocking-strict
+JSON audit logging for Secret and ConfigMap mutations at Metadata level.
+The checkout bootstrap receipt identifies the reviewed policy. Deploy must
+verify a fresh native audit event on that registered UID before granting the
+first Secret write. A target originally created without the audit mount needs
+a separately reviewed substrate change. Do not grant the writer on that target.

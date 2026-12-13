@@ -162,8 +162,9 @@ load_registration() {
     and (if has("kubeSystemUid") then (.kubeSystemUid | strings | test("^[a-zA-Z0-9][a-zA-Z0-9-]*$")) else true end)
     and (if has("qualification") then (.qualification |
       (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
-      and (((del(.databaseCapability) | keys == ["consumer", "httpsPort"])
+      and (((del(.databaseCapability, .auditPolicySha256) | keys == ["consumer", "httpsPort"])
         and (if has("databaseCapability") then .databaseCapability == true else true end)
+        and (if has("auditPolicySha256") then (.auditPolicySha256 | strings | test("^[a-f0-9]{64}$")) else true end)
         and .consumer == "perfeng-checkout"
         and (.httpsPort >= 11000 and .httpsPort <= 29999)) or (
         (del(.approvedTemplates) | keys == ["auditPolicySha256", "consumer", "httpsPort"])
@@ -429,7 +430,7 @@ select_profile() {
   local policy_size
   PROFILE=$(jq -r .profile <<< "$DECLARATION")
   MODULE="clusters/local-kind/$PROFILE"
-  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH='' DATABASE_CAPABILITY=false DELEGATION_CLOSURE=false
+  QUALIFICATION=null APPROVED_TEMPLATES='[]' AUDIT_POLICY_PATH='' AUDIT_POLICY_SHA256='' DATABASE_CAPABILITY=false DELEGATION_CLOSURE=false
   if [[ "$PROFILE" == kind-recovery-qualification ]]; then
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=$(jq -r .consumer <<< "$DECLARATION")
@@ -463,10 +464,18 @@ select_profile() {
     HTTPS_PORT=$(jq -r .httpsPort <<< "$DECLARATION")
     CONSUMER=perfeng-checkout
     DATABASE_CAPABILITY=$(jq -r '.databaseCapability // false' <<< "$DECLARATION")
-    QUALIFICATION=$(jq -cnS --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT" \
+    if [[ $(jq -r '.metadataAudit // false' <<< "$DECLARATION") == true ]]; then
+      AUDIT_POLICY=$(jq -cnS '{apiVersion:"audit.k8s.io/v1",kind:"Policy",rules:[
+        {level:"Metadata",verbs:["create","patch","update","delete","deletecollection"],
+         resources:[{group:"",resources:["secrets","configmaps"]}]},{level:"None"}]}')
+      AUDIT_POLICY_SHA256=$(digest <<< "$AUDIT_POLICY")
+      AUDIT_POLICY_PATH="$PLAN_ROOT/audit-policy.$AUDIT_POLICY_SHA256.json"
+    fi
+    QUALIFICATION=$(jq -cnS --arg audit "${AUDIT_POLICY_SHA256:-}" --arg consumer "$CONSUMER" --argjson port "$HTTPS_PORT" \
       --argjson database "$DATABASE_CAPABILITY" '
       {consumer: $consumer, httpsPort: $port}
-      + (if $database then {databaseCapability: true} else {} end)')
+      + (if $database then {databaseCapability: true} else {} end)
+      + (if $audit != "" then {auditPolicySha256:$audit} else {} end)')
   fi
 }
 
@@ -491,8 +500,10 @@ read_reviewed_inputs() {
       (if .profile == "kind-baseline" then
         keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
       elif .profile == "kind-perfeng-checkout" then
-        (del(.databaseCapability) | keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"])
+        (del(.databaseCapability, .metadataAudit) | keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"])
         and (if has("databaseCapability") then (.databaseCapability | type == "boolean") else true end)
+        and (if has("metadataAudit") then (.metadataAudit | type == "boolean") else true end)
+        and (if .metadataAudit then (.clusterName | endswith("-disposable")) else true end)
         and .disposable == true and .clusterName != "perfeng-local"
         and (if .databaseCapability == true then .clusterName != "perfeng-checkout-439" else true end)
         and (.httpsPort | numbers | . == floor and . >= 11000 and . <= 29999)

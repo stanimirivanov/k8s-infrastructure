@@ -56,7 +56,7 @@ profile_variables() {
     qualification=$(jq -n --arg path "$AUDIT_POLICY_PATH" --arg consumer "$CONSUMER" \
       --argjson port "$HTTPS_PORT" '{audit_policy_path: $path, consumer: $consumer, https_port: $port}')
   elif [[ "$PROFILE" == kind-perfeng-checkout ]]; then
-    qualification=$(jq -n --argjson port "$HTTPS_PORT" '{https_port: $port}')
+    qualification=$(jq -n --argjson port "$HTTPS_PORT" --arg path "$AUDIT_POLICY_PATH" '{https_port: $port} + (if $path == "" then {} else {audit_policy_path:$path} end)')
   fi
   jq -n --arg name "$CLUSTER" --arg digest "$BINDING_SHA256" --argjson qualification "$qualification" '
     {cluster_name: $name, plan_binding_sha256: $digest} + $qualification
@@ -81,7 +81,7 @@ check_plan_shape() {
     jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
       --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
       select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding)
-      | select($profile == "kind-baseline" or (.variables | with_entries(.value |= .value)) == $variables)
+      | select($profile == "kind-baseline" or (.variables | with_entries(.value |= .value) | if .audit_policy_path == null then del(.audit_policy_path) else . end) == $variables)
       | select(.configuration.provider_config ==
           {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}})
       | select(any(.configuration.root_module.resources[]?;
@@ -106,7 +106,7 @@ check_profile_topology() {
   local port=null
   # Only the checkout topology compares a listener with the reviewed port.
   if [[ "$PROFILE" == kind-perfeng-checkout ]]; then port=$HTTPS_PORT; fi
-  jq -ce --arg profile "$PROFILE" --arg cluster "$CLUSTER" --argjson port "$port" '
+  jq -ce --arg profile "$PROFILE" --arg cluster "$CLUSTER" --arg audit "${AUDIT_POLICY_PATH:-}" --argjson port "$port" '
     if $profile == "kind-perfeng-checkout" then
       select(.networking.disable_default_cni == true and .networking.kube_proxy_mode == "none"
         and .wait_for_ready == 0 and .wait_for_nodes_ready == false)
@@ -117,7 +117,12 @@ check_profile_topology() {
           {workload: "performance-generator", "perfeng.io/node-type": "generator", "k8s-infrastructure.io/role": "worker"},
           {workload: "sut", "perfeng.io/node-type": "sut", "k8s-infrastructure.io/role": "worker"}
         ] | map(. + {"k8s-infrastructure.io/consumer": "perfeng-checkout"})))
-      | select(all($nodes[]; (.extra_mounts // []) == [] and (.kubeadm_config_patches // []) == []))
+      | select(all($nodes[]; if .role == "control-plane" and $audit != "" then
+          (.extra_mounts | length == 1) and .extra_mounts[0].host_path == $audit
+          and .extra_mounts[0].container_path == "/etc/kubernetes/qualification-audit-policy.json"
+          and .extra_mounts[0].read_only == true and (.kubeadm_config_patches | length == 1)
+          and ((.kubeadm_config_patches[0] | fromjson).apiServer.extraArgs["audit-log-mode"] == "blocking-strict")
+        else (.extra_mounts // []) == [] and (.kubeadm_config_patches // []) == [] end))
       | select(($nodes | map(.extra_port_mappings // [])) == [[], [], [{
           container_port: $port, host_port: $port,
           listen_address: "127.0.0.1", protocol: "TCP"
@@ -201,7 +206,7 @@ check_snapshot() {
   done
   jq -e --argjson expected "$(profile_variables)" '. == $expected' "$PLAN_DIR/target.auto.tfvars.json" >/dev/null ||
     refuse 'The staged inputs differ from the saved binding.'
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$PLAN_DIR/audit-policy.json"; fi
+  if [[ -n "$AUDIT_POLICY_PATH" ]]; then check_audit_policy "$PLAN_DIR/audit-policy.json"; fi
   if [[ "$DATABASE_CAPABILITY" == true ]]; then
     private_file "$PLAN_DIR/database-capability.json"
     database_preview | cmp -s - "$PLAN_DIR/database-capability.json" ||
@@ -486,7 +491,7 @@ save_plan() {
     + (if $intent == "destroy" then {priorStateSha256: $state_sha} else {} end)' > "$PLAN_DIR/binding.json"
   BINDING_SHA256=$(digest < "$PLAN_DIR/binding.json")
   profile_variables > "$PLAN_DIR/target.auto.tfvars.json"
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+  if [[ -n "$AUDIT_POLICY_PATH" ]]; then
     printf '%s\n' "$AUDIT_POLICY" > "$PLAN_DIR/audit-policy.json"
   fi
 
@@ -507,7 +512,7 @@ save_plan() {
   printf '%s  saved.tfplan\n' "$PLAN_SHA256" > "$PLAN_DIR/SHA256SUMS"
   printf '# Plan review\n\n- Target %s\n- Profile %s\n- Intent %s\n- Environment revision %s\n- Provider revision %s\n- Binding SHA-256 %s\n- Plan %s\n- SHA-256 %s\n' \
     "$TARGET" "$PROFILE" "$INTENT" "$ENV_REVISION" "$PROVIDER_REVISION" "$BINDING_SHA256" "$PLAN" "$PLAN_SHA256" > "$PLAN_DIR/.review"
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+  if [[ -n "$AUDIT_POLICY_PATH" ]]; then
     printf -- '- Audit policy SHA-256 %s (%s)\n' \
       "$AUDIT_POLICY_SHA256" "$PLAN_DIR/audit-policy.json" >> "$PLAN_DIR/.review"
   fi
