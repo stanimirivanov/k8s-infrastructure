@@ -182,14 +182,14 @@ qualification_directory() {
 # Install and qualify pinned substrate capabilities with the registered lock held.
 run_registered_qualification() {
   check_managed_identity
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
+  if [[ -n "$AUDIT_POLICY_PATH" ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
   qualification_directory
   mkdir -p -- "$QUALIFICATION_DIR"
   private_dir "$QUALIFICATION_DIR"
   qualification_runtime 1200s > "$PLAN_DIR/qualification.log" 2>&1 ||
     refuse "Registered substrate qualification stopped. Inspect the private phase receipt in $QUALIFICATION_DIR."
   check_managed_identity
-  if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
+  if [[ -n "$AUDIT_POLICY_PATH" ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
   cp -- "$QUALIFICATION_DIR/substrate-qualification.json" "$PLAN_DIR/substrate-qualification.json"
 }
 

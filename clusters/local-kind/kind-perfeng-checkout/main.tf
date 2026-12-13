@@ -41,6 +41,21 @@ variable "https_port" {
   }
 }
 
+variable "audit_policy_path" {
+  type    = string
+  default = null
+
+  validation {
+    condition     = var.audit_policy_path == null || can(regex("^/.+/audit-policy[.][a-f0-9]{64}[.]json$", var.audit_policy_path))
+    error_message = "Use the registered digest-addressed audit policy."
+  }
+}
+
+locals {
+  audit_policy = "/etc/kubernetes/qualification-audit-policy.json"
+  audit_logs   = "/var/log/qualification-audit"
+}
+
 resource "kind_cluster" "baseline" {
   name       = var.cluster_name
   node_image = "kindest/node:v1.35.0@sha256:452d707d4862f52530247495d180205e029056831160e22870e37e3f6c1ac31f"
@@ -61,6 +76,44 @@ resource "kind_cluster" "baseline" {
       "k8s-infrastructure.io/consumer" = "perfeng-checkout"
       "k8s-infrastructure.io/role"     = "control-plane"
     }
+    dynamic "extra_mounts" {
+      for_each = var.audit_policy_path == null ? [] : [var.audit_policy_path]
+      content {
+        container_path = local.audit_policy
+        host_path      = extra_mounts.value
+        read_only      = true
+      }
+    }
+
+    kubeadm_config_patches = var.audit_policy_path == null ? [] : [jsonencode({
+      kind = "ClusterConfiguration"
+      apiServer = {
+        extraArgs = {
+          audit-policy-file   = local.audit_policy
+          audit-log-path      = "${local.audit_logs}/audit.log"
+          audit-log-format    = "json"
+          audit-log-mode      = "blocking-strict"
+          audit-log-maxage    = "1"
+          audit-log-maxbackup = "4"
+          audit-log-maxsize   = "16"
+        }
+        extraVolumes = [
+          {
+            name      = "qualification-audit-policy"
+            hostPath  = local.audit_policy
+            mountPath = local.audit_policy
+            pathType  = "File"
+            readOnly  = true
+          },
+          {
+            name      = "qualification-audit-log"
+            hostPath  = local.audit_logs
+            mountPath = local.audit_logs
+            pathType  = "DirectoryOrCreate"
+          },
+        ]
+      }
+    })]
   }
 
   node {

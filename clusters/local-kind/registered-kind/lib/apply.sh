@@ -116,7 +116,7 @@ apply_or_resume() {
     check_daemon
     check_digest "$PLAN" "$PLAN_SHA256"
     check_vacancy
-    if [[ "$PROFILE" == kind-recovery-qualification ]]; then
+    if [[ -n "$AUDIT_POLICY_PATH" ]]; then
       if ! path_exists "$AUDIT_POLICY_PATH"; then write_record "$AUDIT_POLICY_PATH" "$AUDIT_POLICY"; fi
       check_audit_policy "$AUDIT_POLICY_PATH"
     fi
@@ -156,7 +156,7 @@ apply_or_resume() {
     # The verified API identity allows separately authorized Cilium bootstrap
     # and retirement even while the nodes are waiting for network readiness.
     if path_exists "$PENDING"; then rm -- "$PENDING"; sync -f -- "$PLAN_ROOT"; fi
-    if [[ "$PROFILE" == kind-recovery-qualification ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
+    if [[ -n "$AUDIT_POLICY_PATH" ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
     if [[ "$OPERATION" == apply ]]; then
       printf 'Registered live identity in %s. Run the reviewed bootstrap before verify.\n' \
         "$PLAN_DIR/identity-observed.json"

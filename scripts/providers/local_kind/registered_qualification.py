@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import sys
@@ -471,9 +472,12 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
 
     if target.registered_profile == PERFENG_CHECKOUT:
         if approved_policy is not None:
-            raise ValueError(
-                "The checkout qualification takes only its reviewed network and storage inputs"
-            )
+            policy = approved_policy.read_bytes()
+            digest = hashlib.sha256(policy).hexdigest()
+            if approved_policy.name != f"audit-policy.{digest}.json":
+                raise ValueError("Checkout audit policy differs from its reviewed digest")
+            identity["approvedAuditPolicySha256"] = digest
+            access["approvedAuditPolicyPath"] = str(approved_policy)
         identity["httpsPort"] = target.https_port
         operations = (
             (
