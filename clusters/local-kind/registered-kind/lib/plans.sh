@@ -121,7 +121,15 @@ check_profile_topology() {
           (.extra_mounts | length == 1) and .extra_mounts[0].host_path == $audit
           and .extra_mounts[0].container_path == "/etc/kubernetes/qualification-audit-policy.json"
           and .extra_mounts[0].read_only == true and (.kubeadm_config_patches | length == 1)
-          and ((.kubeadm_config_patches[0] | fromjson).apiServer.extraArgs["audit-log-mode"] == "blocking-strict")
+          and ((.kubeadm_config_patches[0] | fromjson).apiServer as $server
+            | $server.extraArgs["audit-log-mode"] == "blocking-strict"
+            and $server.extraArgs["audit-policy-file"] == "/etc/kubernetes/qualification-audit-policy.json"
+            and $server.extraArgs["audit-log-path"] == "/var/log/qualification-audit/audit.log"
+            and $server.extraArgs["audit-log-format"] == "json"
+            and any($server.extraVolumes[]; .hostPath == $server.extraArgs["audit-policy-file"]
+              and .mountPath == .hostPath and .pathType == "File" and .readOnly == true)
+            and any($server.extraVolumes[]; .hostPath == "/var/log/qualification-audit"
+              and .mountPath == .hostPath and .pathType == "DirectoryOrCreate"))
         else (.extra_mounts // []) == [] and (.kubeadm_config_patches // []) == [] end))
       | select(($nodes | map(.extra_port_mappings // [])) == [[], [], [{
           container_port: $port, host_port: $port,
