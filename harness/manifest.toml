@@ -73,7 +73,7 @@ stages = ["pr"]
 dispatch = "make-kind-plan-check"
 guide = "docs/development/registered-kind-lifecycle.md#run-the-offline-gate"
 remediation = "harness/README.md#repair-registered-kind-plan-failures"
-prerequisites = "Python 3.12 or newer, Make, Bash, Git, the pinned Just binary, and reviewed local fixture revisions"
+prerequisites = "Locked Python environment, Make, Bash, Git, the pinned Just binary, and reviewed local fixture revisions"
 path = "Makefile"
 fix = "Stage the pinned Just binary and reviewed fixtures or address the native failure and rerun make kind-plan-check."
 blocking = true
@@ -144,6 +144,7 @@ check = "repository-policy"
 commands = ["python -m scripts.repository_policy", "python -m scripts.repository_policy --pr-event"]
 
 [inventory.python]
+"clusters/local-kind/registered-kind/lib/validate_declaration.py" = "worker"
 "harness/__main__.py" = "harness"
 "scripts/argocd.py" = "operational"
 "scripts/bounded_docker.py" = "worker"
@@ -190,6 +191,9 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "offline-plan / Check out reviewed legacy fixture" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "1c8d88197fb214c5904cdedd5bfcc16ea25dd96fdbb1d20cedc838deb39ac36a" }
 "offline-plan / Check out qualified provider revision" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "db7e91297dfb78bfb68643bbdb2ed6d8dcae3879686caab4f4106ab2ce551e04" }
 "offline-plan / Check out reviewed pre-extraction lifecycle" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "d665b70b4c7057d56737991e792ef80fda8e5e675862ddca85c742a2524e6a35" }
+"offline-plan / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"offline-plan / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
+"offline-plan / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "b74d98b0894e741d97015b48b64c7da9c0f3baeea546c7a5ba3a73f3014e0c83" }
 "offline-plan / Exercise registered lifecycle and reviewed legacy fixtures without cluster access" = { kind = "harness", command = "python3 -m harness check kind-plan", sha256 = "c6af3af6f41c707f0bbe6cef2d3360e5e1f1b5b9ebababc41dbbe9e27a419915" }
 

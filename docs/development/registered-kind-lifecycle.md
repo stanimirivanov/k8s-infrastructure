@@ -69,9 +69,10 @@ active journal remains, including a different saved plan. See
 
 Set `KIND_TEST_JUST` to the absolute path of the
 [pinned Just binary](../local-kind-opentofu.md#install-just-on-linux-amd64)
-and run `python3 -m harness check kind-plan` from the checkout root. The harness
-uses the Python standard library and delegates to `make kind-plan-check`, which
-you can also run directly. The gate checks every Bash source with
+and run `make bootstrap` followed by `python3 -m harness check kind-plan` from
+the checkout root. The harness delegates to `make kind-plan-check`, which you
+can also run directly. The gate runs the fixtures in the locked Python
+environment and checks each Bash source with
 `bash -n` and uses disposable fixture executables without Docker, kind, or
 Kubernetes access. The test PATH excludes Just. Just tests invoke the binary
 by absolute path.

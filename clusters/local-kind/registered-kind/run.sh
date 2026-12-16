@@ -3,7 +3,8 @@
 # Purpose: Run the registered local kind lifecycle against the reviewed
 # Infrastructure checkout and the Operations registry.
 # Dependencies: Bash, Git, Docker, jq, flock, awk, grep, sed, GNU coreutils,
-# and cmp. Planning and reconciliation use OpenTofu, kubectl, kind, and unzip
+# cmp, and the locked provider Python environment for declaration validation.
+# Planning and reconciliation use OpenTofu, kubectl, kind, and unzip
 # as required by the selected command.
 # Author: k8s-infrastructure contributors
 # Version: Git revision of this checkout
@@ -37,7 +38,8 @@ TARGET is an owner/target key. ENVIRONMENT is the reviewed environment
 checkout. CANDIDATE is the private registration JSON file.
 
 For lifecycle and delegation management commands, set KIND_REGISTRATIONS to
-the private Operations registry. For plan and plan-destroy, set
+the private Operations registry. Prepare the provider Python environment
+with make bootstrap before lifecycle operations. For plan and plan-destroy, set
 KIND_PROVIDER_MIRROR to the qualified local provider mirror.
 
 Delegation refresh uses the approved Operations handoff and Linux operator

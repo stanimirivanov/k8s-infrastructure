@@ -10,12 +10,16 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from jsonschema import Draft202012Validator
+from markdown_it import MarkdownIt
 
 REPO = Path(__file__).resolve().parents[1]
 JUST = os.environ.get("KIND_TEST_JUST")
@@ -314,6 +318,9 @@ case "$1" in
     [[ $# == 6 && $* == *-refresh=false* && $* == *-lock-timeout=30s* && $6 == "-out=$plan_dir/saved.tfplan" ]]
     python3 - "$plan_dir" <<'PY'
 from pathlib import Path
+
+from jsonschema import Draft202012Validator
+from markdown_it import MarkdownIt
 from sys import argv
 from zipfile import ZipFile
 
@@ -1862,6 +1869,152 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         self.assertEqual(self.receipt.read_bytes(), receipt)
 
 
+class RegisteredDeclarationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        runbook = (REPO / "docs/registered-kind-targets.md").read_text(encoding="utf-8")
+        cls.examples = {}
+        for token in MarkdownIt().parse(runbook):
+            if token.type == "fence" and token.info == "json":
+                value = json.loads(token.content)
+                if "profile" in value:
+                    cls.examples[value["profile"]] = value
+
+    def validate(self, source: str):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(REPO / REGISTERED_LIFECYCLE / "lib/validate_declaration.py"),
+            ],
+            input=source,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+
+    def test_examples_conform_to_the_published_schema_and_launcher_worker(self):
+        schema = json.loads(
+            (REPO / REGISTERED_LIFECYCLE / "declaration-v1.schema.json").read_bytes()
+        )
+        Draft202012Validator.check_schema(schema)
+        self.assertEqual(
+            self.examples.keys(),
+            {"kind-baseline", "kind-perfeng-checkout", "kind-recovery-qualification"},
+        )
+        for profile, declaration in self.examples.items():
+            with self.subTest(profile=profile):
+                source = json.dumps(declaration)
+                result = self.validate(source)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, source, ""))
+
+    def invalid_declarations(self):
+        baseline = self.examples["kind-baseline"]
+        checkout = self.examples["kind-perfeng-checkout"]
+        recovery = self.examples["kind-recovery-qualification"]
+        audit = recovery["audit"]
+        for declaration, changes in (
+            (
+                baseline,
+                (
+                    ({"profile": "unknown"}, "profile"),
+                    ({"schemaVersion": 2}, "$"),
+                    ({"$schema": "https://example.invalid/declaration"}, "$"),
+                    ({"disposable": "true"}, "disposable"),
+                    ({"clusterName": "Uppercase"}, "clusterName"),
+                    ({"clusterName": "a" * 50}, "clusterName"),
+                    ({"clusterName": "ends-with-"}, "clusterName"),
+                    ({"providerPin": "../outside.json"}, "providerPin"),
+                    ({"providerPin": 12}, "providerPin"),
+                    ({"httpsPort": 18455}, "$"),
+                ),
+            ),
+            (
+                checkout,
+                (
+                    ({"disposable": False}, "disposable"),
+                    ({"clusterName": "perfeng-local"}, "clusterName"),
+                    ({"httpsPort": True}, "httpsPort"),
+                    ({"httpsPort": 18455.5}, "httpsPort"),
+                    ({"httpsPort": 10999}, "httpsPort"),
+                    ({"httpsPort": 30000}, "httpsPort"),
+                    ({"databaseCapability": 1}, "databaseCapability"),
+                    ({"metadataAudit": "true"}, "metadataAudit"),
+                    ({"clusterName": "wrong-audit-name", "metadataAudit": True}, "clusterName"),
+                    (
+                        {"clusterName": "perfeng-checkout-439", "databaseCapability": True},
+                        "clusterName",
+                    ),
+                ),
+            ),
+            (
+                recovery,
+                (
+                    ({"consumer": "a"}, "consumer"),
+                    ({"consumer": "perfeng"}, "consumer"),
+                    ({"httpsPort": 65536}, "httpsPort"),
+                    ({"approvedTemplates": []}, "approvedTemplates"),
+                    ({"approvedTemplates": ["example-a"] * 2}, "approvedTemplates"),
+                    ({"approvedTemplates": ["provider-qualification-v1"]}, "approvedTemplates.0"),
+                    ({"audit": audit | {"metadataUsers": []}}, "audit.metadataUsers"),
+                    ({"audit": audit | {"metadataUsers": ["*"]}}, "audit.metadataUsers.0"),
+                    (
+                        {"audit": audit | {"metadataUsers": ["system:anonymous"]}},
+                        "audit.metadataUsers.0",
+                    ),
+                    (
+                        {"audit": audit | {"metadataUsers": ["reviewed-owner"]}},
+                        "audit.metadataUsers",
+                    ),
+                    ({"audit": audit | {"namespace": "kube-public"}}, "audit.namespace"),
+                    ({"audit": audit | {"additionalField": True}}, "audit"),
+                    (
+                        {
+                            "audit": audit
+                            | {
+                                "delegationClosure": True,
+                                "namespace": recovery["consumer"] + "-apps",
+                            }
+                        },
+                        "audit.namespace",
+                    ),
+                    (
+                        {
+                            "audit": audit
+                            | {
+                                "metadataUsers": [
+                                    *audit["metadataUsers"],
+                                    f"system:serviceaccount:{audit['jobCreatorNamespace']}:neutral-creator",
+                                ]
+                            }
+                        },
+                        "audit.metadataUsers",
+                    ),
+                ),
+            ),
+        ):
+            for change, field in changes:
+                yield json.dumps(declaration | change), field
+        yield (
+            json.dumps({key: value for key, value in baseline.items() if key != "providerPin"}),
+            "providerPin",
+        )
+        yield json.dumps(baseline) + "\n" + json.dumps(baseline), "$"
+        yield "[ ]", "$"
+        yield "", "$"
+        yield '{"not-closed":', "$"
+
+    def test_declaration_refusals_identify_the_field(self):
+        for source, field in self.invalid_declarations():
+            with self.subTest(source=source):
+                result = self.validate(source)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(f"Invalid declaration at {field}:", result.stderr)
+
+
 @unittest.skipUnless(JUST, "set KIND_TEST_JUST to the pinned Linux AMD64 just binary")
 class RegisteredKindTests(unittest.TestCase):
     def setUp(self):
@@ -1956,6 +2109,8 @@ exec /usr/bin/mv "$@"
             self.provider / BASELINE / "addons/argocd",
         )
         self.provider_revision = self.commit(self.provider)
+        (self.provider / ".git/info/exclude").write_text(".venv\n", encoding="utf-8")
+        (self.provider / ".venv").symlink_to(sys.prefix, target_is_directory=True)
 
     def write_tool(self, name: str, body: str):
         executable = self.bin / name
@@ -2166,9 +2321,6 @@ exec /usr/bin/mv "$@"
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         (self.provider / ".gitignore").write_text("/.venv/\n")
-        python = self.provider / ".venv/bin/python"
-        python.parent.mkdir(parents=True)
-        python.symlink_to(self.bin / "python3")
         for name in (
             ".python-version",
             "pyproject.toml",
@@ -3521,7 +3673,7 @@ printf 'invoked\n' >> "$0.called"
                 self.commit(environment)
                 result = self.register("native", target, environment, candidate)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Invalid declaration", result.stderr)
+                self.assertIn("Invalid declaration at ", result.stderr)
         self.write_json(declaration, checkout)
         self.commit(environment)
         result = self.register("native", target, environment, candidate)
@@ -3996,6 +4148,53 @@ printf 'invoked\n' >> "$0.called"
         self.assertEqual(collection.stdout, "")
         self.assertFalse(list(plan.parent.parent.glob("audit-collection.*/.runtime.*")))
 
+    def test_refuses_invalid_declaration_before_docker(self):
+        target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
+        declaration = environment / "targets/sandbox.json"
+        value = json.loads(declaration.read_text())
+        self.write_tool("docker", '#!/bin/bash\ntouch "${0%/*}/unexpected-docker-call"\nexit 99\n')
+        reserved = value | {
+            "profile": "kind-recovery-qualification",
+            "consumer": "perfeng",
+            "httpsPort": 18455,
+            "audit": {
+                "namespace": "fixture-audit",
+                "jobCreatorNamespace": "fixture-audit",
+                "metadataUsers": ["system:serviceaccount:fixture-audit:neutral-reader"],
+            },
+        }
+        invalid_audit = value | {
+            "profile": "kind-perfeng-checkout",
+            "httpsPort": 18455,
+            "metadataAudit": True,
+        }
+        for source, field in (
+            (json.dumps(value | {"profile": "unknown"}).encode(), "profile"),
+            (json.dumps(reserved).encode(), "consumer"),
+            (json.dumps(invalid_audit).encode(), "clusterName"),
+            (json.dumps(value).encode() + b"\x00", "$"),
+        ):
+            with self.subTest(field=field):
+                declaration.write_bytes(source)
+                self.commit(environment)
+                result = self.register("native", target, environment, candidate)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Invalid declaration at {field}:", result.stderr)
+                self.assertFalse((self.bin / "unexpected-docker-call").exists())
+                self.assertEqual(list(self.registrations.iterdir()), [])
+
+    def test_missing_validator_environment_is_refused_before_docker(self):
+        target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
+        (self.provider / ".venv").unlink()
+        self.write_tool("docker", '#!/bin/bash\ntouch "${0%/*}/unexpected-docker-call"\nexit 99\n')
+
+        result = self.register("native", target, environment, candidate)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Run make bootstrap in the provider checkout", result.stderr)
+        self.assertFalse((self.bin / "unexpected-docker-call").exists())
+        self.assertEqual(list(self.registrations.iterdir()), [])
+
     def test_refuses_unsupported_inputs_and_unavailable_pins_before_reservation(self):
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
         declaration = environment / "targets/sandbox.json"
@@ -4003,8 +4202,8 @@ printf 'invoked\n' >> "$0.called"
         original_declaration = json.loads(declaration.read_text())
         original_pin = json.loads(pin.read_text())
         for interface, change, message in (
-            ("just", {"nodeCount": 20}, "unsupported kind-baseline inputs"),
-            ("native", {"profile": "unknown"}, "unsupported kind-baseline inputs"),
+            ("just", {"nodeCount": 20}, "unsupported fields for this profile"),
+            ("native", {"profile": "unknown"}, "Invalid declaration at profile:"),
             ("just", {"providerPin": "missing.json"}, "reviewed, regular Git input"),
         ):
             with self.subTest(change=change):

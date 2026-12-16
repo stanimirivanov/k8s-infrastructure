@@ -24,7 +24,13 @@
 ## Declare a target
 
 The environment owns the declaration and can share a provider pin among its
-targets. Commit a JSON file such as `targets/sandbox.json`.
+targets. Commit one JSON object per file, such as `targets/sandbox.json`.
+The provider checkout supplies the [version 1 declaration schema](../clusters/local-kind/registered-kind/declaration-v1.schema.json)
+for all three profiles. Existing declarations select their profile through
+`profile`. The launcher selects the schema from the provider checkout. Its
+references resolve locally, so the same schema works in offline editors and
+consumer checks. Registration also enforces audit and reserved identity
+relationships, the disposable policy, and the reviewed source pin.
 
 ```json
 {
@@ -55,6 +61,13 @@ requires a reviewed profile change.
 ## Reserve the target
 
 On the Operations host, use Bash, Git, Docker, jq, GNU coreutils, and flock.
+Prepare the provider checkout with its declared Python 3.12 and uv 0.12.5.
+Run `make bootstrap` from the provider checkout before the first registration
+and after switching to a revision with a different lock. Use the default
+`.venv` in that checkout. Bootstrap installs the locked JSON Schema validator
+and its reference resolver. The launcher runs validation locally and makes
+no dependency downloads.
+
 Prepare an absolute, canonical directory with mode `0700` and export its path
 as `KIND_REGISTRATIONS`. All kind targets sharing a Docker daemon must use
 this one Operations-owned registry. Choose an explicit lowercase
@@ -92,7 +105,10 @@ daemon ID from the selected Docker socket, and publishes
 registration records the checkout location, name, daemon ID, context, and
 canonical paths. Repeating the same registration returns the existing file.
 A conflict calls for reviewing the existing reservation and the candidate with
-Operations before proceeding.
+Operations before proceeding. An invalid declaration identifies the field
+without printing its value. Update and review the environment commit before
+retrying. If the launcher reports a missing validator, prepare the provider
+environment with the bootstrap step above.
 
 Run `bash "$REGISTERED_KIND" --help` to list the lifecycle commands and their
 arguments, even before configuring the registry.

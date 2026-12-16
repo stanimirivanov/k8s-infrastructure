@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/kind-plan.yml
       - Makefile
+      - pyproject.toml
+      - uv.lock
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
       - clusters/local-kind/kind-recovery-qualification/**
@@ -21,6 +23,8 @@ on:
     paths:
       - .github/workflows/kind-plan.yml
       - Makefile
+      - pyproject.toml
+      - uv.lock
       - clusters/local-kind/iac-pilot/**
       - clusters/local-kind/kind-baseline/**
       - clusters/local-kind/kind-recovery-qualification/**
@@ -63,6 +67,13 @@ jobs:
           ref: 192d18d457fb898fdd47a5ac5463f90aadb89d4b
           path: .local/kind-plan-pre-extraction
           persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.5"
+      - run: uv sync --locked
       - name: Install pinned just
         shell: bash
         run: |
