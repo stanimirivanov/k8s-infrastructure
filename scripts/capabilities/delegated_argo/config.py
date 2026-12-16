@@ -8,9 +8,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.request import urlopen
 
-import yaml
+from src.k8s_infrastructure_provider.assets import (
+    MANIFEST_MAX_BYTES,
+    delegated_argo_assets,
+    parse_delegated_asset,
+)
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import Target
@@ -20,7 +23,7 @@ SELECTION_PATH = Path("clusters/local-kind/isolated-local/addons/argo/releases.j
 SELECTION = ROOT / SELECTION_PATH
 OWNER = "k8s-infrastructure"
 LABEL = "k8s-infrastructure.io/consumer"
-MAX_BYTES = 16 * 1024 * 1024
+MAX_BYTES = MANIFEST_MAX_BYTES
 
 
 @dataclass(frozen=True)
@@ -127,26 +130,13 @@ def selection() -> dict[str, dict[str, str]]:
 
 
 def parse_asset(data: bytes, asset: dict[str, str]) -> list[dict[str, Any]]:
-    if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError("Delegated Argo asset size or SHA-256 mismatch")
-    # The pinned CRD manifests are large. Prefer PyYAML's safe native parser
-    # when available; the fallback retains safe loading without libyaml.
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    documents = list(yaml.load_all(data, Loader=loader))
-    if not documents or not all(isinstance(item, dict) for item in documents):
-        raise ValueError("Invalid delegated Argo resource documents")
-    return documents
+    """Parse a delegated Argo asset whose reviewed digest must match."""
+    return parse_delegated_asset(data, asset)
 
 
 def download_assets() -> dict[str, list[dict[str, Any]]]:
-    """Network-only byte verification; never contact Kubernetes or write a cache."""
-    result = {}
-    for name, asset in selection().items():
-        print(f"Verifying pinned {name} manifest...", flush=True)
-        with urlopen(asset["url"], timeout=30) as response:
-            data = response.read(MAX_BYTES + 1)
-        result[name] = parse_asset(data, asset)
-    return result
+    """Stage selected upstream manifests without contacting Kubernetes."""
+    return delegated_argo_assets(selection())
 
 
 def labels(delegation: Delegation, *, shared: bool = False) -> dict[str, str]:

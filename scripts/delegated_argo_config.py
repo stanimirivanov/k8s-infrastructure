@@ -18,7 +18,6 @@ from .capabilities.delegated_argo.config import (
     parse_asset,
     read_bounded,
     selection,
-    urlopen,
 )
 
 __all__ = [
@@ -36,7 +35,6 @@ __all__ = [
     "parse_asset",
     "read_bounded",
     "selection",
-    "urlopen",
 ]
 
 # Keep the original and relocated imports on the same module state.

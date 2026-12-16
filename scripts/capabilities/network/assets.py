@@ -2,23 +2,31 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import copy
 import hashlib
 import io
 import json
 import re
 import subprocess
-import sys
 import tarfile
 import tempfile
 from pathlib import Path
-from urllib.request import urlopen
 
 import yaml
 
+from src.k8s_infrastructure_provider.assets import (
+    GATEWAY_CRDS as GATEWAY_CRDS,
+)
+from src.k8s_infrastructure_provider.assets import (
+    NETWORK_MAX_BYTES,
+    network_assets,
+    network_worker_output,
+    write_network_worker,
+)
+
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target, scheduler_envelopes
+from ...runtime.processes import terminate
 from . import resources as network_resources
 
 DIRECTORY = ROOT / "clusters/local-kind/isolated-network-local"
@@ -26,18 +34,6 @@ RELEASE_FILE = DIRECTORY / "releases.json"
 OWNER = "k8s-infrastructure"
 MANAGER = "k8s-infrastructure-network"
 SELECTION_LABEL = "k8s-infrastructure.io/network-selection"
-GATEWAY_CRDS = {
-    f"{name}.gateway.networking.k8s.io"
-    for name in (
-        "gatewayclasses",
-        "gateways",
-        "httproutes",
-        "grpcroutes",
-        "referencegrants",
-        "backendtlspolicies",
-        "tlsroutes",
-    )
-}
 
 
 def selection(data: bytes | None = None) -> dict:
@@ -123,48 +119,20 @@ def values_configuration() -> dict:
 
 
 def verified(data: bytes, asset: dict) -> bytes:
-    if len(data) > 32 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != asset["sha256"]:
+    if len(data) > NETWORK_MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise ValueError("Networking asset size or SHA-256 mismatch")
     return data
 
 
 def download(*, release: dict | None = None) -> tuple[bytes, list[dict]]:
     """Separate network gate: every archive/manifest is checked before parsing/execution."""
-    release = selection() if release is None else release
-    assets = [release["cilium"], release["gateway"], *release["ciliumCRDs"]]
-
-    def fetch(asset: dict) -> bytes:
-        with urlopen(asset["url"], timeout=30) as response:
-            return verified(response.read(32 * 1024 * 1024 + 1), asset)
-
-    print("Verifying pinned Cilium chart, 22 Cilium CRDs and Gateway API bundle...", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        data = list(pool.map(fetch, assets))
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    gateway = list(yaml.load_all(data[1], Loader=loader))
-    selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
-    cilium = [yaml.load(item, Loader=loader) for item in data[2:]]
-    if (
-        len(selected) != 7
-        or len({item["metadata"]["name"] for item in [*selected, *cilium]}) != 29
-        or any(item.get("kind") != "CustomResourceDefinition" for item in [*selected, *cilium])
-    ):
-        raise ValueError("Unexpected Gateway/Cilium API manifest inventory")
-    return data[0], [*selected, *cilium]
+    release = selection() if release is None else selection(json.dumps(release).encode())
+    return network_assets(release["cilium"], release["gateway"], release["ciliumCRDs"])
 
 
 def download_bounded(data: bytes, *, timeout: int) -> tuple[bytes, list[dict]]:
     """Put a wall-clock bound on the worker, including blocking HTTP reads."""
-    with tempfile.TemporaryDirectory(prefix="network-download-") as directory:
-        path = Path(directory)
-        subprocess.run(
-            [sys.executable, "-m", "scripts.network_assets", directory],
-            input=data,
-            capture_output=True,
-            timeout=timeout,
-            check=True,
-        )
-        return (path / "chart.tgz").read_bytes(), json.loads((path / "crds.json").read_bytes())
+    return network_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
 
 
 def labels(target: Target, *, release: dict | None = None) -> dict[str, str]:
@@ -357,6 +325,4 @@ def validate_rendered(documents: list[dict], images: set[str], *, minimal: bool 
 
 def download_worker(path: Path) -> None:
     """Exchange the bounded download through the parent-owned private directory."""
-    chart, crds = download(release=selection(sys.stdin.buffer.read(64 * 1024 + 1)))
-    (path / "chart.tgz").write_bytes(chart)
-    (path / "crds.json").write_text(json.dumps(crds), encoding="utf-8")
+    write_network_worker(path, selection)

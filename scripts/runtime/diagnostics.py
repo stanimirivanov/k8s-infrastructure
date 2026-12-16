@@ -4,6 +4,12 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from src.k8s_infrastructure_provider.assets import (
+    AssetWorkerError,
+    DownloadError,
+    failure_evidence,
+)
+
 from ..local_kind import CommandFailure
 
 
@@ -26,15 +32,17 @@ def evidence(error: BaseException, phase: str, category: str = "internal-defect"
     result = {"category": category, "phase": phase}
     if isinstance(error, IdentityMismatch):
         result["category"] = "identity-mismatch"
-    elif isinstance(error, CommandFailure):
-        if error.timed_out:
-            result.update(category="timeout", timedOut=True)
-        else:
-            result.update(category="dependency-failure", exitCode=error.exit_code)
-    elif isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+    elif isinstance(error, (DownloadError, AssetWorkerError)):
+        return failure_evidence(error, phase)
+    elif isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) or (
+        isinstance(error, CommandFailure) and error.timed_out
+    ):
         result.update(category="timeout", timedOut=True)
-    elif isinstance(error, subprocess.CalledProcessError):
-        result.update(category="dependency-failure", exitCode=error.returncode)
+    elif isinstance(error, (CommandFailure, subprocess.CalledProcessError)):
+        result.update(
+            category="dependency-failure",
+            exitCode=error.exit_code if isinstance(error, CommandFailure) else error.returncode,
+        )
     elif isinstance(error, FileNotFoundError):
         result["category"] = "missing-prerequisite"
     elif isinstance(error, KeyboardInterrupt):

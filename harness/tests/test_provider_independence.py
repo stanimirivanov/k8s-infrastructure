@@ -199,13 +199,16 @@ class ProviderIndependenceTests(TestCase):
             )
 
     def test_refuses_a_commit_with_provider_python_excluded_from_the_archive(self) -> None:
-        self.write(".gitattributes", "scripts/excluded.py export-ignore\n")
-        self.write("scripts/excluded.py", "import harness\n")
+        paths = ("scripts/excluded.py", "src/k8s_infrastructure_provider/assets/_transport.py")
+        self.write(".gitattributes", "".join(f"{path} export-ignore\n" for path in paths))
+        for path in paths:
+            self.write(path, "import harness\n")
 
         status, _, stderr = self.check_archive()
 
         self.assertEqual(status, 1)
-        self.assertIn("scripts/excluded.py: committed Python source missing from archive", stderr)
+        for path in paths:
+            self.assertIn(f"{path}: committed Python source missing from archive", stderr)
 
     def test_rejects_a_changed_digest_before_running_native_tests(self) -> None:
         self.write(

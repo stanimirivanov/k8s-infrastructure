@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+from src.k8s_infrastructure_provider.assets import worker_entry
+
 from .capabilities.network import assets as _implementation
 from .capabilities.network.assets import (
     DIRECTORY,
@@ -49,7 +51,7 @@ __all__ = [
 ]
 
 if __name__ == "__main__":
-    download_worker(Path(sys.argv[1]))
+    worker_entry(lambda: download_worker(Path(sys.argv[1])))
 else:
     # Keep the original and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

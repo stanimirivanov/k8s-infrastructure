@@ -2,6 +2,8 @@
 
 import sys
 
+from src.k8s_infrastructure_provider.assets import worker_entry
+
 from .capabilities.database import assets as _implementation
 from .capabilities.database.assets import (
     CONTROLLERS,
@@ -21,8 +23,6 @@ from .capabilities.database.assets import (
     render,
     selection,
     storage_class,
-    subprocess,
-    urlopen,
     yaml,
 )
 
@@ -44,13 +44,11 @@ __all__ = [
     "render",
     "selection",
     "storage_class",
-    "subprocess",
-    "urlopen",
     "yaml",
 ]
 
 if __name__ == "__main__":
-    download_worker()
+    worker_entry(download_worker)
 else:
     # Keep legacy and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

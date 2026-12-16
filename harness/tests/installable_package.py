@@ -10,6 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from tests.fixtures import asset_http
+
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_FILES = (".python-version", "pyproject.toml", "setup.py", "uv.lock", "README.md")
 PROBE = """
@@ -18,9 +20,12 @@ import json
 import sys
 from pathlib import Path
 
-from k8s_infrastructure_provider import contains, fingerprint, reference
+from k8s_infrastructure_provider import assets, contains, fingerprint, reference
+from k8s_infrastructure_provider.assets import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
+assert {"fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
+        "download_manifest", "DownloadError", "Failure"} <= set(assets.__all__)
 job = json.loads(Path("job.json").read_text())
 assert contains({"status": {"conditions": job["status"]["conditions"]}}, job)
 assert reference(job) == ("Job", "probe", "test")
@@ -40,12 +45,130 @@ for changes, expected in (
     except expected:
         continue
     raise AssertionError(f"Expected {expected.__name__}")
+try:
+    fetch_assets([("https://example.test/asset", "a" * 64)], limit=24)
+except DownloadError as error:
+    assert error.failure is Failure.URL
+else:
+    raise AssertionError("Expected the installed transport to refuse a foreign host")
 origin = Path(sys.argv[1])
 assert all(
     Path(inspect.getfile(function)).is_relative_to(origin)
-    for function in (contains, fingerprint, reference, assert_job_completed)
+    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets)
 )
 assert "scripts" not in sys.modules and "harness" not in sys.modules
+"""
+
+
+WHEEL_TRANSFER_PROBE = """
+import importlib
+import json
+import sys
+from pathlib import Path
+
+from k8s_infrastructure_provider import assets
+from k8s_infrastructure_provider.assets import DownloadError, Failure
+
+for package in sys.argv[1:]:
+    module = importlib.import_module(package)
+    assert module.__all__, package
+    for name in module.__all__:
+        assert not name.startswith("_") and hasattr(module, name), (package, name)
+
+cases = json.loads(Path("assets.json").read_text())
+network, database, argo, workflows = cases["inputs"]
+chart, crds, documents = cases["expected"]
+for call, expected, pin in (
+    (lambda: assets.network_assets(network["cilium"], network["gateway"], network["ciliumCRDs"]),
+     (bytes.fromhex(chart), crds), network["cilium"]),
+    (lambda: assets.database_assets(database["assets"], database["images"]),
+     documents, database["assets"]["cnpg"]),
+    (lambda: assets.delegated_argo_assets(argo),
+     cases["argo"], argo["argocd"]),
+    (lambda: assets.download_manifest(workflows),
+     Path("workflows.yaml").read_bytes(), workflows),
+):
+    assert call() == expected
+    pin["sha256"] = "0" * 64
+    try:
+        call()
+    except DownloadError as error:
+        assert error.failure is Failure.DIGEST
+    else:
+        raise AssertionError("Installed asset API accepted a changed digest")
+assert not {"scripts", "harness", "src", "tests"}.intersection(sys.modules)
+"""
+
+
+def stage_asset_cases(directory: Path) -> None:
+    """Prepare the legacy fixture inputs for a caller with only the wheel installed."""
+    from scripts.capabilities.argo_workflows import cli as workflows
+    from scripts.capabilities.database import assets as database
+    from scripts.capabilities.delegated_argo import config as argo
+    from scripts.capabilities.network import assets as network
+
+    net = network.selection()
+    db = database.selection()
+    delegated = argo.selection()
+    selected = workflows.load_selection()
+    _, chart, crds = asset_http.stage_network(directory, net, network.GATEWAY_CRDS)
+    _, documents = asset_http.stage_database(directory, db)
+    resources = asset_http.workflow_resources(selected["version"], workflows.CRDS)
+    manifest = "\n---\n".join(map(json.dumps, resources)).encode()
+    (directory / "workflows.yaml").write_bytes(manifest)
+    asset_http.stage(directory, selected, manifest)
+    expected = {}
+    for name, asset in delegated.items():
+        # Both routes can pin the same Workflows URL.
+        if asset["url"] == selected["url"]:
+            expected[name] = resources
+            asset_http.stage(directory, asset, manifest)
+        else:
+            document = {"kind": "ConfigMap", "name": name}
+            expected[name] = [document]
+            asset_http.stage(directory, asset, json.dumps(document).encode())
+    cases = {
+        "inputs": [net, db, delegated, selected],
+        "expected": [chart.hex(), crds, documents],
+        "argo": expected,
+    }
+    (directory / "assets.json").write_text(json.dumps(cases), encoding="utf-8")
+
+
+REVIEWED_PROBE = """
+import sys
+from pathlib import Path
+
+from k8s_infrastructure_provider import assets as installed
+
+checkout = Path(sys.argv[1])
+sys.path.insert(0, str(checkout))
+from src.k8s_infrastructure_provider import assets as legacy
+from scripts.capabilities.network import assets
+
+assert Path(installed.fetch_assets.__code__.co_filename).is_relative_to(Path(sys.prefix))
+assert Path(legacy.fetch_assets.__code__.co_filename) == (
+    checkout / "src/k8s_infrastructure_provider/assets/_transport.py"
+)
+assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
+assert installed.fetch_assets([], limit=24) == []
+assert assets.network_assets is legacy.network_assets
+"""
+
+
+MISSING_REVIEWED_PROBE = """
+import sys
+
+from k8s_infrastructure_provider.assets import fetch_assets
+
+assert fetch_assets([], limit=24) == []
+sys.path.insert(0, sys.argv[1])
+try:
+    from scripts.capabilities.network import assets
+except ImportError:
+    pass
+else:
+    raise AssertionError("Missing reviewed source was accepted")
 """
 
 
@@ -120,6 +243,51 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
 
+    def check_reviewed_transport(self, environment: Path) -> None:
+        reviewed = self.root / "reviewed"
+        for name in (
+            "src/__init__.py",
+            "src/k8s_infrastructure_provider/__init__.py",
+            "src/k8s_infrastructure_provider/assets/__init__.py",
+            "src/k8s_infrastructure_provider/assets/_transport.py",
+            "src/k8s_infrastructure_provider/assets/_manifests.py",
+            "src/k8s_infrastructure_provider/assets/_workflows.py",
+        ):
+            destination = reviewed / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, destination)
+        shutil.copytree(
+            ROOT / "scripts",
+            reviewed / "scripts",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        transport = reviewed / "src/k8s_infrastructure_provider/assets/_transport.py"
+        with transport.open("a", encoding="utf-8") as source:
+            source.write(
+                "\ndef fetch_assets(assets, *, limit):\n    return [b'reviewed revision']\n"
+            )
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            REVIEWED_PROBE,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
+        transport.unlink()
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            MISSING_REVIEWED_PROBE,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
+
     def test_editable_and_staged_runtime_use_the_locked_environment(self) -> None:
         environment = self.root / "editable"
         staged = self.root / "legacy"
@@ -166,10 +334,23 @@ class InstallablePackageTests(unittest.TestCase):
         with ZipFile(wheel) as archive:
             members = set(archive.namelist())
             self.assertEqual(
+                sorted(
+                    name
+                    for name in members
+                    if name.endswith(".py") and not Path(name).name.startswith("_")
+                ),
+                [],
+                "Move implementations into _modules and export public names from __init__.py",
+            )
+            self.assertEqual(
                 {name for name in members if ".dist-info/" not in name},
                 {
                     "k8s_infrastructure_provider/__init__.py",
+                    "k8s_infrastructure_provider/assets/__init__.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/assets/_manifests.py",
+                    "k8s_infrastructure_provider/assets/_transport.py",
+                    "k8s_infrastructure_provider/assets/_workflows.py",
                     "k8s_infrastructure_provider/py.typed",
                     "k8s_infrastructure_qualification/__init__.py",
                     "k8s_infrastructure_qualification/_jobs.py",
@@ -224,4 +405,22 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
+        stage_asset_cases(self.caller)
+        with asset_http.environment(self.caller):
+            self.command(
+                environment / "bin/python",
+                "-I",
+                "-B",
+                "-c",
+                WHEEL_TRANSFER_PROBE,
+                *sorted(
+                    ".".join(Path(name).parent.parts)
+                    for name in members
+                    if name.endswith("/__init__.py")
+                    and not any(part.startswith("_") for part in Path(name).parent.parts)
+                ),
+                cwd=self.caller,
+                environment=environment,
+            )
+        self.check_reviewed_transport(environment)
         self.check_install_and_uninstall(environment, environment)

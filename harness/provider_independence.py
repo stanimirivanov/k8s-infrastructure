@@ -24,6 +24,7 @@ _FIXTURE_VARIABLES = (
     "KIND_TEST_QUALIFIED_CHECKOUT",
 )
 _SOURCE_LIST_LIMIT = 1024 * 1024
+_ASSET_SOURCES = ("src/__init__.py", "src/k8s_infrastructure_provider")
 
 
 def _git_environment(home: Path) -> dict[str, str]:
@@ -117,25 +118,30 @@ def _check_imports(root: Path, adapters: Set[str]) -> bool:
     adapter_modules = {path.removesuffix(".py").replace("/", ".") for path in adapters}
     forbidden = {"harness", *adapter_modules}
     failed = False
-    for directory in ("scripts", "tests"):
-        for source in sorted((root / directory).rglob("*.py")):
-            relative = source.relative_to(root)
-            if relative.as_posix() in adapters:
-                continue
-            try:
-                tree = ast.parse(source.read_bytes(), filename=relative.as_posix())
-            except SyntaxError as error:
-                print(f"{relative}:{error.lineno}: {error.msg}", file=sys.stderr)
+    sources = [
+        source for directory in ("scripts", "tests") for source in (root / directory).rglob("*.py")
+    ]
+    for name in _ASSET_SOURCES:
+        path = root / name
+        sources.extend(path.rglob("*.py") if path.is_dir() else [path] if path.is_file() else [])
+    for source in sorted(sources):
+        relative = source.relative_to(root)
+        if relative.as_posix() in adapters:
+            continue
+        try:
+            tree = ast.parse(source.read_bytes(), filename=relative.as_posix())
+        except SyntaxError as error:
+            print(f"{relative}:{error.lineno}: {error.msg}", file=sys.stderr)
+            failed = True
+            continue
+        package = ".".join(relative.parent.parts)
+        for line, module in _import_names(tree, package):
+            if any(module == name or module.startswith(name + ".") for name in forbidden):
+                print(
+                    f"{relative}:{line}: forbidden provider import {module}",
+                    file=sys.stderr,
+                )
                 failed = True
-                continue
-            package = ".".join(relative.parent.parts)
-            for line, module in _import_names(tree, package):
-                if any(module == name or module.startswith(name + ".") for name in forbidden):
-                    print(
-                        f"{relative}:{line}: forbidden provider import {module}",
-                        file=sys.stderr,
-                    )
-                    failed = True
     return not failed
 
 
@@ -220,7 +226,17 @@ def _check_committed_sources(
     root: Path, source: Path, revision: str, git_env: dict[str, str]
 ) -> int:
     tree = run_tool(
-        ["git", "ls-tree", "-rz", "--name-only", revision, "--", "scripts", "tests"],
+        [
+            "git",
+            "ls-tree",
+            "-rz",
+            "--name-only",
+            revision,
+            "--",
+            "scripts",
+            "tests",
+            *_ASSET_SOURCES,
+        ],
         root,
         timeout=30,
         stdout_limit=_SOURCE_LIST_LIMIT,

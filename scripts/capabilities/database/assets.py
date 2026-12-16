@@ -3,25 +3,30 @@
 from __future__ import annotations
 
 import base64
-import concurrent.futures
 import copy
 import hashlib
 import json
-import subprocess
-import sys
 from pathlib import Path
-from urllib.request import urlopen
 
-import yaml
+import yaml as yaml
+
+from src.k8s_infrastructure_provider.assets import (
+    MANIFEST_MAX_BYTES,
+    database_assets,
+    database_worker_output,
+    parse_database_asset,
+    write_database_worker,
+)
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, DelegationTarget, Target
+from ...runtime.processes import terminate
 from .pins import STORAGE_CLASS, STORAGE_SETTINGS, release_selection
 
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
 RELEASE_FILE = ROOT / RELEASE_PATH
 MANAGER = "k8s-infrastructure-database"
-MAX_BYTES = 16 * 1024 * 1024
+MAX_BYTES = MANIFEST_MAX_BYTES
 CONTROLLERS = {
     "cert-manager-cainjector": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
     "cert-manager": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
@@ -44,56 +49,19 @@ def selection(data: bytes | None = None) -> dict:
 
 
 def parse(data: bytes, asset: dict) -> list[dict]:
-    """Check bytes before safe YAML parsing or Go-source inspection."""
-    if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError("Database asset size or SHA-256 mismatch")
-    return list(yaml.load_all(data, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)))
+    """Parse a database asset whose reviewed digest must match."""
+    return parse_database_asset(data, asset)
 
 
 def download(*, release: dict | None = None, quiet: bool = False) -> dict[str, list[dict]]:
     """Download and verify each asset in the reviewed release."""
-    release = selection() if release is None else release
-
-    def fetch(pair: tuple[str, dict]) -> tuple[str, list[dict]]:
-        name, asset = pair
-        with urlopen(asset["url"], timeout=30) as response:
-            data = response.read(MAX_BYTES + 1)
-        if name == "kind-storage":
-            if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-                raise ValueError("Kind storage source SHA-256 mismatch")
-            text = data.decode("utf-8")
-            for key in ("kind-provisioner", "kind-helper"):
-                if release["images"][key].split("@")[0] not in text:
-                    raise ValueError("Kind storage images differ from reviewed kind source")
-            manifest = text.split("const defaultStorageManifest = `", 1)[1].rsplit("`", 1)[0]
-            for variable, key in (
-                ("storageProvisionerImage", "kind-provisioner"),
-                ("storageHelperImage", "kind-helper"),
-            ):
-                manifest = manifest.replace(
-                    "` + " + variable + " + `", release["images"][key].split("@")[0]
-                )
-            return name, list(
-                yaml.load_all(manifest, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-            )
-        return name, parse(data, asset)
-
-    if not quiet:
-        print("Verifying pinned CNPG, Barman, cert-manager and kind storage assets...", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        return dict(pool.map(fetch, release["assets"].items()))
+    release = selection() if release is None else selection(json.dumps(release).encode())
+    return database_assets(release["assets"], release["images"], quiet=quiet)
 
 
 def download_bounded(data: bytes, *, timeout: int) -> dict[str, list[dict]]:
     """Verify release assets in a subprocess bounded by `timeout`."""
-    result = subprocess.run(
-        [sys.executable, "-m", "scripts.database_assets"],
-        input=data,
-        capture_output=True,
-        timeout=timeout,
-        check=True,
-    )
-    return json.loads(result.stdout)
+    return database_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
 
 
 def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, str]:
@@ -248,5 +216,4 @@ def storage_class(target: DelegationTarget, *, release: dict | None = None) -> d
 
 def download_worker() -> None:
     """Read release JSON on stdin and emit verified assets on stdout."""
-    release = selection(sys.stdin.buffer.read(65537))
-    print(json.dumps(download(release=release, quiet=True)))
+    write_database_worker(selection)

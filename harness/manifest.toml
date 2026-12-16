@@ -171,6 +171,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "scripts/resource_metrics.py" = "operational"
 "scripts/resource_peaks.py" = "operational"
 "scripts/workflows.py" = "operational"
+"src/k8s_infrastructure_provider/assets/_transport.py" = "worker"
 "tests/test_argocd.py" = "test"
 "tests/test_argocd_status.py" = "test"
 "tests/test_consumer_kind.py" = "test"

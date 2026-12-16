@@ -59,6 +59,7 @@ endif
 	$(UV_RUN) ty check
 
 package-check:
+	$(UV_RUN) ruff check --preview --select PLC2701 scripts clusters
 	$(UV_RUN) ruff check --preview --select E4,E7,E9,F,B904,C901,SLF001,PLC2701,TID251,PLR0915,D1,T201,PLR0912,PLR0913,BLE001,S,FBT,SIM,UP,TID src scripts/kube/_object_helpers
 	$(UV_RUN) flake8 --isolated --select CCR001 --max-cognitive-complexity 15 src scripts/kube/_object_helpers
 	$(UV_RUN) python -m unittest -v harness.tests.installable_package

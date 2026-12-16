@@ -1,0 +1,191 @@
+"""Parse verified capability assets and handle legacy worker exchanges."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, TypedDict, cast
+
+import yaml
+
+from ._transport import StopWorker, fetch_assets, run_asset_worker
+
+MANIFEST_MAX_BYTES = 16 * 1024 * 1024
+NETWORK_MAX_BYTES = 32 * 1024 * 1024
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+type Asset = Mapping[str, str]
+type Manifest = dict[str, Any]
+
+
+class NetworkRelease(TypedDict):
+    """Describe the reviewed inputs needed by the network worker."""
+
+    cilium: Asset
+    gateway: Asset
+    ciliumCRDs: list[Asset]
+
+
+class DatabaseRelease(TypedDict):
+    """Describe the reviewed inputs needed by the database worker."""
+
+    assets: dict[str, Asset]
+    images: dict[str, str]
+
+
+def _sources(assets: Iterable[Asset]) -> Iterable[tuple[str, str]]:
+    return ((asset["url"], asset["sha256"]) for asset in assets)
+
+
+def _load_documents(data: bytes | str) -> list[Manifest]:
+    # The pinned CRDs are large, so use the native safe loader when available.
+    return list(yaml.load_all(data, Loader=_SAFE_LOADER))
+
+
+def _verify_manifest(data: bytes, asset: Mapping[str, str], capability: str) -> None:
+    if len(data) > MANIFEST_MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
+        raise ValueError(f"{capability} asset size or SHA-256 mismatch")
+
+
+def parse_database_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest]:
+    """Verify staged database bytes before parsing the YAML documents."""
+    _verify_manifest(data, asset, "Database")
+    return _load_documents(data)
+
+
+def _delegated_documents(data: bytes) -> list[Manifest]:
+    documents = _load_documents(data)
+    if not documents or not all(isinstance(item, dict) for item in documents):
+        raise ValueError("Invalid delegated Argo resource documents")
+    return documents
+
+
+def parse_delegated_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest]:
+    """Verify staged Argo bytes before parsing the resource documents."""
+    _verify_manifest(data, asset, "Delegated Argo")
+    return _delegated_documents(data)
+
+
+def delegated_argo_assets(assets: Mapping[str, Asset]) -> dict[str, list[Manifest]]:
+    """Stage and parse the delegated Argo release inventory."""
+    for name in assets:
+        sys.stdout.write(f"Verifying pinned {name} manifest...\n")
+    sys.stdout.flush()
+    data = fetch_assets(_sources(assets.values()), limit=MANIFEST_MAX_BYTES)
+    return {name: _delegated_documents(item) for name, item in zip(assets, data, strict=True)}
+
+
+def database_assets(
+    assets: Mapping[str, Asset], images: Mapping[str, str], *, quiet: bool = False
+) -> dict[str, list[Manifest]]:
+    """Stage and parse the database and Kind storage assets."""
+    if not quiet:
+        sys.stdout.write("Verifying pinned CNPG, Barman, cert-manager and kind storage assets...\n")
+        sys.stdout.flush()
+    verified = fetch_assets(_sources(assets.values()), limit=MANIFEST_MAX_BYTES)
+    return {
+        name: _kind_storage(data, images) if name == "kind-storage" else _load_documents(data)
+        for name, data in zip(assets, verified, strict=True)
+    }
+
+
+def _kind_storage(data: bytes, images: Mapping[str, str]) -> list[Manifest]:
+    text = data.decode("utf-8")
+    for key in ("kind-provisioner", "kind-helper"):
+        if images[key].split("@")[0] not in text:
+            raise ValueError("Kind storage images differ from reviewed kind source")
+    manifest = text.split("const defaultStorageManifest = `", 1)[1].rsplit("`", 1)[0]
+    for variable, key in (
+        ("storageProvisionerImage", "kind-provisioner"),
+        ("storageHelperImage", "kind-helper"),
+    ):
+        manifest = manifest.replace("` + " + variable + " + `", images[key].split("@")[0])
+    return _load_documents(manifest)
+
+
+GATEWAY_CRDS = {
+    f"{name}.gateway.networking.k8s.io"
+    for name in (
+        "gatewayclasses",
+        "gateways",
+        "httproutes",
+        "grpcroutes",
+        "referencegrants",
+        "backendtlspolicies",
+        "tlsroutes",
+    )
+}
+
+
+def network_assets(
+    chart: Asset, gateway_api: Asset, cilium_crds: Sequence[Asset]
+) -> tuple[bytes, list[Manifest]]:
+    """Fetch the reviewed chart and admit the expected Gateway and Cilium CRDs."""
+    sys.stdout.write("Verifying pinned Cilium chart, 22 Cilium CRDs and Gateway API bundle...\n")
+    sys.stdout.flush()
+    assets = [chart, gateway_api, *cilium_crds]
+    data = fetch_assets(_sources(assets), limit=NETWORK_MAX_BYTES)
+    gateway = _load_documents(data[1])
+    selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
+    cilium = []
+    for item in data[2:]:
+        (document,) = _load_documents(item)
+        cilium.append(document)
+    if (
+        len(selected) != 7
+        or len({item["metadata"]["name"] for item in [*selected, *cilium]}) != 29
+        or any(item.get("kind") != "CustomResourceDefinition" for item in [*selected, *cilium])
+    ):
+        raise ValueError("Unexpected Gateway/Cilium API manifest inventory")
+    return data[0], [*selected, *cilium]
+
+
+def network_worker_output(
+    data: bytes, *, root: Path, timeout: int, terminate: StopWorker
+) -> tuple[bytes, list[Manifest]]:
+    """Put a wall-clock bound on the worker, including blocking HTTP reads."""
+    with tempfile.TemporaryDirectory(prefix="network-download-") as directory:
+        path = Path(directory)
+        run_asset_worker(
+            [sys.executable, "-m", "scripts.network_assets", directory],
+            data,
+            root=root,
+            timeout=timeout,
+            terminate=terminate,
+        )
+        return (path / "chart.tgz").read_bytes(), cast(
+            list[Manifest], json.loads((path / "crds.json").read_bytes())
+        )
+
+
+def database_worker_output(
+    data: bytes, *, root: Path, timeout: int, terminate: StopWorker
+) -> dict[str, list[Manifest]]:
+    """Read the legacy database worker's JSON within the caller's deadline."""
+    stdout = run_asset_worker(
+        [sys.executable, "-m", "scripts.database_assets"],
+        data,
+        root=root,
+        timeout=timeout,
+        terminate=terminate,
+    )
+    return cast(dict[str, list[Manifest]], json.loads(stdout))
+
+
+def write_network_worker(path: Path, select: Callable[[bytes], Mapping[str, Any]]) -> None:
+    """Write the legacy network worker output in parent-owned scratch space."""
+    release = cast(NetworkRelease, select(sys.stdin.buffer.read(64 * 1024 + 1)))
+    chart, crds = network_assets(release["cilium"], release["gateway"], release["ciliumCRDs"])
+    (path / "chart.tgz").write_bytes(chart)
+    (path / "crds.json").write_text(json.dumps(crds), encoding="utf-8")
+
+
+def write_database_worker(select: Callable[[bytes], Mapping[str, Any]]) -> None:
+    """Write the legacy database worker's JSON to stdout."""
+    release = cast(DatabaseRelease, select(sys.stdin.buffer.read(64 * 1024 + 1)))
+    assets = database_assets(release["assets"], release["images"], quiet=True)
+    sys.stdout.write(json.dumps(assets) + "\n")

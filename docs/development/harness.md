@@ -75,9 +75,10 @@ using a separate environment path, then use
 `uv pip install --offline --no-index --no-deps --python ENV/bin/python WHEEL`.
 Get the wheel with `uv build --offline` once the build backend is staged.
 
-The public APIs are `k8s_infrastructure_provider` for object comparisons and
-`k8s_infrastructure_qualification.assert_job_completed` for a caller-supplied
-batch/v1 Job observation. The assertion checks terminal conditions in the
+Use `k8s_infrastructure_provider` for object comparisons,
+`k8s_infrastructure_provider.assets` for pinned downloads and manifest checks,
+and `k8s_infrastructure_qualification.assert_job_completed` for a
+caller-supplied batch/v1 Job observation. The assertion checks terminal conditions in the
 supplied data. End-to-end qualification still needs the operator inputs and
 evidence described in the selected runbook. The wheel includes the two library
 packages and typing markers. Manifests, overlays, release inventories, and
@@ -118,7 +119,15 @@ structural checks cannot prove semantic reduction.
 
 The package gate stages the source and competing checkout packages, plants
 excluded fixture modules, checks the wheel allowlist and runs Import Linter
-on the unpacked distribution. The provider cannot import qualification.
+on the unpacked distribution. The wheel check rejects implementation files
+without a leading underscore and resolves each public package's `__all__`.
+Import Linter restricts direct imports of asset implementations to the
+assets package. Ruff PLC2701 checks private imports in launchers and
+adapters. For example,
+use `from k8s_infrastructure_provider.assets import fetch_assets` in an
+installed caller. Reviewed checkout adapters use the same export through
+`src.k8s_infrastructure_provider.assets` to preserve the selected revision.
+The provider cannot import qualification.
 Neither package may import `scripts`, `harness` or `tests`. Replay staged
 execution separately when a launcher or worker changes. Run the
 [registered fixture gate](registered-kind-lifecycle.md#run-the-offline-gate)
@@ -328,6 +337,57 @@ harness forwards native diagnostics and preserves Make's exit status. If Make
 fails with uv or Helm absent from `PATH`, the harness reports the missing tool
 as incomplete evidence. Missing or invalid release bytes and failed renders
 fail the job.
+
+The four capability paths use the same Python standard-library transport in
+the installable provider package. The legacy commands forward through the
+reviewed checkout's private source namespace. Registered runtime staging
+verifies the package sources against the selected Git tree, and the
+minimal-demo source digest includes the asset modules and namespace files.
+The database and networking workers keep their command names, input/output
+formats and caller-owned deadlines. They reuse the existing process-group
+cleanup through the compatibility entry points.
+
+Keep `scripts.network_assets` and `scripts.database_assets` until #282 and
+#283 replace their launchers and the private-file and JSON exchanges.
+Retire the delegated Argo configuration alias with its callers in #284 and
+the Workflows command adapter after #280 and #271 provide installed routes.
+Check for remaining callers and reviewed pins before deletion in #305.
+The legacy runtime forwards asset errors to the package until #272 moves
+receipt handling. General source staging belongs to #266.
+
+Capability release files still select exact upstream URLs and SHA-256 digests.
+The transport permits one HTTPS redirect from GitHub to its approved
+release-asset hosts. It streams up to 32 MiB for networking assets and 16 MiB
+per asset elsewhere. The parent checks the length and SHA-256 of the bytes
+received from the worker before parsing, so extra stdout fails verification.
+The isolated wheel check exercises successful and mismatched pins for all
+four paths using local fixtures.
+At most four transfers run per request, each in a supervised subprocess.
+The default wall-clock limits are 60 seconds per transfer and 180 seconds
+per batch. Argo Workflows uses 120 seconds for its single manifest.
+Existing caller deadlines can stop the networking and database workers
+earlier, including their outstanding transfers. Networking worker output
+still uses the caller's private temporary directory.
+
+Network failures, timeouts, refused redirects, size limits and digest
+mismatches have distinct diagnostics. Qualification receipts record recognized
+download failures in `assetFailure` and retain the timeout category for
+expired deadlines. Unrecognized worker output stays out of receipts. To diagnose a failure, check
+connectivity to the approved HTTPS hosts or compare the upstream release with
+the reviewed selection. The diagnostics omit response bodies and signed
+redirect URLs. Preview, configuration validation and `make verify` use local
+checks and fixtures and never fetch these assets.
+
+The transport adds no binary or Python package prerequisite. Python's
+blocking socket timeout requires subprocess supervision to enforce a
+wall-clock budget. curl supplies a transfer deadline, but would add a
+runtime binary and still need redirect-host and SHA-256 policy. Its
+streaming cap for responses without a length requires curl 8.4.0 or newer.
+vendir can verify pinned HTTP checksums, but would add a binary and another
+staging configuration while leaving the redirect and transfer limits to the
+caller. [Python HTTP client](https://docs.python.org/3.12/library/urllib.request.html)
+· [curl options](https://curl.se/docs/manpage.html#--max-filesize)
+· [vendir HTTP specification](https://carvel.dev/vendir/docs/v0.47.x/vendir-spec/)
 
 Run `make workflows-asset-check` from the checkout root to replay the native
 gate with the same reviewed pins and tool versions. For rollback, restore

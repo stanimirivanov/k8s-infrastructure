@@ -116,11 +116,16 @@ done
 # Check the lock against the dependency-only runtime environment. The staged
 # legacy launcher imports scripts from this reviewed source.
 stage_registered_runtime() {
-  local tree="$RUNTIME/delegation-tree" git_dir
+  local tree="$RUNTIME/delegation-tree" git_dir source_entry
   local -a files=(
     .python-version pyproject.toml uv.lock scripts
     "$DATABASE_RELEASE_PATH" "$@"
   )
+  # Older reviewed revisions keep their transfer implementation in scripts/.
+  source_entry=$(git_at "$PROVIDER" ls-tree "$PROVIDER_REVISION" -- src/__init__.py)
+  if [[ -n $source_entry ]]; then
+    files+=(src/__init__.py src/k8s_infrastructure_provider)
+  fi
   git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
   awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||
     refuse 'The reviewed delegation inputs must be regular Git files.'
