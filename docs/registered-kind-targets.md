@@ -754,99 +754,39 @@ After approval, apply and verify. Keep `verified.json`, `nodes.json`, and
 `repeat.log` as proof of both Ready roles, the expected inventory, and a
 zero-change repeat plan.
 
-Authorize the qualification fixtures on this target. In Bash, set `TARGET`
-to the registered key and `CREATE_EVIDENCE` to the absolute path to the
-successful create attempt's `verified.json`. Use the same `PROVIDER_CHECKOUT`
-and registry as the create operation. Run this block to create the reviewed
-DNS and PVC probes and wait for their results. The probes use the pinned
-BusyBox image and the `standard` storage class. The PVC job writes data from
-one container and reads and compares it from a second container.
+Authorize the probes for this target. Set `TARGET` to the registered key and
+`CREATE_EVIDENCE` to the absolute path to the successful create attempt's
+`verified.json`. Use the same registry, reviewed provider revision and locked
+Python environment as the create operation.
 
 ```bash
-(
-  set +x
-  set -euo pipefail
-  umask 077
-  [[ "$TARGET" =~ ^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$ ]]
-  registration="$KIND_REGISTRATIONS/$TARGET.json"
-  plan_root="$KIND_REGISTRATIONS/.plans/$TARGET"
-  attempt=${CREATE_EVIDENCE%/*}
-  [[ "$CREATE_EVIDENCE" == "$plan_root/plan."*/verified.json && "${attempt%/*}" == "$plan_root" ]]
-  private_file() {
-    [[ -f "$1" && -O "$1" && ! -L "$1" && "$(stat -c '%a %h' -- "$1")" == '600 1' ]]
-  }
-  for file in "$registration" "$CREATE_EVIDENCE" "$attempt/binding.json"; do private_file "$file"; done
-  record=$(cat -- "$registration")
-  lock=$(jq -er .lock <<< "$record")
-  private_file "$lock"
-  exec 9>>"$lock"
-  flock -w 15 9
-  [[ "$(cat -- "$registration")" == "$record" && ! -e "$plan_root/active-apply.json" && ! -e "$plan_root/active-destroy.json" ]]
-  digest() { sha256sum | cut -d ' ' -f 1; }
-  config=$(jq -er .kubeconfig <<< "$record")
-  state=$(jq -er .state <<< "$record")
-  context=$(jq -er .context <<< "$record")
-  daemon=$(jq -er .daemonId <<< "$record")
-  docker_host=$(jq -er .dockerHost <<< "$record")
-  uid=$(jq -er '.kubeSystemUid | select(test("^[a-zA-Z0-9][a-zA-Z0-9-]*$"))' <<< "$record")
-  private_file "$state"
-  private_file "$config"
-  jq -e --arg target "$TARGET" --arg state "$state" --arg state_sha "$(digest < "$state")" \
-    --arg binding "$(digest < "$attempt/binding.json")" --arg daemon "$daemon" --arg uid "$uid" '
-    .target == $target and .state == $state and .stateSha256 == $state_sha and .bindingSha256 == $binding
-    and .daemonId == $daemon and .kubeSystemUid == $uid and .repeatPlanExit == 0
-  ' "$CREATE_EVIDENCE" >/dev/null
-  revision=$(jq -er '.providerRevision | select(test("^([a-f0-9]{40}|[a-f0-9]{64})$"))' "$attempt/binding.json")
-  proof=$(mktemp -d "$attempt/probes.XXXXXX")
-  trap 'printf "Private probe evidence is in %s\n" "$proof"' EXIT
-  kube() {
-    local deadline=$1 kubeconfig=$2
-    shift 2
-    timeout --kill-after=5s "$deadline" env -i PATH="$PATH" HOME="$proof" \
-      kubectl --kubeconfig "$kubeconfig" --context "$context" "$@"
-  }
-  config_identity() {
-    kube 15s "$1" config view --minify --raw -o json |
-      jq -ce 'select(.clusters | length == 1) | select(.users | length == 1 and
-        (.[0].user | keys == ["client-certificate-data", "client-key-data"]))
-        | .clusters[0].cluster | select(keys == ["certificate-authority-data", "server"]
-          and (.server | test("^https://127\\.0\\.0\\.1:[0-9]+$")))'
-  }
-  check_target() {
-    [[ "$(timeout --kill-after=5s 15s env -i PATH="$PATH" HOME="$proof" \
-      docker --host "$docker_host" info --format '{{.ID}}')" == "$daemon" ]]
-    local expected dedicated current_uid
-    expected=$(jq -er '.resources[0].instances[0].attributes.kubeconfig' "$state" | config_identity /dev/stdin)
-    dedicated=$(config_identity "$config")
-    [[ "$expected" == "$dedicated" ]]
-    current_uid=$(kube 15s "$config" --request-timeout=10s get namespace kube-system -o 'jsonpath={.metadata.uid}')
-    [[ "$current_uid" == "$uid" ]]
-  }
-  export GIT_NO_LAZY_FETCH=1
-  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-  timeout --kill-after=5s 30s git --no-replace-objects -C "$PROVIDER_CHECKOUT" cat-file blob \
-    "$revision:clusters/local-kind/iac-pilot/rehearsal/probes.yaml" > "$proof/probes.yaml"
-  check_target
-  existing_probe=$(kube 15s "$config" --request-timeout=10s get namespace kind-rehearsal --ignore-not-found -o name)
-  [[ -z "$existing_probe" ]] || { printf 'The kind-rehearsal namespace is already in use.\n' >&2; exit 1; }
-  kube 60s "$config" --request-timeout=30s create -f "$proof/probes.yaml" > "$proof/create.log" 2>&1
-  kube 170s "$config" --request-timeout=160s -n kind-rehearsal wait --for=condition=Complete \
-    --timeout=150s job/dns job/pvc > "$proof/wait.log" 2>&1
-  kube 15s "$config" --request-timeout=10s -n kind-rehearsal logs job/dns > "$proof/dns.log" 2>&1
-  kube 15s "$config" --request-timeout=10s -n kind-rehearsal get pvc probe-data \
-    -o 'jsonpath={.status.phase}' > "$proof/pvc-phase.txt"
-  [[ "$(cat -- "$proof/pvc-phase.txt")" == Bound ]]
-  check_target
-  printf 'DNS Job and PVC write/read Job completed on %s at provider revision %s.\n' "$TARGET" "$revision" \
-    > "$proof/VERIFIED.txt"
-)
+bash "$REGISTERED_KIND" qualify-baseline "$TARGET" "$CREATE_EVIDENCE"
 ```
+
+From the provider checkout, the equivalent command is
+
+```sh
+just kind qualify-baseline "$TARGET" "$CREATE_EVIDENCE"
+```
+
+The launcher holds the registered target lock, verifies the completed create
+plan and current state and UID, and reads the probes from the reviewed
+provider commit. It requires a disposable baseline and a vacant
+`kind-rehearsal` namespace. The pinned DNS and PVC Jobs must both complete.
+The PVC Job writes in one container and reads the same data in another
+container using the `standard` storage class.
+
+On success the command prints the private `baseline-qualification.json` path
+under the create attempt's `probes.*` directory. Leave those fixtures for
+approved teardown. If the command stops after starting a probe, inspect
+`qualification.log` and the phase receipt in that directory. Use the recorded
+fixture UIDs to diagnose the Jobs and PVC on the registered target. The runner
+will refuse a retry against an occupied namespace. Leave cleanup to separately
+approved Operations recovery or teardown.
 
 Run bootstrap twice with the reviewed pin. Compare the two private receipts
 and confirm that each has the same manifest digest, successful rollouts, an
-empty diff, and the registered UID. Leave the disposable probes for the
-approved teardown. If a probe stops, review the private logs, Job status, and
-PVC events before retrying. The procedure requires a vacant probe namespace.
+empty diff, and the registered UID.
 
 Save a separate encrypted destroy plan and stop for its exact approval.
 After approval, run destroy and retain the verified absence and retirement

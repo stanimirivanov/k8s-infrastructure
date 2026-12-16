@@ -2015,8 +2015,9 @@ class RegisteredDeclarationTests(unittest.TestCase):
                 self.assertIn(f"Invalid declaration at {field}:", result.stderr)
 
 
-@unittest.skipUnless(JUST, "set KIND_TEST_JUST to the pinned Linux AMD64 just binary")
-class RegisteredKindTests(unittest.TestCase):
+class RegisteredKindFixture(unittest.TestCase):
+    """Set up an isolated registered target and mock lifecycle tools."""
+
     def setUp(self):
         scratch = tempfile.TemporaryDirectory(prefix="kind-registration-fixture-")
         self.addCleanup(scratch.cleanup)
@@ -2271,6 +2272,9 @@ exec /usr/bin/mv "$@"
             cwd=self.root,
         )
 
+
+@unittest.skipUnless(JUST, "set KIND_TEST_JUST to the pinned Linux AMD64 just binary")
+class RegisteredKindTests(RegisteredKindFixture):
     def test_discovers_grouped_recipes_without_invoking_lifecycle_tools(self):
         for tool in ("docker", "git", "jq", "kind", "kubectl", "tofu"):
             self.write_tool(
@@ -2300,7 +2304,7 @@ exec /usr/bin/mv "$@"
                 "Registration and planning": {"register", "plan"},
                 "Provisioning and recovery": {"apply", "verify"},
                 "Argo CD": {"bootstrap"},
-                "Qualification evidence": {"collect-audit"},
+                "Qualification evidence": {"qualify-baseline", "collect-audit"},
                 "Delegation": {"delegation"},
                 "Teardown": {"plan-destroy", "destroy"},
             },

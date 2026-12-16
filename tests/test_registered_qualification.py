@@ -461,30 +461,34 @@ class RegisteredQualificationTests(TestCase):
             )
             self.assertNotIn("PRIVATE KEY", receipt.read_text())
 
-    def test_checkout_storage_persists_create_uids_before_wait_and_retains_failure(self):
-        for mode in ("success", "wait-failure", "replaced-claim"):
-            with self.subTest(mode=mode):
-                self._assert_checkout_storage(mode)
+    def test_shared_storage_preserves_fixture_identity_and_cleanup_policy(self):
+        for profile in ("kind-perfeng-checkout", "kind-baseline"):
+            for mode in (
+                "success",
+                "wait-failure",
+                "replaced-claim",
+                "replaced-job",
+                "failed-job",
+                "occupied",
+                "changed-uid",
+            ):
+                with self.subTest(profile=profile, mode=mode):
+                    self._assert_storage(profile, mode)
 
-    def _assert_checkout_storage(self, mode):
+    def _assert_storage(self, profile, mode):
         with TemporaryDirectory() as path:
+            baseline = profile == "kind-baseline"
             target = self.checkout_target(path)
+            if baseline:
+                target = replace(
+                    target,
+                    registered_profile=profile,
+                    profile="isolated-local",
+                    consumer="qual-baseline",
+                    https_port=None,
+                    verified_create_digest="a" * 64,
+                )
             receipt = target.directory / "substrate-qualification.json"
-            identities = [
-                {
-                    "apiVersion": "v1",
-                    "kind": "Namespace",
-                    "name": "kind-rehearsal",
-                    "uid": "created-namespace",
-                },
-                {
-                    "apiVersion": "v1",
-                    "kind": "PersistentVolumeClaim",
-                    "namespace": "kind-rehearsal",
-                    "name": "probe-data",
-                    "uid": "created-claim",
-                },
-            ]
             resources = {}
             deleted = []
 
@@ -503,48 +507,70 @@ class RegisteredQualificationTests(TestCase):
                 items = json.loads(input_data)["items"] if input_data else []
                 if args == ["create", "-f", "-", "-o", "json"]:
                     [item] = items
-                    kind = item["kind"]
-                    uid = "created-namespace" if kind == "Namespace" else "created-claim"
-                    item["metadata"]["uid"] = uid
-                    resources[kind] = item
+                    name = item["metadata"]["name"]
+                    item["metadata"]["uid"] = f"created-{name}"
+                    resources[name] = item
                     return json.dumps(item)
+                if args == [
+                    "get",
+                    "namespace",
+                    "kind-rehearsal",
+                    "--ignore-not-found",
+                    "-o",
+                    "name",
+                ]:
+                    return "namespace/kind-rehearsal" if mode == "occupied" else ""
                 if args[:3] == ["get", "namespace", "kind-rehearsal"]:
-                    return resources["Namespace"]["metadata"]["uid"]
-                if args == ["create", "-f", "-"]:
-                    self.assertEqual(
-                        [(i["kind"], i["metadata"]["name"]) for i in items],
-                        [("Job", "dns"), ("Job", "pvc")],
-                    )
-                    return ""
+                    return resources["kind-rehearsal"]["metadata"]["uid"]
                 if args[:4] == ["-n", "kind-rehearsal", "wait", "--for=condition=Complete"]:
-                    recorded = json.loads(receipt.read_text())
                     self.assertEqual(args[-2:], ["job/dns", "job/pvc"])
-                    self.assertEqual(recorded["fixtureIdentities"]["storage"], identities)
+                    self.assertEqual(
+                        [
+                            entry["uid"]
+                            for entry in json.loads(receipt.read_text())["fixtureIdentities"][
+                                "storage"
+                            ]
+                        ],
+                        [
+                            "created-kind-rehearsal",
+                            "created-probe-data",
+                            "created-dns",
+                            "created-pvc",
+                        ],
+                    )
                     if mode == "wait-failure":
                         raise TimeoutError("neutral Job timed out")
                     return ""
-                if args[2:5] == ["get", "pvc", "probe-data"]:
-                    claim = resources["PersistentVolumeClaim"]
-                    claim["status"] = {"phase": "Bound"}
-                    if mode == "replaced-claim":
-                        claim["metadata"]["uid"] = "replacement-claim"
-                    return json.dumps(claim)
-                if args == [
-                    "wait",
-                    "--for=delete",
-                    "namespace/kind-rehearsal",
-                    "--timeout=120s",
-                ]:
+                if args[:3] == ["-n", "kind-rehearsal", "get"]:
+                    kind, name = args[3:5]
+                    item = resources[name]
+                    if kind == "pvc":
+                        item["status"] = {"phase": "Bound"}
+                        if mode == "replaced-claim":
+                            item["metadata"]["uid"] = "replacement-claim"
+                    else:
+                        self.assertEqual(kind, "job")
+                        condition = (
+                            "Failed" if name == "pvc" and mode == "failed-job" else "Complete"
+                        )
+                        item["status"] = {"conditions": [{"type": condition, "status": "True"}]}
+                        if name == "pvc" and mode == "replaced-job":
+                            item["metadata"]["uid"] = "replacement-job"
+                    return json.dumps(item)
+                if args == ["wait", "--for=delete", "namespace/kind-rehearsal", "--timeout=120s"]:
                     return ""
                 self.fail(f"unexpected kubectl invocation {args}")
+
+            def incarnation(_target):
+                if mode == "changed-uid" and "pvc" in resources:
+                    return "replacement"
+                return target.expected_uid
 
             def delete(_target, item):
                 deleted.append(item["metadata"]["uid"])
 
             with (
-                patch.object(
-                    qualification.runtime, "incarnation", return_value=target.expected_uid
-                ),
+                patch.object(qualification.runtime, "incarnation", side_effect=incarnation),
                 patch.object(qualification.runtime, "command", side_effect=kubectl),
                 patch.object(
                     qualification, "qualify_network", return_value={"clusterDNS": True}
@@ -563,22 +589,36 @@ class RegisteredQualificationTests(TestCase):
                             "serviceDNS": True,
                         },
                     )
-                    self.assertEqual(deleted, ["created-namespace"])
-                    self.assertEqual(qualification.qualify(target, None), result)
+                    self.assertEqual(deleted, [] if baseline else ["created-kind-rehearsal"])
                 else:
                     with self.assertRaises(qualification.failure.Failure):
                         qualification.qualify(target, None)
                     result = json.loads(receipt.read_text())
                     self.assertEqual(result["outcome"], "failed")
-                    expected_failure = {"phase": "storage", "category": "dependency-failure"}
+                    self.assertEqual(result["failure"]["phase"], "storage")
                     if mode == "wait-failure":
-                        expected_failure.update(category="timeout", timedOut=True)
-                    self.assertEqual(result["failure"], expected_failure)
-                    self.assertEqual(set(result["capabilities"]), {"network"})
+                        self.assertEqual(result["failure"]["category"], "timeout")
                     self.assertEqual(deleted, [])
-            self.assertEqual(result["fixtureIdentities"]["storage"], identities)
+                self.assertEqual(
+                    set(resources),
+                    set() if mode == "occupied" else {"kind-rehearsal", "probe-data", "dns", "pvc"},
+                )
             self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
-            network.assert_called_once()
+            self.assertEqual(network.call_count, 0 if baseline else 1)
+
+    def test_storage_refuses_a_pin_without_both_probe_jobs_before_mutation(self):
+        with TemporaryDirectory() as path:
+            target = self.checkout_target(path)
+            manifest = target.directory / "probes.yaml"
+            source = qualification.PROBES.read_text(encoding="utf-8")
+            manifest.write_text(source.rsplit("\n---\n", 1)[0], encoding="utf-8")
+            with (
+                patch.object(qualification, "PROBES", manifest),
+                patch.object(qualification, "kube") as kube,
+                self.assertRaisesRegex(ValueError, "requires the DNS and PVC Jobs"),
+            ):
+                qualification.qualify_storage(target, fixture_created=lambda _item: None)
+            kube.assert_not_called()
 
     def test_private_handoff_binds_the_exact_registered_target(self):
         target = self.target()

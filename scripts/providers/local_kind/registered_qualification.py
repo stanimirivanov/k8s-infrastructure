@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -38,6 +39,8 @@ from .minimal_demo import network as private_evidence
 from .profile import LABEL, Target
 
 PROFILE = "kind-recovery-qualification"
+BASELINE = "kind-baseline"
+PROBES = Path(__file__).resolve().parents[3] / "clusters/local-kind/iac-pilot/rehearsal/probes.yaml"
 PERFENG_CHECKOUT = "kind-perfeng-checkout"
 
 
@@ -54,8 +57,13 @@ class QualificationTarget(Target):
     approved_templates: tuple[str, ...] = ()
     registered_profile: str = PROFILE
     database_capability: bool = False
+    verified_create_digest: str = ""
 
     def __post_init__(self) -> None:
+        if self.registered_profile == BASELINE and not re.fullmatch(
+            "[0-9a-f]{64}", self.verified_create_digest
+        ):
+            raise ValueError("Baseline probes require the verified create receipt digest")
         port = self.https_port
         if self.registered_profile == PERFENG_CHECKOUT and (
             not isinstance(port, int) or not 11000 <= port <= 29999
@@ -258,39 +266,81 @@ def qualify_network(
     return evidence
 
 
+def _check_fixture_namespace(target: QualificationTarget, namespace: dict) -> None:
+    metadata = namespace["metadata"]
+    observed = kube(
+        target, ["get", "namespace", metadata["name"], "-o", "jsonpath={.metadata.uid}"]
+    )
+    if observed.strip() != metadata["uid"]:
+        raise ValueError("The storage fixture namespace identity differs")
+
+
+def _check_storage_job(target: QualificationTarget, job: dict) -> None:
+    metadata = job["metadata"]
+    actual = json.loads(
+        kube(target, ["-n", metadata["namespace"], "get", "job", metadata["name"], "-o", "json"])
+    )
+    if actual["metadata"]["uid"] != metadata["uid"]:
+        raise ValueError("A storage fixture Job identity differs")
+    conditions = {
+        condition["type"]
+        for condition in actual["status"].get("conditions", [])
+        if condition["status"] == "True"
+    }
+    if "Failed" in conditions or "Complete" not in conditions:
+        raise ValueError("A storage fixture Job did not complete successfully")
+
+
 def qualify_storage(
     target: QualificationTarget, *, fixture_created: Callable[[dict], None]
 ) -> dict:
     """Run the pinned Kubernetes DNS and standard persistent-volume Jobs."""
-    fixtures = list(
-        yaml.safe_load_all(Path("clusters/local-kind/iac-pilot/rehearsal/probes.yaml").read_text())
-    )
-    namespace, *documents = fixtures
+    namespace, *documents = yaml.safe_load_all(PROBES.read_text(encoding="utf-8"))
     [claim] = (item for item in documents if item["kind"] == "PersistentVolumeClaim")
+    jobs = [item for item in documents if item["kind"] == "Job"]
+    if len(jobs) != 2 or {job["metadata"]["name"] for job in jobs} != {"dns", "pvc"}:
+        raise ValueError("The storage fixture requires the DNS and PVC Jobs")
     name = namespace["metadata"]["name"]
+    if kube(target, ["get", "namespace", name, "--ignore-not-found", "-o", "name"]).strip():
+        raise ValueError("The storage fixture namespace is already in use")
+    verify_incarnation(target)
     created_namespace = create_identified(target, namespace)
     fixture_created(created_namespace)
-    if (
-        kube(target, ["get", "namespace", name, "-o", "jsonpath={.metadata.uid}"]).strip()
-        != created_namespace["metadata"]["uid"]
-    ):
-        raise ValueError("The storage fixture namespace identity differs")
+    _check_fixture_namespace(target, created_namespace)
+
     created_claim = create_identified(target, claim)
     fixture_created(created_claim)
-    kube(target, ["create", "-f", "-"], [item for item in documents if item["kind"] == "Job"])
+    created_jobs = []
+    for job in jobs:
+        created = create_identified(target, job)
+        fixture_created(created)
+        created_jobs.append(created)
     kube(
         target,
-        ["-n", name, "wait", "--for=condition=Complete", "--timeout=150s", "job/dns", "job/pvc"],
+        [
+            "-n",
+            name,
+            "wait",
+            "--for=condition=Complete",
+            "--timeout=150s",
+            *(f"job/{job['metadata']['name']}" for job in created_jobs),
+        ],
         request_timeout=160,
     )
-    actual = json.loads(kube(target, ["-n", name, "get", "pvc", "probe-data", "-o", "json"]))
+    _check_fixture_namespace(target, created_namespace)
+    for job in created_jobs:
+        _check_storage_job(target, job)
+    actual = json.loads(
+        kube(target, ["-n", name, "get", "pvc", claim["metadata"]["name"], "-o", "json"])
+    )
     if actual["metadata"]["uid"] != created_claim["metadata"]["uid"]:
         raise ValueError("The storage fixture claim identity differs")
     if actual["status"]["phase"] != "Bound" or actual["spec"]["storageClassName"] != "standard":
         raise ValueError("Neutral standard volume did not bind")
     verify_incarnation(target)
-    database_probe.uid_delete(target, created_namespace)
-    kube(target, ["wait", "--for=delete", f"namespace/{name}", "--timeout=120s"])
+    if target.registered_profile == PERFENG_CHECKOUT:
+        database_probe.uid_delete(target, created_namespace)
+        kube(target, ["wait", "--for=delete", f"namespace/{name}", "--timeout=120s"])
     return {
         "storageClass": "standard",
         "claimPhase": "Bound",
@@ -470,7 +520,17 @@ def qualify(target: QualificationTarget, approved_policy: Path | None) -> dict:
     if target.database_capability:
         identity["databaseCapability"] = True
 
-    if target.registered_profile == PERFENG_CHECKOUT:
+    if target.registered_profile == BASELINE:
+        if approved_policy is not None:
+            raise ValueError("Baseline storage qualification does not use a delegated audit policy")
+        identity["verifiedCreateSha256"] = target.verified_create_digest
+        operations = (
+            (
+                "storage",
+                partial(qualify_storage, fixture_created=partial(record_fixture, "storage")),
+            ),
+        )
+    elif target.registered_profile == PERFENG_CHECKOUT:
         if approved_policy is not None:
             policy = approved_policy.read_bytes()
             digest = hashlib.sha256(policy).hexdigest()
@@ -588,9 +648,13 @@ def main() -> int:
     cancelled = Event()
     try:
         arguments = sys.argv[1:]
-        registered_profile = PERFENG_CHECKOUT if arguments[:1] == [PERFENG_CHECKOUT] else PROFILE
+        registered_profile = PROFILE
+        verified_create_digest = ""
         database_capability = False
-        if registered_profile == PERFENG_CHECKOUT:
+        if arguments[:1] == [BASELINE]:
+            registered_profile, verified_create_digest, *arguments = arguments
+        elif arguments[:1] == [PERFENG_CHECKOUT]:
+            registered_profile = PERFENG_CHECKOUT
             arguments = arguments[1:]
             database_capability = arguments[:1] == ["--database"]
             if database_capability:
@@ -615,8 +679,10 @@ def main() -> int:
             consumer=consumer,
             docker_context="default",
             state_root=Path(evidence),
-            profile="isolated-network-local",
-            https_port=int(port),
+            profile="isolated-local"
+            if registered_profile == BASELINE
+            else "isolated-network-local",
+            https_port=None if registered_profile == BASELINE else int(port),
             registration=registration,
             cluster=cluster,
             provider_revision=revision,
@@ -626,10 +692,12 @@ def main() -> int:
             approved_templates=tuple(json.loads(templates)),
             registered_profile=registered_profile,
             database_capability=database_capability,
+            verified_create_digest=verified_create_digest,
         )
+        seconds = 75 if output else 270 if registered_profile == BASELINE else 900
         with (
             runtime.registered_operation(9, cancelled),
-            runtime.deadline(75 if output else 900),
+            runtime.deadline(seconds),
             redirect_stdout(sys.stderr),
         ):
             if output:

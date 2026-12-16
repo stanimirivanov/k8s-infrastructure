@@ -110,7 +110,7 @@ kind-plan-check:
 	@for script in clusters/local-kind/registered-kind/run.sh clusters/local-kind/registered-kind/lib/*.sh; do \
 		bash -n "$$script" || exit; \
 	done
-	$(UV_RUN) python -m unittest discover -s tests -p 'test_kind_just.py' -v
+	$(UV_RUN) python -m unittest discover -s tests -p 'test_kind_just*.py' -v
 
 pr-event-check:
 	$(UV_RUN) python -m scripts.repository_policy --pr-event

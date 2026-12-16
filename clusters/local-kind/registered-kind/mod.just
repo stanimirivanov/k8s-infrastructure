@@ -22,6 +22,10 @@ verify TARGET ABSOLUTE_PLAN_PATH: (_kind launcher "verify" TARGET ABSOLUTE_PLAN_
 [group: 'Argo CD']
 bootstrap TARGET ENVIRONMENT: (_kind launcher "bootstrap" TARGET ENVIRONMENT)
 
+# Qualify DNS and standard PVC on a verified disposable baseline
+[group: 'Qualification evidence']
+qualify-baseline TARGET ABSOLUTE_VERIFIED_JSON: (_kind launcher "qualify-baseline" TARGET ABSOLUTE_VERIFIED_JSON)
+
 # Copy bounded native audit evidence for the exact registered qualification
 [group: 'Qualification evidence']
 collect-audit TARGET ENVIRONMENT: (_kind launcher "collect-audit" TARGET ENVIRONMENT)

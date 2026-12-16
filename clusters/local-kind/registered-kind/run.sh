@@ -28,6 +28,7 @@ Commands
   apply TARGET PLAN SHA256 APPROVER APPROVAL_UTC
   verify TARGET PLAN
   bootstrap TARGET ENVIRONMENT
+  qualify-baseline TARGET ABSOLUTE_VERIFIED_JSON
   collect-audit TARGET ENVIRONMENT
   delegation TARGET ENVIRONMENT configure|health|withdraw|qualify CONSUMER [OPERATION]
   delegation TARGET refresh ATTEMPT_SHA256
@@ -104,6 +105,7 @@ fi
 DATABASE_RELEASE_PATH=clusters/local-kind/isolated-network-local/database/releases.json
 DATABASE_PINS_PATH=scripts/capabilities/database/pins.py
 NETWORK_RELEASE_PATH=clusters/local-kind/isolated-network-local/releases.json
+PROBES_PATH=clusters/local-kind/iac-pilot/rehearsal/probes.yaml
 
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
 for library in registration plans apply argocd teardown; do
@@ -143,19 +145,25 @@ qualification_runtime() {
   [[ "$(ENVIRONMENT="$PROVIDER" clean_revision)" == "$PROVIDER_REVISION" ]] ||
     refuse 'Qualification bootstrap requires the clean checkout of the reviewed provider pin.'
   [[ -x "$PROVIDER/.venv/bin/python" ]] || refuse 'Run make bootstrap in the reviewed provider checkout.'
+  local port=${HTTPS_PORT:-} consumer=${CONSUMER:-qual-baseline}
   local -a profile_files=() profile_args=()
-  if [[ "$PROFILE" == kind-perfeng-checkout ]]; then
-    profile_files+=(clusters/local-kind/iac-pilot/rehearsal/probes.yaml)
-    profile_args+=("$PROFILE")
-    if [[ "$DATABASE_CAPABILITY" == true ]]; then
-      profile_files+=("$MODULE/database.json")
-      profile_args+=(--database)
+  if [[ "$PROFILE" == kind-baseline ]]; then
+    profile_args+=("$PROFILE" "$VERIFIED_CREATE_SHA256")
+    stage_registered_runtime "$PROBES_PATH"
+  else
+    if [[ "$PROFILE" == kind-perfeng-checkout ]]; then
+      profile_files+=("$PROBES_PATH")
+      profile_args+=("$PROFILE")
+      if [[ "$DATABASE_CAPABILITY" == true ]]; then
+        profile_files+=("$MODULE/database.json")
+        profile_args+=(--database)
+      fi
     fi
+    stage_registered_runtime \
+      "$NETWORK_RELEASE_PATH" \
+      clusters/local-kind/isolated-network-local/cilium-values.yaml \
+      clusters/local-kind/isolated-local/addons/argo/releases.json "${profile_files[@]}"
   fi
-  stage_registered_runtime \
-    "$NETWORK_RELEASE_PATH" \
-    clusters/local-kind/isolated-network-local/cilium-values.yaml \
-    clusters/local-kind/isolated-local/addons/argo/releases.json "${profile_files[@]}"
   mkdir -- "$RUNTIME/tmp"
   (
     cd -- "$RUNTIME/source" || exit
@@ -172,7 +180,7 @@ from scripts.providers.local_kind.registered_qualification import main
 raise SystemExit(main())
 " "$@"
       ' qualification "${profile_args[@]}" "$CLUSTER" "$TARGET" "$PROVIDER_REVISION" "$QUALIFICATION_DIR" \
-      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$HTTPS_PORT" "$CONSUMER" "${AUDIT_POLICY_PATH:-}" \
+      "$KUBECONFIG_PATH" "$EXPECTED_UID" "$DOCKER_HOST" "$port" "$consumer" "${AUDIT_POLICY_PATH:-}" \
       "${APPROVED_TEMPLATES:-[]}" "$@"
   )
 }
@@ -194,6 +202,44 @@ run_registered_qualification() {
   check_managed_identity
   if [[ -n "$AUDIT_POLICY_PATH" ]]; then check_audit_policy "$AUDIT_POLICY_PATH"; fi
   cp -- "$QUALIFICATION_DIR/substrate-qualification.json" "$PLAN_DIR/substrate-qualification.json"
+}
+
+# Run only DNS and PVC fixtures against the exact verified disposable baseline.
+qualify_baseline() {
+  local attempted applied verified state_sha expected
+  [[ "$PROFILE" == kind-baseline && "$OWNER" != perfeng && "$CLUSTER" != perfeng-local ]] &&
+    jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null ||
+    refuse 'Baseline qualification requires a reviewed disposable non-Perfeng baseline.'
+  check_no_pending_apply
+  prepare_saved_operation
+  check_managed_identity
+  attempted=$(evidence "$PLAN_DIR/apply-attempted.json")
+  applied=$(evidence "$PLAN_DIR/applied.json")
+  verified=$(evidence "$PLAN_DIR/verified.json")
+  check_approval "$(jq -r .approver <<< "$attempted")" "$(jq -r .approvalUtc <<< "$attempted")"
+  state_sha=$(digest < "$STATE")
+  expected=$(jq -cS --arg state "$state_sha" --arg uid "$EXPECTED_UID" \
+    '. + {stateSha256: $state, kubeSystemUid: $uid, repeatPlanExit: 0}' <<< "$attempted")
+  [[ "$(jq -cS 'del(.approver, .approvalUtc)' <<< "$attempted")" == "$(operation_record | jq -cS .)" &&
+     "$(jq -cS 'del(.kubeSystemUid, .repeatPlanExit)' <<< "$expected")" == "$(jq -cS . <<< "$applied")" &&
+     "$(jq -cS . <<< "$verified")" == "$expected" ]] ||
+    refuse 'The baseline verification receipt differs from the approved plan, state or UID.'
+  VERIFIED_CREATE_SHA256=$(printf '%s\n' "$expected" | digest)
+  QUALIFICATION_DIR=$(mktemp -d "$PLAN_DIR/probes.XXXXXX")
+  qualification_runtime 300s > "$QUALIFICATION_DIR/qualification.log" 2>&1 ||
+    refuse "Baseline qualification stopped. Inspect private evidence in $QUALIFICATION_DIR."
+  (check_managed_identity) ||
+    refuse "The baseline identity changed during qualification. Inspect private evidence in $QUALIFICATION_DIR."
+  [[ "$(digest < "$STATE")" == "$state_sha" ]] ||
+    refuse "The baseline state changed during qualification. Inspect private evidence in $QUALIFICATION_DIR."
+  local proof
+  proof=$(evidence "$QUALIFICATION_DIR/substrate-qualification.json")
+  jq -e --arg sha "$VERIFIED_CREATE_SHA256" --arg uid "$EXPECTED_UID" '
+    .outcome == "qualified" and .verifiedCreateSha256 == $sha and .target.kubeSystemUid == $uid
+  ' <<< "$proof" >/dev/null ||
+    refuse "Baseline qualification evidence differs. Inspect private evidence in $QUALIFICATION_DIR."
+  write_record "$QUALIFICATION_DIR/baseline-qualification.json" "$proof"
+  printf '%s\n' "$QUALIFICATION_DIR/baseline-qualification.json"
 }
 
 # Verify and copy the retained native slice without mutating Kubernetes.
@@ -296,7 +342,7 @@ raise SystemExit(registered_main())
   cat -- "$RUNTIME/delegation.json"
 }
 
-USAGE='Select register, plan, apply, verify, bootstrap, collect-audit, delegation, plan-destroy or destroy. See --help for arguments.'
+USAGE='Select register, plan, apply, verify, bootstrap, qualify-baseline, collect-audit, delegation, plan-destroy or destroy. See --help for arguments.'
 [[ $# -ge 3 ]] || refuse "$USAGE"
 [[ "$(git_at "$PROVIDER" rev-parse --show-toplevel)" == "$PROVIDER" ]] ||
   refuse 'Select the provider checkout root.'
@@ -312,7 +358,7 @@ OWNER=${TARGET%/*}
 REGISTRATION="$REGISTRY/$TARGET.json"
 case "$OPERATION:$#" in
   register:4) load_candidate "$3" "$4" ;;
-  plan:3|apply:6|verify:3|bootstrap:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
+  plan:3|apply:6|verify:3|bootstrap:3|qualify-baseline:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
   *) refuse "$USAGE" ;;
 esac
 
@@ -325,6 +371,10 @@ DESTROY_PENDING="$PLAN_ROOT/active-destroy.json"
 case "$OPERATION" in
   apply|destroy) load_saved_plan "$3" "$4" "$5" "$6" ;;
   verify) load_saved_plan "$3" ;;
+  qualify-baseline)
+    [[ "$3" == */verified.json ]] || refuse 'Select the absolute path to the verified create receipt.'
+    load_saved_plan "${3%/*}/saved.tfplan"
+    ;;
   *) ENV_REVISION=$(clean_revision) ;;
 esac
 read_reviewed_inputs
@@ -339,6 +389,7 @@ if [[ "$OPERATION" != destroy ]]; then check_no_pending_destroy; fi
 
 case "$OPERATION" in
   bootstrap) bootstrap_target ;;
+  qualify-baseline) qualify_baseline ;;
   collect-audit) collect_registered_audit ;;
   delegation) run_delegation "${@:4}" ;;
   apply|verify)
