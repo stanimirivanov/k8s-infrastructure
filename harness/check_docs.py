@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
+# Keep these pattern exports for callers of the legacy adapter.
 LINK = re.compile(r"(?<!!)\[[^\]]+\]\((<[^>]+>|[^)\s]+)(?:\s+[^)]*)?\)")
 REFERENCE = re.compile(r"^\s*\[[^\]]+\]:\s*(<[^>]+>|\S+)", re.MULTILINE)
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+
 IGNORED_DIRECTORIES = {
     ".git",
     ".local",
@@ -19,29 +28,133 @@ IGNORED_DIRECTORIES = {
     "node_modules",
 }
 EXTERNAL_SCHEMES = {"http", "https", "mailto"}
+_SHELL_LANGUAGES = {
+    "bash",
+    "sh",
+    "shell",
+    "zsh",
+    "ksh",
+    "dash",
+    "fish",
+    "shell-session",
+    "console",
+}
+
+
+class _DocumentationParser(MarkdownIt):
+    """Parse link destinations for the offline checker."""
+
+    def normalizeLink(self, url: str) -> str:
+        """Keep the original destination spelling in diagnostics."""
+        return url
+
+    def validateLink(self, url: str) -> bool:
+        """Let the repository's URL policy inspect every scheme."""
+        return True
+
+
+_MARKDOWN = _DocumentationParser(
+    "commonmark", {"inline_definitions": True, "store_labels": True}
+).enable(["table", "strikethrough"])
+
+
+class ShellFenceRole(StrEnum):
+    """Identify the purpose of a documented shell fence."""
+
+    EXAMPLE = "example"
+    ARCHIVED = "archived"
+    OPERATION = "operation"
+
+
+@dataclass(frozen=True)
+class ShellFence:
+    """Store shell text and its inclusive one-based line range."""
+
+    language: str
+    role: ShellFenceRole
+    start_line: int
+    end_line: int
+    text: str
 
 
 def markdown_files(root: Path) -> list[Path]:
-    """Return sorted Markdown paths outside ignored directories."""
+    """Return sorted Markdown paths inside the checkout."""
+    repository = root.resolve()
     return sorted(
         path
         for path in root.rglob("*.md")
         if not any(part in IGNORED_DIRECTORIES for part in path.relative_to(root).parts)
+        and path.resolve().is_relative_to(repository)
     )
 
 
+def shell_fences(text: str, *, default_role: ShellFenceRole) -> list[ShellFence]:
+    """Return shell fence text and locations for the offline inventory.
+
+    The caller supplies a default role. A fence can override it with a
+    role after its language, such as `bash example`.
+    """
+    roles = {role.value: role for role in ShellFenceRole}
+    fences: list[ShellFence] = []
+    for token in _MARKDOWN.parse(text):
+        if token.type != "fence" or token.map is None:
+            continue
+        info = token.info.lower().split(maxsplit=1)
+        if not info:
+            continue
+        language = info[0]
+        role = roles.get(info[1], default_role) if len(info) == 2 else default_role
+        if language in _SHELL_LANGUAGES:
+            start, end = token.map
+            fences.append(
+                ShellFence(
+                    language,
+                    role,
+                    start + 1,
+                    end,
+                    token.content,
+                )
+            )
+    return fences
+
+
 def visible_lines(text: str) -> list[str]:
-    """Blank fenced code while preserving the input line numbers."""
-    lines: list[str] = []
-    fence: str | None = None
-    for line in text.splitlines():
-        marker = line.lstrip()[:3]
-        if marker in {"```", "~~~"}:
-            fence = None if fence == marker else marker
-            lines.append("")
-        else:
-            lines.append("" if fence else line)
+    """Blank code blocks while preserving the input line numbers."""
+    lines = text.splitlines()
+    for token in _MARKDOWN.parse(text):
+        if token.type in {"fence", "code_block"} and token.map is not None:
+            start, end = token.map
+            lines[start:end] = [""] * (end - start)
     return lines
+
+
+def _heading_text(tokens: list[Token]) -> Iterator[str]:
+    for token in tokens:
+        if token.type in {"text", "code_inline"}:
+            yield token.content
+        elif token.type in {"softbreak", "hardbreak"}:
+            yield " "
+        elif token.children:
+            yield from _heading_text(token.children)
+
+
+def _heading_anchors(tokens: list[Token]) -> set[str]:
+    counts: dict[str, int] = {}
+    anchors: set[str] = set()
+    for heading, inline in pairwise(tokens):
+        if heading.type != "heading_open":
+            continue
+        name = "".join(_heading_text(inline.children or [])).strip().lower()
+        name = re.sub(r"[^\w\- ]", "", name)
+        name = re.sub(r"[\s-]+", "-", name).strip("-")
+        count = counts.get(name, 0)
+        anchor = name if count == 0 else f"{name}-{count}"
+        while anchor in anchors:
+            count += 1
+            anchor = f"{name}-{count}"
+        counts[name] = count + 1
+        anchors.add(anchor)
+    return anchors
 
 
 def heading_anchors(text: str) -> set[str]:
@@ -52,25 +165,45 @@ def heading_anchors(text: str) -> set[str]:
     >>> sorted(heading_anchors("# Review\\n## Review"))
     ['review', 'review-1']
     """
-    counts: dict[str, int] = {}
-    anchors: set[str] = set()
-    for line in visible_lines(text):
-        match = HEADING.match(line)
-        if not match:
-            continue
-        name = re.sub(r"<[^>]+>", "", match.group(1)).strip().lower()
-        name = re.sub(r"[^\w\- ]", "", name)
-        name = re.sub(r"[\s-]+", "-", name).strip("-")
-        count = counts.get(name, 0)
-        counts[name] = count + 1
-        anchors.add(name if count == 0 else f"{name}-{count}")
-    return anchors
+    return _heading_anchors(_MARKDOWN.parse(text))
 
 
-def _targets(text: str) -> list[str]:
-    visible = "\n".join(visible_lines(text))
-    matches = [*LINK.finditer(visible), *REFERENCE.finditer(visible)]
-    return [match.group(1).strip("<>") for match in sorted(matches, key=lambda item: item.start())]
+def _link_targets(tokens: list[Token]) -> Iterator[str]:
+    for token in tokens:
+        if token.type == "definition":
+            yield token.meta["url"]
+        for child in token.children or []:
+            # Check each definition once, including unused definitions.
+            if child.type == "link_open" and "label" not in child.meta:
+                target = child.attrGet("href")
+                if isinstance(target, str):
+                    yield target
+
+
+def _link_error(
+    repository: Path, document: Path, target: str, anchors: dict[Path, set[str]]
+) -> str | None:
+    try:
+        parsed = urlsplit(target)
+    except ValueError:
+        return "unsupported link"
+    if parsed.scheme.lower() in EXTERNAL_SCHEMES:
+        return None
+    if parsed.scheme or target.startswith(("/", "\\")) or PureWindowsPath(target).is_absolute():
+        return "unsupported link"
+    path = unquote(parsed.path)
+    resolved = (document.parent / path).resolve() if path else document
+    if not resolved.is_relative_to(repository):
+        return "link escapes repository"
+    if not resolved.is_file():
+        return "missing link target"
+    fragment = unquote(parsed.fragment)
+    if fragment:
+        if resolved not in anchors:
+            anchors[resolved] = heading_anchors(resolved.read_text(encoding="utf-8"))
+        if fragment not in anchors[resolved]:
+            return "missing heading anchor"
+    return None
 
 
 def validate_links(root: Path) -> list[str]:
@@ -84,32 +217,13 @@ def validate_links(root: Path) -> list[str]:
     """
     repository = root.resolve()
     errors: list[str] = []
+    anchors: dict[Path, set[str]] = {}
     for document in markdown_files(repository):
-        for target in _targets(document.read_text(encoding="utf-8")):
-            parsed = urlsplit(target)
-            if parsed.scheme.lower() in EXTERNAL_SCHEMES:
-                continue
-            relative = document.relative_to(repository)
-            if (
-                parsed.scheme
-                or target.startswith(("/", "\\"))
-                or PureWindowsPath(target).is_absolute()
-            ):
-                errors.append(f"{relative}: unsupported link {target!r}")
-                continue
-            path = unquote(parsed.path)
-            resolved = (document.parent / path).resolve() if path else document
-            try:
-                resolved.relative_to(repository)
-            except ValueError:
-                errors.append(f"{relative}: link escapes repository {target!r}")
-                continue
-            if not resolved.is_file():
-                errors.append(f"{relative}: missing link target {target!r}")
-                continue
-            fragment = unquote(parsed.fragment)
-            if fragment and fragment not in heading_anchors(resolved.read_text(encoding="utf-8")):
-                errors.append(f"{relative}: missing heading anchor {target!r}")
+        tokens = _MARKDOWN.parse(document.read_text(encoding="utf-8"))
+        anchors[document.resolve()] = _heading_anchors(tokens)
+        for target in _link_targets(tokens):
+            if error := _link_error(repository, document, target, anchors):
+                errors.append(f"{document.relative_to(repository)}: {error} {target!r}")
     return errors
 
 
