@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from .cluster_tree import cluster_violation
 from .native import DIAGNOSTIC_LIMIT, run_tool
 
 _MAKE_RULE = re.compile(r"^ *([\w./%+-]+(?:[ \t]+[\w./%+-]+)*)[ \t]*&?:(?!=)", re.MULTILINE)
@@ -93,15 +94,18 @@ def _git_paths(root: Path, *flags: str) -> list[str]:
     return os.fsdecode(data).split("\0")[:-1]
 
 
-def _working_tree(root: Path) -> dict[str, bool]:
+def _working_tree(root: Path) -> dict[str, str]:
     if not (root / ".git").exists():
         raise InventoryUnavailable("the harness must run from a Git checkout")
-    files = dict.fromkeys(_git_paths(root, "--others", "--exclude-standard"), False)
+    files = dict.fromkeys(_git_paths(root, "--others", "--exclude-standard"), "")
     for entry in _git_paths(root, "--cached", "--stage"):
         metadata, separator, name = entry.partition("\t")
         if not separator:
             raise InventoryUnavailable("Git ls-files returned an invalid index entry")
-        files[name] = files.get(name, False) or metadata.startswith("100755 ")
+        mode, _, stage = metadata.split()
+        if stage != "0":
+            raise InventoryUnavailable("resolve index conflicts before measuring the tree")
+        files[name] = mode
     return files
 
 
@@ -161,13 +165,29 @@ def _changed_sources(root: Path) -> dict[str, str]:
         raise InventoryUnavailable("Git diff returned an incomplete path record")
     for header, path in zip(changes[::2], changes[1::2], strict=True):
         previous[os.fsdecode(path)] = "" if header.endswith(b"A") else header.split()[2].decode()
+    # A staged edit to a frozen route can be masked by restoring only the
+    # working copy. Include those paths even when the worktree matches base.
+    staged = _git_bytes(
+        root,
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        revision,
+        "--",
+        "clusters",
+    )
+    for name in os.fsdecode(staged).split("\0")[:-1]:
+        previous.setdefault(name, "")
     return previous
 
 
-def _migration_findings(root: Path) -> list[tuple[str, str]]:
+def _migration_findings(root: Path, changes: dict[str, str]) -> list[tuple[str, str]]:
     """Compare legacy implementation with the local or supplied PR base."""
     findings = []
-    for name, blob in _changed_sources(root).items():
+    for name, blob in changes.items():
         path = root / name
         if path.suffix != ".py":
             continue
@@ -541,7 +561,9 @@ def inventory_findings(
     executables = set(inventory.get("executable", {}))
     surface = Surface(inventory, compatibility)
     findings = surface.findings
-    for name, indexed_executable in sorted(_working_tree(root).items()):
+    files = _working_tree(root)
+    changes = _changed_sources(root)
+    for name, index_mode in sorted(files.items()):
         path = root / name
         try:
             mode = path.lstat().st_mode
@@ -550,14 +572,20 @@ def inventory_findings(
         except OSError as error:
             findings.append((name, f"cannot inspect entry: {error}"))
             continue
-        if not stat.S_ISREG(mode):
-            continue
         try:
+            if name.startswith("clusters/"):
+                reason = cluster_violation(root, name, mode, index_mode, changed=name in changes)
+                if reason:
+                    findings.append((name, f"clusters/ is declarative. {reason}"))
+                    changes.pop(name, None)  # Never parse a rejected or redirected Python file.
+                    continue
+            if not stat.S_ISREG(mode):
+                continue
             surface.inspect(path, name)
         except (OSError, ValueError, SyntaxError) as error:
             findings.append((name, f"cannot measure operator surface: {error}"))
             continue
-        if (indexed_executable or mode & 0o111) and name not in executables:
+        if (index_mode == "100755" or mode & 0o111) and name not in executables:
             findings.append((name, "unregistered executable file"))
         workflow = path.parent == root / ".github/workflows" and path.suffix in {".yaml", ".yml"}
         action = path.is_relative_to(root / ".github/actions") and path.name in {
@@ -584,7 +612,7 @@ def inventory_findings(
             if inventory[section].get(name) != digest:
                 findings.append((name, f"unregistered or changed {label}. Current sha256 {digest}"))
     try:
-        findings.extend(_migration_findings(root))
+        findings.extend(_migration_findings(root, changes))
     except (OSError, SyntaxError, ValueError) as error:
         raise InventoryUnavailable(f"cannot compare legacy Python: {error}") from error
     return findings, surface.summary()

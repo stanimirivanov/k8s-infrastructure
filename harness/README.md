@@ -64,6 +64,14 @@ When `origin/main` is missing, set `REFACTOR_BASE` to the reviewed local
 base commit. An unavailable base returns status 2. Compare the same base
 before and after the change.
 
+For a declarative tree violation, follow the
+[cluster migration table](../docs/development/engineering-standards.md#declarative-cluster-tree).
+Remove host code from `clusters/`, replace links with reviewed regular data
+and clear executable bits in both the working tree and the Git index.
+Compare frozen paths with the PR base and inspect staged changes. Adding
+an inventory entry cannot approve them. A new declarative format needs
+focused acceptance and refusal fixtures in `harness/tests/test_cluster_tree.py`.
+
 For legacy Python growth, follow the [migration rules](../docs/development/engineering-standards.md#python-migration).
 Move remaining behavior into the appropriate package and remove its previous
 implementation. Adding a manifest entry cannot approve implementation growth.
