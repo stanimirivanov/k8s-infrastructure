@@ -481,57 +481,19 @@ select_profile() {
 
 # Read the declaration and provider pin from their reviewed Git objects.
 # Globals: Reads ENVIRONMENT, ENV_REVISION, DECLARATION_PATH, INTENT, EXPECTED_UID,
-#   RELATIVE_JSON_PATH, PROVIDER, MODULE, PROFILE_FILES, and OPERATION. Sets DECLARATION,
+#   PROVIDER, launcher_dir, MODULE, PROFILE_FILES, and OPERATION. Sets DECLARATION,
 #   CLUSTER, PIN_PATH, PIN, and PROVIDER_REVISION.
 # Arguments: None.
 # Outputs: Diagnostics on STDERR.
 # Returns: 0 on success. Exits nonzero if the inputs are unavailable or incompatible.
 read_reviewed_inputs() {
   local file
-  DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH")
-  jq -es '
-    def synthetic_namespace: strings
-      | test("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
-      and . != "default" and (startswith("kube-") | not);
-    def user: strings | length > 0 and (test("[[:cntrl:]*]|^[[:space:]]+$") | not) and . != "system:anonymous";
-    def consumer: strings | length >= 2 and length <= 32
-      and test("^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and . != "perfeng" and . != "perfeng-local";
-    length == 1 and (.[0] | .consumer as $consumerName |
-      (if .profile == "kind-baseline" then
-        keys == ["clusterName", "disposable", "profile", "providerPin"] and (.disposable | type == "boolean")
-      elif .profile == "kind-perfeng-checkout" then
-        (del(.databaseCapability, .metadataAudit) | keys == ["clusterName", "disposable", "httpsPort", "profile", "providerPin"])
-        and (if has("databaseCapability") then (.databaseCapability | type == "boolean") else true end)
-        and (if has("metadataAudit") then (.metadataAudit | type == "boolean") else true end)
-        and (if .metadataAudit then (.clusterName | endswith("-disposable")) else true end)
-        and .disposable == true and .clusterName != "perfeng-local"
-        and (if .databaseCapability == true then .clusterName != "perfeng-checkout-439" else true end)
-        and (.httpsPort | numbers | . == floor and . >= 11000 and . <= 29999)
-      elif .profile == "kind-recovery-qualification" then
-        (del(.approvedTemplates) | keys == ["audit", "clusterName", "consumer", "disposable", "httpsPort", "profile", "providerPin"])
-        and .disposable == true
-        and (.consumer | consumer)
-        and (.httpsPort | numbers | . == floor and . >= 1024 and . <= 65535)
-        and (if has("approvedTemplates") then (.approvedTemplates | arrays | length >= 1 and length <= 15
-          and length == (unique | length) and all(.[]; strings
-            | test("^[a-z][a-z0-9-]{0,61}[a-z0-9]$") and . != "provider-qualification-v1")) else true end)
-        and (.audit as $audit | $audit
-          | (del(.delegationClosure) | keys == ["jobCreatorNamespace", "metadataUsers", "namespace"])
-          and (if has("delegationClosure") then (.delegationClosure | type == "boolean") else true end)
-          and (if .delegationClosure then
-            ([$audit.namespace, $audit.jobCreatorNamespace] -
-             (["apps", "data", "demo-support", "demo-operations"] | map($consumerName + "-" + .)))
-            == [$audit.namespace, $audit.jobCreatorNamespace]
-          else true end)
-          and (.namespace | synthetic_namespace) and (.jobCreatorNamespace | synthetic_namespace)
-          and (.metadataUsers | arrays | length > 0 and length == (unique | length)
-            and all(.[]; user)
-            and index("system:serviceaccount:\($audit.namespace):neutral-reader") != null
-            and index("system:serviceaccount:\($audit.jobCreatorNamespace):neutral-creator") == null))
-      else false end)
-      and (.clusterName | strings | test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
-      and (.providerPin | type == "string" and (test("[[:cntrl:]]") | not)))
-    ' <<< "$DECLARATION" >/dev/null || refuse 'Invalid declaration or unsupported kind-baseline inputs.'
+  [[ -x "$PROVIDER/.venv/bin/python" ]] ||
+    refuse 'Declaration validator unavailable. Run make bootstrap in the provider checkout.'
+  # Validate the Git bytes before Bash command substitution can discard NULs.
+  DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH" |
+    timeout --kill-after=5s 30s "$PROVIDER/.venv/bin/python" -I -B \
+      "$launcher_dir/lib/validate_declaration.py")
   select_profile
   CLUSTER=$(jq -r .clusterName <<< "$DECLARATION")
   if [[ "$INTENT" == destroy ]]; then
@@ -539,7 +501,6 @@ read_reviewed_inputs() {
     [[ -n "$EXPECTED_UID" ]] || refuse 'Destroy requires a registered live kube-system UID.'
   fi
   PIN_PATH=$(jq -r .providerPin <<< "$DECLARATION")
-  [[ "$PIN_PATH" =~ $RELATIVE_JSON_PATH ]] || refuse 'Select a repository-relative JSON provider pin.'
   PIN=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$PIN_PATH")
   PROVIDER_REVISION=$(jq -esr '
     select(length == 1) | .[0] |

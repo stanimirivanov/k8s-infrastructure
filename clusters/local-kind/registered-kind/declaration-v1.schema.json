@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/stanimirivanov/k8s-infrastructure/schemas/registered-kind/declaration-v1",
+  "title": "Registered local kind target declaration (version 1)",
+  "description": "One reviewed target declaration. The launcher selects this version; declarations use no schema selector field.",
+  "type": "object",
+  "required": ["clusterName", "disposable", "profile", "providerPin"],
+  "properties": {
+    "clusterName": {
+      "type": "string",
+      "pattern": "^[a-z]([a-z0-9-]{0,47}[a-z0-9])?(?![\\s\\S])"
+    },
+    "disposable": { "type": "boolean" },
+    "profile": {
+      "enum": ["kind-baseline", "kind-perfeng-checkout", "kind-recovery-qualification"]
+    },
+    "providerPin": {
+      "type": "string",
+      "pattern": "^([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.json(?![\\s\\S])"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "profile": { "const": "kind-perfeng-checkout" } } },
+      "then": { "$ref": "#/$defs/perfengCheckout" }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "kind-recovery-qualification" } } },
+      "then": { "$ref": "#/$defs/recoveryQualification" }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "httpsPort": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+    "syntheticNamespace": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(?![\\s\\S])",
+      "not": { "anyOf": [{ "const": "default" }, { "pattern": "^kube-" }] }
+    },
+    "perfengCheckout": {
+      "required": ["httpsPort"],
+      "properties": {
+        "disposable": { "const": true },
+        "clusterName": { "not": { "const": "perfeng-local" } },
+        "httpsPort": { "$ref": "#/$defs/httpsPort", "minimum": 11000, "maximum": 29999 },
+        "databaseCapability": { "type": "boolean" },
+        "metadataAudit": { "type": "boolean" }
+      }
+    },
+    "recoveryQualification": {
+      "required": ["audit", "consumer", "httpsPort"],
+      "properties": {
+        "disposable": { "const": true },
+        "httpsPort": { "$ref": "#/$defs/httpsPort" },
+        "consumer": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+          "not": { "enum": ["perfeng", "perfeng-local"] }
+        },
+        "approvedTemplates": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 15,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9](?![\\s\\S])",
+            "not": { "const": "provider-qualification-v1" }
+          }
+        },
+        "audit": {
+          "type": "object",
+          "required": ["namespace", "jobCreatorNamespace", "metadataUsers"],
+          "additionalProperties": false,
+          "properties": {
+            "namespace": { "$ref": "#/$defs/syntheticNamespace" },
+            "jobCreatorNamespace": { "$ref": "#/$defs/syntheticNamespace" },
+            "delegationClosure": { "type": "boolean" },
+            "metadataUsers": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(?!\\s*(?![\\s\\S]))[^*\\u0000-\\u001f\\u007f-\\u009f]+(?![\\s\\S])",
+                "not": { "const": "system:anonymous" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
