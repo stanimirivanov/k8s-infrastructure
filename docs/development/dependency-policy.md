@@ -34,6 +34,67 @@ repository-anchored integrity check before executing downloaded bytes. These
 live or provider-specific prerequisites are not hidden in the Python inner
 loop.
 
+## Kubernetes quantity decision
+
+For [#257](https://github.com/stanimirivanov/k8s-infrastructure/issues/257),
+keep the [shared Decimal parser](../../scripts/kube/quantities.py) for exact
+integer bytes and millicores. Preserve its contract during
+[#272](https://github.com/stanimirivanov/k8s-infrastructure/issues/272).
+The [official Python client](https://pypi.org/project/kubernetes/37.0.3/)
+converts a wider quantity language. Adopting it would remove the scale
+factors but still require local type, length, syntax, unit, precision,
+integrality, zero and signed 64-bit checks.
+
+The [offline corpus](../../tests/test_resource_quantities.py) checks 49
+examples and 780 generated cases. An independent rational calculation
+checks the 13 CPU and memory scales at and around five magnitudes and
+four decimal positions. All 829 passed locally even at caller precision
+six. The [candidate comparison](../../harness/tests/quantity_comparison.py)
+uses `kubernetes.utils.quantity.parse_quantity`, converts cores to
+millicores and enforces finite integral output, range and opt-in zero.
+Every disagreement was an acceptance of a locally refused input.
+
+| Decimal precision | Example disagreements | Generated disagreements |
+| --- | ---: | ---: |
+| 28 (default) | 21 | 8 |
+| 80 (local scaling precision) | 19 | 0 |
+
+For example, at precision 28, `9223372036854775807.000000000000001m`
+rounds to the maximum allowed millicore count. At 80 the fractional
+result is rejected, but `1Mi` as CPU, `1000m` as memory, `1e3` and an
+overlength zero-padded one still pass. These are local accounting
+constraints. The comparison makes no claim about API server validation.
+
+### Cost and replay
+
+On Linux amd64 with CPython 3.12.14 and uv 0.12.5, adding the client to a
+copy of the `5fdc1b2` project increased the universal lock from 47 to 71
+packages and 288,208 to 554,973 bytes. All existing versions stayed fixed.
+The runtime-only environment installed 27 distributions including PyYAML,
+up from one. The 26 additions accounted for 96,770,940 bytes summed over
+installed distribution files excluding bytecode. The repository lock stays
+unchanged.
+
+To repeat, copy `pyproject.toml`, `uv.lock` and `.python-version` to an empty
+temporary directory. There, resolve with `uv add --no-sync kubernetes==37.0.3`
+and stage runtime wheels with
+`uv sync --locked --no-install-project --no-dev --no-build`. This preparation
+may need network access. The temporary resolution is disposable and
+transitive versions can change. Return to the checkout root and use that
+environment's Python for
+`python -m unittest harness.tests.quantity_comparison tests.test_resource_quantities`.
+Normal verification runs the local corpus without installing the client.
+
+Offline, fresh isolated Python processes in the same trial environment
+imported one implementation and converted `1750m` once. Each used
+`python -I` with the checkout explicitly prepended to the import path.
+After one warm-up per implementation, 11 alternating runs each measured
+median wall times of 15.3 ms locally and 167.4 ms for the client, including
+process startup and exit. These observations inform the dependency choice
+and are not timing thresholds. Revisit if another capability already
+requires the client and the same refusal cases can be preserved with less
+code.
+
 ## Updates and immutable identities
 
 The verified resource-metrics capability uses maintained `cryptography` 50.x
