@@ -9,15 +9,12 @@ from typing import cast
 import yaml as yaml
 
 from src.k8s_infrastructure_provider.assets import (
-    MANIFEST_MAX_BYTES,
     DatabaseRelease,
+    compat,
     database_assets,
     database_labels,
-    database_worker_output,
     parse_database_asset,
-    read_release_declaration,
     render_database,
-    write_database_worker,
 )
 
 from ...local_kind import ROOT
@@ -28,7 +25,7 @@ from .pins import STORAGE_CLASS, STORAGE_SETTINGS, release_selection
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
 RELEASE_FILE = ROOT / RELEASE_PATH
 MANAGER = "k8s-infrastructure-database"
-MAX_BYTES = MANIFEST_MAX_BYTES
+MAX_BYTES = compat.MANIFEST_MAX_BYTES
 CONTROLLERS = (
     "cert-manager-cainjector",
     "cert-manager",
@@ -40,7 +37,9 @@ CONTROLLERS = (
 
 def selection(data: bytes | None = None) -> dict:
     """Require versioned upstream assets and immutable helper images."""
-    return release_selection(read_release_declaration(RELEASE_FILE if data is None else data))
+    return release_selection(
+        compat.read_release_declaration(RELEASE_FILE if data is None else data)
+    )
 
 
 def parse(data: bytes, asset: dict) -> list[dict]:
@@ -56,7 +55,7 @@ def download(*, release: dict | None = None, quiet: bool = False) -> dict[str, l
 
 def download_bounded(data: bytes, *, timeout: int) -> dict[str, list[dict]]:
     """Verify release assets in a subprocess bounded by `timeout`."""
-    return database_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
+    return compat.database_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
 
 
 def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, str]:
@@ -94,4 +93,4 @@ def storage_class(target: DelegationTarget, *, release: dict | None = None) -> d
 
 def download_worker() -> None:
     """Read release JSON on stdin and emit verified assets on stdout."""
-    write_database_worker(selection)
+    compat.write_database_worker(selection)

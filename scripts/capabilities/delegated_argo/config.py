@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from src.k8s_infrastructure_provider.assets import (
-    MANIFEST_MAX_BYTES,
+    compat,
     delegated_argo_assets,
     parse_delegated_asset,
 )
@@ -23,7 +23,7 @@ SELECTION_PATH = Path("clusters/local-kind/isolated-local/addons/argo/releases.j
 SELECTION = ROOT / SELECTION_PATH
 OWNER = "k8s-infrastructure"
 LABEL = "k8s-infrastructure.io/consumer"
-MAX_BYTES = MANIFEST_MAX_BYTES
+MAX_BYTES = compat.MANIFEST_MAX_BYTES
 
 
 @dataclass(frozen=True)

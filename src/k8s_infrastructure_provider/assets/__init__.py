@@ -1,68 +1,35 @@
-"""Fetch and validate pinned Kubernetes capability assets."""
+"""Installed asset operations. Use assets.compat for transitional checkout protocols."""
 
+from . import _compat as compat
 from ._argo import render_argo_controllers, shared_argo_apis
 from ._database import database_labels, render_database
 from ._manifests import (
-    GATEWAY_CRDS,
-    MANIFEST_MAX_BYTES,
-    NETWORK_MAX_BYTES,
     DatabaseRelease,
     database_assets,
-    database_worker_output,
     delegated_argo_assets,
     network_assets,
-    network_worker_output,
     parse_database_asset,
     parse_delegated_asset,
-    read_release_declaration,
     validate_network_pins,
     verify_network_asset,
-    write_database_worker,
-    write_network_worker,
 )
 from ._publisher import verify_publisher_pin
-from ._transport import (
-    SOURCE_PATHS,
-    AssetWorkerError,
-    DownloadError,
-    Failure,
-    failure_evidence,
-    fetch_assets,
-    worker_entry,
-)
-from ._workflows import (
-    CRDS,
-    KINDS,
-    MAX_MANIFEST_BYTES,
-    download_manifest,
-    validate_manifest,
-    validate_selection,
-)
+from ._transport import DownloadError, Failure, failure_evidence, fetch_assets
+from ._workflows import download_manifest, validate_manifest, validate_selection
 
 __all__ = [
-    "AssetWorkerError",
-    "CRDS",
     "DatabaseRelease",
     "DownloadError",
     "Failure",
-    "GATEWAY_CRDS",
-    "KINDS",
-    "MANIFEST_MAX_BYTES",
-    "MAX_MANIFEST_BYTES",
-    "NETWORK_MAX_BYTES",
-    "SOURCE_PATHS",
     "database_assets",
     "database_labels",
-    "database_worker_output",
     "delegated_argo_assets",
     "download_manifest",
     "failure_evidence",
     "fetch_assets",
     "network_assets",
-    "network_worker_output",
     "parse_database_asset",
     "parse_delegated_asset",
-    "read_release_declaration",
     "render_argo_controllers",
     "render_database",
     "shared_argo_apis",
@@ -71,7 +38,20 @@ __all__ = [
     "validate_selection",
     "verify_network_asset",
     "verify_publisher_pin",
-    "worker_entry",
-    "write_database_worker",
-    "write_network_worker",
 ]
+
+# Keep existing named imports working until the pinned callers retire in #305.
+AssetWorkerError = compat.AssetWorkerError
+CRDS = compat.CRDS
+GATEWAY_CRDS = compat.GATEWAY_CRDS
+KINDS = compat.KINDS
+MANIFEST_MAX_BYTES = compat.MANIFEST_MAX_BYTES
+MAX_MANIFEST_BYTES = compat.MAX_MANIFEST_BYTES
+NETWORK_MAX_BYTES = compat.NETWORK_MAX_BYTES
+SOURCE_PATHS = compat.SOURCE_PATHS
+database_worker_output = compat.database_worker_output
+network_worker_output = compat.network_worker_output
+read_release_declaration = compat.read_release_declaration
+worker_entry = compat.worker_entry
+write_database_worker = compat.write_database_worker
+write_network_worker = compat.write_network_worker

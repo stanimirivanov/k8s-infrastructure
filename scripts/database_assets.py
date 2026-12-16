@@ -2,7 +2,7 @@
 
 import sys
 
-from src.k8s_infrastructure_provider.assets import worker_entry
+from src.k8s_infrastructure_provider.assets import compat
 
 from .capabilities.database import assets as _implementation
 from .capabilities.database.assets import (
@@ -44,7 +44,7 @@ __all__ = [
 ]
 
 if __name__ == "__main__":
-    worker_entry(download_worker)
+    compat.worker_entry(download_worker)
 else:
     # Keep legacy and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

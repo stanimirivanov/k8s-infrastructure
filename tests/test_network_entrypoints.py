@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.capabilities.network import assets as network_assets
-from src.k8s_infrastructure_provider.assets import _manifests as asset_manifests
+from src.k8s_infrastructure_provider.assets import _workers
 from tests.fixtures import asset_http
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,7 +90,7 @@ class NetworkWorkerTests(unittest.TestCase):
         *,
         block: bool = False,
     ) -> None:
-        run = asset_manifests.run_asset_worker
+        run = _workers.run_asset_worker
         worker_dirs: list[Path] = []
         bound = timeout
 
@@ -107,7 +107,7 @@ class NetworkWorkerTests(unittest.TestCase):
 
         with (
             asset_http.environment(self.fixture, "blocked" if block else ""),
-            patch.object(asset_manifests, "run_asset_worker", side_effect=observe),
+            patch.object(_workers, "run_asset_worker", side_effect=observe),
         ):
             check_worker()
         self.assertEqual(len(worker_dirs), 1)

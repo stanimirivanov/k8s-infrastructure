@@ -51,19 +51,45 @@ compatibility = {
     "CRDS", "KINDS", "GATEWAY_CRDS", "MANIFEST_MAX_BYTES", "MAX_MANIFEST_BYTES",
     "NETWORK_MAX_BYTES", "read_release_declaration",
 }
-expected = operations | compatibility
-assert set(assets.__all__) == expected, set(assets.__all__) ^ expected
-assert len(assets.__all__) == len(expected)
+def check_exports(module, expected):
+    actual = module.__all__
+    assert set(actual) == expected, set(actual) ^ expected
+    assert len(actual) == len(expected), "duplicate exports"
+    assert all(hasattr(module, name) for name in actual)
+
+check_exports(assets, operations)
+from k8s_infrastructure_provider.assets import compat
+check_exports(compat, compatibility)
+assert operations.isdisjoint(compatibility)
+for name in compatibility:
+    assert getattr(assets, name) is getattr(compat, name), name
+from unittest.mock import patch
+# Exercise the guard with a real, resolvable name leaking into the default API.
+with patch.object(assets, "__all__", [*assets.__all__, "worker_entry"]):
+    try:
+        check_exports(assets, operations)
+    except AssertionError as error:
+        assert error.args == ({"worker_entry"},)
+    else:
+        raise AssertionError("Unexpected compatibility export accepted")
+with patch("subprocess.Popen", side_effect=AssertionError("worker started without checkout")):
+    for launch in (compat.database_worker_output, compat.network_worker_output):
+        try:
+            launch(b"{}", root=Path.cwd(), timeout=1, terminate=lambda process: process.kill())
+        except FileNotFoundError as error:
+            assert "reviewed checkout" in str(error)
+        else:
+            raise AssertionError("Missing worker checkout accepted")
 declaration = Path("database.json")
 raw = declaration.read_bytes()
-assert assets.read_release_declaration(declaration) == raw
+assert compat.read_release_declaration(declaration) == raw
 boundary = raw.ljust(65536)
-assert assets.read_release_declaration(boundary) == boundary
+assert compat.read_release_declaration(boundary) == boundary
 oversize = Path("oversize.json")
 oversize.write_bytes(boundary + b" ")
 for source in (oversize, oversize.read_bytes()):
     try:
-        assets.read_release_declaration(source)
+        compat.read_release_declaration(source)
     except DownloadError as error:
         assert error.failure is Failure.RELEASE_SIZE
     else:
@@ -139,6 +165,9 @@ try:
     fetch_assets([("https://example.test/asset", "a" * 64)], limit=24)
 except DownloadError as error:
     assert error.failure is Failure.URL
+    assert assets.failure_evidence(error, "transfer") == {
+        "category": "dependency-failure", "phase": "transfer", "assetFailure": "url"
+    }
 else:
     raise AssertionError("Expected the installed transport to refuse a foreign host")
 origin = Path(sys.argv[1])
@@ -201,6 +230,16 @@ for operation in (
     else:
         raise AssertionError("Installed database API accepted an empty document")
 chart, crds, documents = cases["expected"]
+assert assets.validate_selection(workflows) == workflows
+assets.validate_manifest(Path("workflows.yaml").read_bytes(), workflows)
+assert assets.shared_argo_apis(cases["shared"], workflows=False) == cases["shared"][:-1]
+for pin, expected, parse in (
+    (database["assets"]["barman"], documents["barman"], assets.parse_database_asset),
+    (argo["argocd"], cases["argo"]["argocd"], assets.parse_delegated_asset),
+):
+    (data,) = assets.fetch_assets([(pin["url"], pin["sha256"])], limit=65536)
+    assert parse(data, pin) == expected
+
 for call, expected, pin in (
     (lambda: assets.network_assets(network["cilium"], network["gateway"], network["ciliumCRDs"]),
      (bytes.fromhex(chart), crds), network["cilium"]),
@@ -229,6 +268,7 @@ def stage_asset_cases(directory: Path) -> None:
     from scripts.capabilities.database import assets as database
     from scripts.capabilities.delegated_argo import config as argo
     from scripts.capabilities.network import assets as network
+    from tests.test_delegated_argo import fixture_assets
 
     net = network.selection()
     db = database.selection()
@@ -253,6 +293,7 @@ def stage_asset_cases(directory: Path) -> None:
     invalid = {"url": "https://raw.githubusercontent.com/example/repo/v1/empty.yaml"}
     asset_http.stage(directory, invalid, b"---")
     cases = {
+        "shared": fixture_assets()["argocd-apis"],
         "invalidDatabase": invalid,
         "inputs": [net, db, delegated, selected],
         "expected": [chart.hex(), crds, documents],
@@ -280,8 +321,8 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
 assert assets.network_assets is legacy.network_assets
-assert assets.read_release_declaration is legacy.read_release_declaration
-assert assets.read_release_declaration is not installed.read_release_declaration
+assert assets.compat is legacy.compat
+assert assets.compat is not installed.compat
 assert assets.validate_network_pins is legacy.validate_network_pins
 assert assets.validate_network_pins is not installed.validate_network_pins
 from unittest.mock import patch
@@ -490,11 +531,52 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
 
+    def check_checkout_commands(self, environment: Path, reviewed: Path) -> None:
+        """Replay the original entrypoints with a competing wheel in this test's venv."""
+        for name in (
+            "isolated-network-local/releases.json",
+            "isolated-network-local/database/releases.json",
+            "isolated-local/addons/argo/releases.json",
+            "perfeng-local/addons/argo-workflows/release.json",
+            "perfeng-local/addons/argo-workflows/namespace.yaml",
+        ):
+            path = Path("clusters/local-kind") / name
+            (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, reviewed / path)
+        for name in (
+            "fixtures/asset_http.py",
+            "test_asset_downloads.py",
+            "test_database_entrypoints.py",
+            "test_network_entrypoints.py",
+        ):
+            path = Path("tests") / name
+            (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, reviewed / path)
+        (installed,) = environment.glob(
+            "lib/python*/site-packages/k8s_infrastructure_provider/assets/_workers.py"
+        )
+        original = installed.rename(installed.with_suffix(".original"))
+        try:
+            installed.write_text('raise AssertionError("ambient worker selected")\n')
+            self.command(
+                environment / "bin/python",
+                "-B",
+                "-m",
+                "unittest",
+                "tests.test_asset_downloads.AssetDownloadTests.test_legacy_asset_commands_refuse_changed_bytes_from_an_unrelated_directory",
+                "tests.test_database_entrypoints.DatabaseWorkerTests.test_original_worker_uses_stdin_and_emits_only_asset_json",
+                "tests.test_network_entrypoints.NetworkWorkerTests.test_original_worker_reads_supplied_bytes_and_returns_private_files",
+                cwd=reviewed,
+                environment=environment,
+            )
+        finally:
+            original.replace(installed)
+
     def check_reviewed_transport(self, environment: Path) -> None:
-        from src.k8s_infrastructure_provider.assets import SOURCE_PATHS
+        from src.k8s_infrastructure_provider.assets import compat
 
         reviewed = self.root / "reviewed"
-        for name in SOURCE_PATHS:
+        for name in compat.SOURCE_PATHS:
             destination = reviewed / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
@@ -503,6 +585,7 @@ class InstallablePackageTests(unittest.TestCase):
             reviewed / "scripts",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
+        self.check_checkout_commands(environment, reviewed)
         transport = reviewed / "src/k8s_infrastructure_provider/assets/_transport.py"
         with transport.open("a", encoding="utf-8") as source:
             source.write(
@@ -518,7 +601,11 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
-        for missing in (reviewed / "src/k8s_infrastructure_provider/_readiness.py", transport):
+        for missing in (
+            reviewed / "src/k8s_infrastructure_provider/_readiness.py",
+            transport,
+            reviewed / "src/k8s_infrastructure_provider/assets/_workers.py",
+        ):
             missing.unlink()
             self.command(
                 environment / "bin/python",
@@ -592,6 +679,8 @@ class InstallablePackageTests(unittest.TestCase):
                 {
                     "k8s_infrastructure_provider/__init__.py",
                     "k8s_infrastructure_provider/assets/__init__.py",
+                    "k8s_infrastructure_provider/assets/_compat.py",
+                    "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
                     "k8s_infrastructure_provider/_readiness.py",
                     "k8s_infrastructure_provider/assets/_argo.py",
