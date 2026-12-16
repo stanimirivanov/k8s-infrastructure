@@ -294,10 +294,13 @@ as incomplete evidence. Missing or invalid release bytes and failed renders
 fail the job.
 
 The four capability paths use the same Python standard-library transport in
-the installable provider package. The legacy entry points load the module by
-its path inside the selected checkout. Registered runtime staging verifies
-that file against the selected Git tree, and the minimal-demo source digest
-includes its bytes.
+the installable provider package. The legacy commands forward through the
+reviewed checkout's private source namespace. Registered runtime staging
+verifies the package sources against the selected Git tree, and the
+minimal-demo source digest includes the asset modules and namespace files.
+The database and networking workers keep their command names, input/output
+formats and caller-owned deadlines. They reuse the existing process-group
+cleanup through the compatibility entry points.
 Capability release files still select exact upstream URLs and SHA-256 digests.
 The transport permits one HTTPS redirect from GitHub to its approved
 release-asset hosts. It streams up to 32 MiB for networking assets and 16 MiB

@@ -6,20 +6,27 @@ import base64
 import copy
 import hashlib
 import json
-import sys
 from pathlib import Path
 
-import yaml
+import yaml as yaml
+
+from src.k8s_infrastructure_provider.asset_manifests import (
+    MANIFEST_MAX_BYTES,
+    database_assets,
+    database_worker_output,
+    parse_database_asset,
+    write_database_worker,
+)
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, DelegationTarget, Target
-from ..asset_transport import fetch_assets, run_asset_worker
+from ...runtime.processes import terminate
 from .pins import STORAGE_CLASS, STORAGE_SETTINGS, release_selection
 
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
 RELEASE_FILE = ROOT / RELEASE_PATH
 MANAGER = "k8s-infrastructure-database"
-MAX_BYTES = 16 * 1024 * 1024
+MAX_BYTES = MANIFEST_MAX_BYTES
 CONTROLLERS = {
     "cert-manager-cainjector": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
     "cert-manager": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
@@ -42,50 +49,19 @@ def selection(data: bytes | None = None) -> dict:
 
 
 def parse(data: bytes, asset: dict) -> list[dict]:
-    """Check bytes before safe YAML parsing or Go-source inspection."""
-    if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError("Database asset size or SHA-256 mismatch")
-    return _load_yaml(data)
-
-
-def _load_yaml(data: bytes | str) -> list[dict]:
-    return list(yaml.load_all(data, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)))
-
-
-def _kind_storage(data: bytes, images: dict[str, str]) -> list[dict]:
-    text = data.decode("utf-8")
-    for key in ("kind-provisioner", "kind-helper"):
-        if images[key].split("@")[0] not in text:
-            raise ValueError("Kind storage images differ from reviewed kind source")
-    manifest = text.split("const defaultStorageManifest = `", 1)[1].rsplit("`", 1)[0]
-    for variable, key in (
-        ("storageProvisionerImage", "kind-provisioner"),
-        ("storageHelperImage", "kind-helper"),
-    ):
-        manifest = manifest.replace("` + " + variable + " + `", images[key].split("@")[0])
-    return _load_yaml(manifest)
+    """Parse a database asset whose reviewed digest must match."""
+    return parse_database_asset(data, asset)
 
 
 def download(*, release: dict | None = None, quiet: bool = False) -> dict[str, list[dict]]:
     """Download and verify each asset in the reviewed release."""
     release = selection() if release is None else selection(json.dumps(release).encode())
-    assets = release["assets"]
-    if not quiet:
-        print("Verifying pinned CNPG, Barman, cert-manager and kind storage assets...", flush=True)
-    verified = fetch_assets(
-        ((asset["url"], asset["sha256"]) for asset in assets.values()), limit=MAX_BYTES
-    )
-    return {
-        name: _kind_storage(data, release["images"]) if name == "kind-storage" else _load_yaml(data)
-        for name, data in zip(assets, verified, strict=True)
-    }
+    return database_assets(release["assets"], release["images"], quiet=quiet)
 
 
 def download_bounded(data: bytes, *, timeout: int) -> dict[str, list[dict]]:
     """Verify release assets in a subprocess bounded by `timeout`."""
-    return json.loads(
-        run_asset_worker([sys.executable, "-m", "scripts.database_assets"], data, timeout=timeout)
-    )
+    return database_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
 
 
 def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, str]:
@@ -240,5 +216,4 @@ def storage_class(target: DelegationTarget, *, release: dict | None = None) -> d
 
 def download_worker() -> None:
     """Read release JSON on stdin and emit verified assets on stdout."""
-    release = selection(sys.stdin.buffer.read(65537))
-    print(json.dumps(download(release=release, quiet=True)))
+    write_database_worker(selection)

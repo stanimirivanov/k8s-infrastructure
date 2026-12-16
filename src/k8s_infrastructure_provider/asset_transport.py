@@ -8,7 +8,7 @@ import re
 import subprocess  # noqa: S404  This module runs only its own Python worker.
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from functools import partial
@@ -18,6 +18,14 @@ from typing import cast
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPErrorProcessor, Request, build_opener
+
+SOURCE_PATHS = (
+    Path("src/__init__.py"),
+    Path("src/k8s_infrastructure_provider/__init__.py"),
+    Path("src/k8s_infrastructure_provider/asset_manifests.py"),
+    Path("src/k8s_infrastructure_provider/asset_transport.py"),
+    Path("src/k8s_infrastructure_provider/workflows_assets.py"),
+)
 
 _WORKER = Path(__file__).resolve()
 _ORIGINS = {"github.com", "raw.githubusercontent.com", "helm.cilium.io"}
@@ -171,6 +179,59 @@ def fetch_assets(
     fetch = partial(_fetch, limit=limit, deadline=deadline, transfer_timeout=transfer_timeout)
     with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
         return list(pool.map(fetch, requests))
+
+
+class AssetWorkerError(subprocess.CalledProcessError):
+    """Preserve worker command failure details and expose a safe diagnosis."""
+
+    def __str__(self) -> str:
+        """Report known transport errors without exposing worker output."""
+        if isinstance(self.stderr, bytes) and self.stderr in {
+            f"{failure.value}\n".encode() for failure in Failure
+        }:
+            return self.stderr.decode().strip()
+        return super().__str__()
+
+
+type StopWorker = Callable[[subprocess.Popen[bytes]], None]
+
+
+def run_asset_worker(
+    command: list[str],
+    data: bytes,
+    *,
+    root: Path,
+    timeout: int,
+    terminate: StopWorker,
+) -> bytes:
+    """Keep the caller's deadline over parsing and terminate all owned transfers."""
+    # Legacy dispatch supplies a fixed Python worker command.
+    with subprocess.Popen(  # noqa: S603
+        command,
+        cwd=root,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(data, timeout=timeout)
+        except BaseException:
+            terminate(process)
+            raise
+        if stderr == f"{Failure.TIMEOUT.value}\n".encode() and process.returncode:
+            raise TimeoutError(Failure.TIMEOUT.value)
+        if process.returncode:
+            raise AssetWorkerError(process.returncode, command, stdout, stderr)
+    return stdout
+
+
+def worker_entry(action: Callable[[], None]) -> None:
+    """Report a sanitized download failure with the worker's existing exit status."""
+    try:
+        action()
+    except DownloadError as error:
+        sys.exit(str(error))
 
 
 def _main() -> int:

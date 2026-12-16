@@ -166,11 +166,11 @@ def source_digest(
     *, network_release: bytes | None = None, database_release: bytes | None = None
 ) -> str:
     """Bind actual executable source, profiles and lock, including uncommitted changes."""
-    from ....capabilities.asset_transport import SOURCE_PATH as asset_transport_path
+    from src.k8s_infrastructure_provider.asset_transport import SOURCE_PATHS
 
     paths = sorted(
         [
-            ROOT / asset_transport_path,
+            *(ROOT / path for path in SOURCE_PATHS),
             *(ROOT / "scripts").rglob("*.py"),
             *(ROOT / "clusters/local-kind").rglob("*.yaml"),
             ROOT / "uv.lock",

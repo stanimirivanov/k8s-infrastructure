@@ -45,18 +45,18 @@ class AdmissionTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from scripts.capabilities.asset_transport import SOURCE_PATH
         from scripts.capabilities.database.assets import RELEASE_PATH
         from scripts.capabilities.delegated_argo.config import SELECTION_PATH
+        from src.k8s_infrastructure_provider.asset_transport import SOURCE_PATHS
         from tests.test_host_admission import request
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo", 18443)
         selections = (bootstrap.NETWORK_RELEASE_PATH, RELEASE_PATH, SELECTION_PATH)
         nested = Path("scripts/capabilities/delegated_argo/config.py")
-        for changed in (*selections, SOURCE_PATH, nested):
+        for changed in (*selections, *SOURCE_PATHS, nested):
             with self.subTest(changed=changed), TemporaryDirectory() as root:
                 with patch.object(bootstrap, "ROOT", Path(root)):
-                    for relative in (*selections, SOURCE_PATH):
+                    for relative in (*selections, *SOURCE_PATHS):
                         inventory = Path(root) / relative
                         inventory.parent.mkdir(parents=True, exist_ok=True)
                         inventory.write_bytes(

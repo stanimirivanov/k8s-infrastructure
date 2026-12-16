@@ -2,7 +2,8 @@
 
 import sys
 
-from .capabilities.asset_transport import DownloadError
+from src.k8s_infrastructure_provider.asset_transport import worker_entry
+
 from .capabilities.database import assets as _implementation
 from .capabilities.database.assets import (
     CONTROLLERS,
@@ -47,10 +48,7 @@ __all__ = [
 ]
 
 if __name__ == "__main__":
-    try:
-        download_worker()
-    except DownloadError as error:
-        sys.exit(str(error))
+    worker_entry(download_worker)
 else:
     # Keep legacy and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

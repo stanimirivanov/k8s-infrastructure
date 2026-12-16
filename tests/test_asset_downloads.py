@@ -1,14 +1,18 @@
 """Exercise capability download boundaries with offline subprocess streams."""
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.capabilities import asset_transport
 from scripts.capabilities.argo_workflows import cli as workflows
+from scripts.capabilities.database import assets as database
 from scripts.capabilities.delegated_argo import config as delegated_argo
+from scripts.capabilities.network import assets as network
+from src.k8s_infrastructure_provider import asset_transport
 from tests.fixtures import asset_http
 
 
@@ -17,6 +21,30 @@ class AssetDownloadTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_legacy_asset_commands_refuse_changed_bytes_from_an_unrelated_directory(self):
+        release = network.selection()
+        selected = {
+            "scripts.network": [release["cilium"], release["gateway"], *release["ciliumCRDs"]],
+            "scripts.database": database.selection()["assets"].values(),
+            "scripts.delegated_argo": delegated_argo.selection().values(),
+            "scripts.workflows": [workflows.load_selection()],
+        }
+        for assets in selected.values():
+            for asset in assets:
+                asset_http.stage(self.root, dict(asset), b"invalid yaml: [")
+        with asset_http.environment(self.root):
+            for module in selected:
+                with self.subTest(module=module):
+                    result = subprocess.run(
+                        [sys.executable, "-m", module, "asset-check"],
+                        cwd=self.root,
+                        capture_output=True,
+                        timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Upstream asset SHA-256 mismatch", result.stdout)
+                    self.assertEqual(result.stderr, b"")
 
     def test_slow_trickle_hits_the_per_transfer_wall_clock_deadline(self):
         asset = {"url": "https://raw.githubusercontent.com/example/repo/v1/slow"}

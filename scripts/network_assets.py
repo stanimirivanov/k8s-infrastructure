@@ -3,7 +3,8 @@
 import sys
 from pathlib import Path
 
-from .capabilities.asset_transport import DownloadError
+from src.k8s_infrastructure_provider.asset_transport import worker_entry
+
 from .capabilities.network import assets as _implementation
 from .capabilities.network.assets import (
     DIRECTORY,
@@ -50,10 +51,7 @@ __all__ = [
 ]
 
 if __name__ == "__main__":
-    try:
-        download_worker(Path(sys.argv[1]))
-    except DownloadError as error:
-        sys.exit(str(error))
+    worker_entry(lambda: download_worker(Path(sys.argv[1])))
 else:
     # Keep the original and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

@@ -125,7 +125,7 @@ stage_registered_runtime() {
   # Older reviewed revisions keep their transfer implementation in scripts/.
   asset_transport_entry=$(git_at "$PROVIDER" ls-tree "$PROVIDER_REVISION" -- "$asset_transport")
   if [[ -n $asset_transport_entry ]]; then
-    files+=("$asset_transport")
+    files+=(src/__init__.py src/k8s_infrastructure_provider)
   fi
   git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
   awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||

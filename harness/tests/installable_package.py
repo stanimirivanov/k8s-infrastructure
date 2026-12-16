@@ -10,6 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from tests.fixtures import asset_http
+
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_FILES = (".python-version", "pyproject.toml", "setup.py", "uv.lock", "README.md")
 PROBE = """
@@ -56,6 +58,17 @@ assert "scripts" not in sys.modules and "harness" not in sys.modules
 """
 
 
+WHEEL_TRANSFER_PROBE = """
+from k8s_infrastructure_provider.asset_transport import fetch_assets
+
+assert fetch_assets(
+    [("https://raw.githubusercontent.com/example/repo/v1/asset",
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")],
+    limit=3,
+) == [b"abc"]
+"""
+
+
 REVIEWED_PROBE = """
 import sys
 from pathlib import Path
@@ -64,7 +77,8 @@ from k8s_infrastructure_provider import asset_transport as installed
 
 checkout = Path(sys.argv[1])
 sys.path.insert(0, str(checkout))
-from scripts.capabilities import asset_transport as legacy
+from src.k8s_infrastructure_provider import asset_transport as legacy
+from scripts.capabilities.network import assets
 
 assert Path(installed.fetch_assets.__code__.co_filename).is_relative_to(Path(sys.prefix))
 assert Path(legacy.fetch_assets.__code__.co_filename) == (
@@ -72,6 +86,7 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 )
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
+assert assets.network_assets.__module__ == "src.k8s_infrastructure_provider.asset_manifests"
 """
 
 
@@ -83,8 +98,8 @@ from k8s_infrastructure_provider.asset_transport import fetch_assets
 assert fetch_assets([], limit=24) == []
 sys.path.insert(0, sys.argv[1])
 try:
-    from scripts.capabilities import asset_transport
-except FileNotFoundError:
+    from scripts.capabilities.network import assets
+except ImportError:
     pass
 else:
     raise AssertionError("Missing reviewed source was accepted")
@@ -162,16 +177,19 @@ class InstallablePackageTests(unittest.TestCase):
     def check_reviewed_transport(self, environment: Path) -> None:
         reviewed = self.root / "reviewed"
         for name in (
-            "scripts/__init__.py",
-            "scripts/capabilities/__init__.py",
-            "scripts/capabilities/asset_transport.py",
-            "scripts/runtime/__init__.py",
-            "scripts/runtime/processes.py",
+            "src/__init__.py",
+            "src/k8s_infrastructure_provider/__init__.py",
             "src/k8s_infrastructure_provider/asset_transport.py",
+            "src/k8s_infrastructure_provider/asset_manifests.py",
         ):
             destination = reviewed / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
+        shutil.copytree(
+            ROOT / "scripts",
+            reviewed / "scripts",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
         transport = reviewed / "src/k8s_infrastructure_provider/asset_transport.py"
         with transport.open("a", encoding="utf-8") as source:
             source.write(
@@ -249,7 +267,9 @@ class InstallablePackageTests(unittest.TestCase):
                 {
                     "k8s_infrastructure_provider/__init__.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/asset_manifests.py",
                     "k8s_infrastructure_provider/asset_transport.py",
+                    "k8s_infrastructure_provider/workflows_assets.py",
                     "k8s_infrastructure_provider/py.typed",
                     "k8s_infrastructure_qualification/__init__.py",
                     "k8s_infrastructure_qualification/_jobs.py",
@@ -296,5 +316,18 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
+        asset_http.stage(
+            self.caller, {"url": "https://raw.githubusercontent.com/example/repo/v1/asset"}, b"abc"
+        )
+        with asset_http.environment(self.caller):
+            self.command(
+                environment / "bin/python",
+                "-I",
+                "-B",
+                "-c",
+                WHEEL_TRANSFER_PROBE,
+                cwd=self.caller,
+                environment=environment,
+            )
         self.check_reviewed_transport(environment)
         self.check_install_and_uninstall(environment, environment)

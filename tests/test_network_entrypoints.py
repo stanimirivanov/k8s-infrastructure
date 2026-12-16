@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.capabilities.network import assets as network_assets
+from src.k8s_infrastructure_provider import asset_manifests
 from tests.fixtures import asset_http
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,24 +90,24 @@ class NetworkWorkerTests(unittest.TestCase):
         *,
         block: bool = False,
     ) -> None:
-        run = network_assets.run_asset_worker
+        run = asset_manifests.run_asset_worker
         worker_dirs: list[Path] = []
         bound = timeout
 
-        def observe(command: list[str], data: bytes, *, timeout: int) -> bytes:
+        def observe(command: list[str], data: bytes, *, timeout: int, **kwargs) -> bytes:
             worker = Path(command[3])
             self.assertEqual(command, [sys.executable, "-m", "scripts.network_assets", str(worker)])
             worker_dirs.append(worker)
             self.assertEqual(stat.S_IMODE(worker.stat().st_mode), 0o700)
             self.assertEqual(data, pins)
             self.assertEqual(timeout, bound)
-            result = run(command, data, timeout=timeout)
+            result = run(command, data, timeout=timeout, **kwargs)
             self.assertEqual({path.name for path in worker.iterdir()}, {"chart.tgz", "crds.json"})
             return result
 
         with (
             asset_http.environment(self.fixture, "blocked" if block else ""),
-            patch.object(network_assets, "run_asset_worker", side_effect=observe),
+            patch.object(asset_manifests, "run_asset_worker", side_effect=observe),
         ):
             check_worker()
         self.assertEqual(len(worker_dirs), 1)

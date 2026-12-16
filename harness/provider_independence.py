@@ -24,7 +24,7 @@ _FIXTURE_VARIABLES = (
     "KIND_TEST_QUALIFIED_CHECKOUT",
 )
 _SOURCE_LIST_LIMIT = 1024 * 1024
-_ASSET_TRANSPORT_SOURCE = "src/k8s_infrastructure_provider/asset_transport.py"
+_ASSET_SOURCES = ("src/__init__.py", "src/k8s_infrastructure_provider")
 
 
 def _git_environment(home: Path) -> dict[str, str]:
@@ -121,9 +121,9 @@ def _check_imports(root: Path, adapters: Set[str]) -> bool:
     sources = [
         source for directory in ("scripts", "tests") for source in (root / directory).rglob("*.py")
     ]
-    transport = root / _ASSET_TRANSPORT_SOURCE
-    if transport.is_file():
-        sources.append(transport)
+    for name in _ASSET_SOURCES:
+        path = root / name
+        sources.extend(path.rglob("*.py") if path.is_dir() else [path] if path.is_file() else [])
     for source in sorted(sources):
         relative = source.relative_to(root)
         if relative.as_posix() in adapters:
@@ -235,7 +235,7 @@ def _check_committed_sources(
             "--",
             "scripts",
             "tests",
-            _ASSET_TRANSPORT_SOURCE,
+            *_ASSET_SOURCES,
         ],
         root,
         timeout=30,

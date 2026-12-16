@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import URLError
 
-from scripts.capabilities.asset_transport import _implementation as asset_transport
+from src.k8s_infrastructure_provider import asset_transport
 from tests.fixtures.asset_http import FixtureResponse
 
 URL = "https://raw.githubusercontent.com/example/repo/v1/asset"
