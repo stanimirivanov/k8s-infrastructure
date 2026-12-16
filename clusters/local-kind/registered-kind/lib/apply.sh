@@ -210,11 +210,12 @@ require_database_apply() (
 #   log.
 # Returns: 0 when verified. Exits nonzero on setup, plan, or verification failure.
 apply_or_verify_saved_plan() {
+  check_plan_version
   check_plan_archive
   may_write_log "$PLAN_DIR/operation-init.log"
   # Reinstall using the reviewed lock and a fresh CLI data directory before using the plan.
   run_tofu 120s init -no-color -input=false -get=false -lockfile=readonly -backend-config="path=$STATE" \
     >> "$PLAN_DIR/operation-init.log" 2>&1
-  TOPOLOGY=$(check_plan_shape) || refuse 'OpenTofu did not save the expected bound baseline create plan.'
+  TOPOLOGY=$(check_plan_shape "$PLAN") || refuse 'OpenTofu did not save the expected bound baseline create plan.'
   apply_or_resume
 }

@@ -71,30 +71,51 @@ check_audit_policy() {
     refuse 'The saved audit policy differs from the reviewed declaration.'
 }
 
-# Accept only the bound single-cluster create plan with the expected node roles.
-# Globals: Reads PLAN, CLUSTER, BINDING_SHA256, and PROVIDER_ADDRESS.
+# Gate private archive, envelope and graph assumptions before using this CLI.
+# Globals: Reads PROVIDER_ADDRESS and the staged lock via run_tofu.
 # Arguments: None.
-# Outputs: Expected node topology JSON on STDOUT. Tool diagnostics on STDERR.
+# Outputs: A fixed diagnostic on STDERR, never version or provider output.
+# Returns: 0 on the qualified toolchain. Exits 1 on mismatch or failure.
+check_plan_version() {
+  run_tofu 15s version -json 2>/dev/null |
+    jq -es --arg provider "$PROVIDER_ADDRESS" '
+      length == 1 and .[0].terraform_version == "1.13.10"
+        and .[0].provider_selections == {($provider): "0.0.4"}
+    ' >/dev/null 2>&1 ||
+    refuse 'Use OpenTofu 1.13.10 and the reviewed kind 0.0.4 lock. Requalify saved plans before upgrading.'
+}
+
+# Select the bound cluster from one documented show result, never emit prior state.
+# Globals: Reads INTENT, CLUSTER, BINDING_SHA256, PROFILE and PROVIDER_ADDRESS.
+# Arguments: $1 is the approved plan or its private snapshot.
+# Outputs: Expected node topology on STDOUT. Sensitive diagnostics are discarded.
 # Returns: 0 for the expected plan, nonzero on mismatch or tool error.
 check_plan_shape() {
-  run_tofu 60s show -json "$PLAN" |
-    jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
-      --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
-      select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding)
+  run_tofu 60s show -json "$1" 2>/dev/null |
+    jq -ces --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
+      --arg intent "$INTENT" --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
+      select(length == 1) | .[0]
+      | select(.format_version == "1.2" and .terraform_version == "1.13.10" and .errored == false)
+      | select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding)
       | select($profile == "kind-baseline" or (.variables | with_entries(.value |= .value) | if .audit_policy_path == null then del(.audit_policy_path) else . end) == $variables)
       | select(.configuration.provider_config ==
           {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}})
-      | select(any(.configuration.root_module.resources[]?;
-          .address == "kind_cluster.baseline" and .provider_config_key == "kind"))
-      | select((.resource_drift // []) == [] and (.deferred_changes // []) == [])
+      | select(.configuration.root_module |
+          (.module_calls // {}) == {} and (.outputs // {}) == {}
+          and (.resources | length == 1 and .[0].address == "kind_cluster.baseline"
+            and .[0].provider_config_key == "kind" and (.[0].provisioners // []) == []))
+      | select((.resource_drift // []) == [] and (.deferred_changes // []) == [] and (.output_changes // {}) == {})
       | .resource_changes | select(type == "array" and length == 1) | .[0]
       | select(.address == "kind_cluster.baseline" and .mode == "managed" and .provider_name == $provider
-        and .previous_address == null and .deposed == null and .change.importing == null
-        and .change.after.name == $cluster
-        and .change.after.networking.api_server_address == "127.0.0.1"
-        and .change.actions == ["create"])
-      | .change.after
-  ' | check_profile_topology
+        and .previous_address == null and .deposed == null and .change.importing == null)
+      | .change
+      | if $intent == "destroy" then select(.actions == ["delete"] and .after == null) | .before
+        else select(.actions == ["create"]) | .after end
+      | select(.name == $cluster and .networking.api_server_address == "127.0.0.1")
+    ' 2>/dev/null | check_profile_topology 2>/dev/null || {
+      printf '%s\n' 'Check the reviewed profile and OpenTofu 1.13.10 show format 1.2 before retrying.' >&2
+      return 1
+    }
 }
 
 # Check the reviewed topology in a create plan's after or a destroy plan's before.
@@ -151,16 +172,20 @@ check_profile_topology() {
 # Returns: 0 on match. Exits 1 on a stale plan or backend mismatch.
 check_backend() {
   # OpenTofu 1.13.10 graph checks the embedded plan backend and state freshness read-only.
-  local checked_plan=${1:-$PLAN} trace backend
+  local checked_plan=${1:-$PLAN} matched backend
   backend=$(printf 'backend/local: state manager for workspace "default" will:\n - read initial snapshot from %s\n - write new snapshots to %s\n - create any backup at %s.backup' \
     "$STATE" "$STATE" "$STATE")
-  trace=$(TRACE_PLAN_BACKEND=yes run_tofu 60s graph -no-color -plan="$checked_plan" 2>&1 >/dev/null) ||
+  # Retain two flags only. A successful graph still needs both exact path and type evidence.
+  matched=$(TRACE_PLAN_BACKEND=yes run_tofu 60s graph -no-color -plan="$checked_plan" 2>&1 >/dev/null |
+    jq -Rn --arg backend "$backend" '
+      reduce (inputs | fromjson? | select(."@level" == "trace") | ."@message") as $message
+        ({}; if $message == "Meta.BackendForLocalPlan: instantiated backend of type *local.Local"
+             then .local = true elif $message == $backend then .paths = true else . end)
+      | .local and .paths
+    ' 2>/dev/null) ||
     refuse 'OpenTofu could not validate the saved backend and state. Check for a stale plan.'
-  jq -eRn --arg backend "$backend" '
-    [inputs | fromjson? | select(."@level" == "trace") | ."@message"] as $messages
-    | ($messages | index("Meta.BackendForLocalPlan: instantiated backend of type *local.Local")) != null
-      and ($messages | index($backend)) != null
-  ' <<< "$trace" >/dev/null || refuse 'The saved plan backend differs from the registered local state.'
+  [[ "$matched" == true ]] ||
+    refuse 'The saved plan backend differs from the registered local state or its trace changed. Check OpenTofu 1.13.10.'
 }
 
 # Preview the reviewed database inputs without contacting an asset host or cluster.
@@ -508,12 +533,13 @@ save_plan() {
   fi
 
   PLAN="$PLAN_DIR/saved.tfplan"
+  check_plan_version
   if [[ "$INTENT" == destroy ]]; then
     save_destroy_plan
   else
     run_tofu 120s init -no-color -input=false -get=false -lockfile=readonly -backend-config="path=$STATE" > "$PLAN_DIR/init.log" 2>&1
     run_tofu 180s plan -no-color -input=false -refresh=false -lock-timeout=30s -out="$PLAN" > "$PLAN_DIR/plan.log" 2>&1
-    check_plan_shape >/dev/null 2>"$PLAN_DIR/show.log" || refuse 'The saved plan differs from the selected profile. See show.log.'
+    check_plan_shape "$PLAN" >/dev/null 2>"$PLAN_DIR/show.log" || refuse 'The saved plan differs from the selected profile. See show.log.'
     run_tofu 60s show -no-color "$PLAN" > "$PLAN_DIR/plan.txt" 2>>"$PLAN_DIR/show.log"
   fi
   PLAN_SHA256=$(digest < "$PLAN")

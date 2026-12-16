@@ -56,26 +56,8 @@ check_destroy_plan() {
       and (.encrypted_data | base64) and (.meta | keys == ["key_provider.pbkdf2.destroy"])
       and (.meta["key_provider.pbkdf2.destroy"] | base64))
   ' "$sealed_plan" >/dev/null 2>&1 || refuse 'The saved destroy plan must be an encrypted OpenTofu plan.'
-  # Prior state in show JSON contains credentials. Only retain the result of checking the expected delete.
-  run_tofu 60s show -json "$sealed_plan" 2>/dev/null |
-    jq -ce --arg cluster "$CLUSTER" --arg binding "$BINDING_SHA256" --arg provider "$PROVIDER_ADDRESS" \
-      --arg profile "$PROFILE" --argjson variables "$(profile_variables)" '
-      select(.variables.cluster_name.value == $cluster and .variables.plan_binding_sha256.value == $binding
-      and ($profile == "kind-baseline" or (.variables | with_entries(.value |= .value) | if .audit_policy_path == null then del(.audit_policy_path) else . end) == $variables)
-      and .configuration.provider_config ==
-        {kind: {name: "kind", full_name: $provider, version_constraint: "0.0.4"}}
-      and (.configuration.root_module | (.module_calls // {}) == {} and (.outputs // {}) == {})
-      and (.configuration.root_module.resources | length == 1 and
-        .[0].address == "kind_cluster.baseline" and .[0].provider_config_key == "kind"
-        and (.[0].provisioners // []) == [])
-      and ((.resource_drift // []) == [] and (.deferred_changes // []) == [] and (.output_changes // {}) == {})
-      and (.resource_changes | length == 1 and (.[0] |
-        .address == "kind_cluster.baseline" and .mode == "managed" and .provider_name == $provider
-        and .previous_address == null and .deposed == null and .change.importing == null
-        and .change.actions == ["delete"] and .change.after == null
-        and .change.before.name == $cluster and .change.before.networking.api_server_address == "127.0.0.1")))
-      | .resource_changes[0].change.before
-    ' 2>/dev/null | check_profile_topology >/dev/null 2>&1 || refuse 'OpenTofu did not save the expected bound baseline destroy plan.'
+  check_plan_shape "$sealed_plan" >/dev/null ||
+    refuse 'OpenTofu did not save the expected bound baseline destroy plan.'
 }
 
 # Confirm the exact state bytes are still the ones selected during destroy planning.
@@ -194,6 +176,7 @@ save_destroy_plan() {
 apply_destroy_plan() {
   local sealed_plan
   load_destroy_key
+  check_plan_version
   STATE_SHA256=$(jq -r .priorStateSha256 <<< "$BINDING")
   # Verify the copy in the fresh runtime. Keep PLAN as the approved path in receipts.
   sealed_plan="$RUNTIME/saved.tfplan"
