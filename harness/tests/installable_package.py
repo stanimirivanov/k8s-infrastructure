@@ -37,8 +37,23 @@ assert next(events, None) is None
 from k8s_infrastructure_provider.assets import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
-assert {"render_argo_controllers", "shared_argo_apis", "render_database", "fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
-        "download_manifest", "DownloadError", "Failure"} <= set(assets.__all__)
+# Require a reviewed decision for each export, including temporary checkout adapters.
+operations = {
+    "fetch_assets", "validate_network_pins", "verify_network_asset", "verify_publisher_pin",
+    "network_assets", "database_assets", "delegated_argo_assets", "parse_database_asset",
+    "parse_delegated_asset", "download_manifest", "validate_manifest", "validate_selection",
+    "render_argo_controllers", "shared_argo_apis", "render_database", "database_labels",
+    "DatabaseRelease", "DownloadError", "Failure", "failure_evidence",
+}
+compatibility = {
+    "database_worker_output", "network_worker_output", "write_database_worker",
+    "write_network_worker", "worker_entry", "AssetWorkerError", "SOURCE_PATHS",
+    "CRDS", "KINDS", "GATEWAY_CRDS", "MANIFEST_MAX_BYTES", "MAX_MANIFEST_BYTES",
+    "NETWORK_MAX_BYTES",
+}
+expected = operations | compatibility
+assert set(assets.__all__) == expected, set(assets.__all__) ^ expected
+assert len(assets.__all__) == len(expected)
 release = json.loads(Path("database.json").read_text())
 cnpg = release["assets"]["cnpg"]
 assert assets.verify_publisher_pin(cnpg) == "cloudnative-pg/cloudnative-pg"
@@ -145,6 +160,21 @@ except DownloadError as error:
     assert error.failure is Failure.VERIFIER
 else:
     raise AssertionError("Minimal wheel silently accepted a missing verifier")
+from unittest.mock import patch
+
+pins = network["cilium"], network["gateway"], network["ciliumCRDs"]
+with patch("subprocess.Popen", side_effect=AssertionError("premature worker launch")):
+    assets.validate_network_pins(*pins)
+    for pin in (pins[0], pins[1], pins[2][-1]):
+        pin["signature"] = "undeclared.sig"
+        for operation in (assets.validate_network_pins, assets.network_assets):
+            try:
+                operation(*pins)
+            except DownloadError as error:
+                assert error.failure is Failure.PIN
+            else:
+                raise AssertionError("Installed API accepted unsupported network pin fields")
+        del pin["signature"]
 chart, crds, documents = cases["expected"]
 for call, expected, pin in (
     (lambda: assets.network_assets(network["cilium"], network["gateway"], network["ciliumCRDs"]),
@@ -222,6 +252,8 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
 assert assets.network_assets is legacy.network_assets
+assert assets.validate_network_pins is legacy.validate_network_pins
+assert assets.validate_network_pins is not installed.validate_network_pins
 from unittest.mock import patch
 from scripts import delegated_argo_qualification, network_runtime
 from scripts.capabilities.delegated_argo import qualification

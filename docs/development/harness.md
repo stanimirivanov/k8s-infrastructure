@@ -87,8 +87,9 @@ and `k8s_infrastructure_qualification.assert_job_completed` for a
 caller-supplied batch/v1 Job observation. The assertion checks terminal conditions in the
 supplied data. End-to-end qualification still needs the operator inputs and
 evidence described in the selected runbook. The wheel includes the two library
-packages, typing markers and the kind storage comparison YAML. Other
-manifests, overlays, release inventories and
+packages, typing markers, kind storage YAML, database and Argo Kustomize
+overlays and the detached CNPG signature. Signed releases require the
+locked verifier in the `tls` extra. Release inventories and
 runbook fixtures remain in the selected checkout. Operations inputs and state
 remain in their existing owner-controlled locations.
 
@@ -141,6 +142,16 @@ The package gate stages the source and competing checkout packages, plants
 excluded fixture modules, checks the wheel allowlist and runs Import Linter
 on the unpacked distribution. The wheel check rejects implementation files
 without a leading underscore and resolves each public package's `__all__`.
+The assets probe checks the exact reviewed exports, separating operations
+from transitional names. The database and network parent workers still
+require a reviewed checkout with their original launchers. Exercise them
+in staged tests. For new exports, document the caller, data requirements
+and removal condition for any adapter. Extend the appropriate behavior
+probe before changing the approved set. The minimal wheel checks network
+pin admission and refuses unexpected fields with process creation trapped.
+The matching preview and original worker cases live in
+`tests/test_network_pins.py`.
+
 Import Linter restricts direct imports of asset implementations to the
 assets package. Ruff PLC2701 checks private imports in launchers and
 adapters. For example,

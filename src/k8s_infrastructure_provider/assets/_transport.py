@@ -61,6 +61,7 @@ class Failure(Enum):
     WORKER = "Upstream asset worker failed"
     SIGNATURE = "Upstream publisher signature missing or invalid"
     VERIFIER = "Publisher verification requires the locked cryptography dependency (tls extra)"
+    PIN = "Unexpected networking pin fields"
 
 
 class DownloadError(ValueError):

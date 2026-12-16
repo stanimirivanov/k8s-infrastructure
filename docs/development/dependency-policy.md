@@ -169,8 +169,10 @@ binds the signed URL and version to a separately reviewed public key and
 [detached signature](../../src/k8s_infrastructure_provider/assets/cnpg-1.30.1.sig).
 Keeping proof policy outside the manifests preserves their ownership hashes.
 Never accept a key or proof location supplied by a download. Unknown proof
-fields fail verification. Preview reports selections only and authenticates
-nothing.
+fields are refused. Network preview and staging share the same offline
+declaration check before any download. Chart and Gateway pins require
+exactly version, URL and SHA-256. Individual Cilium CRDs use URL and SHA-256
+with the chart version in the URL. Preview authenticates nothing.
 
 | Pinned artifact | Locally checkable evidence |
 | --- | --- |
