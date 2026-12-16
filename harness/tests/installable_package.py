@@ -56,16 +56,19 @@ class InstallablePackageTests(unittest.TestCase):
         self.source.mkdir()
         for name in PROJECT_FILES:
             shutil.copyfile(ROOT / name, self.source / name)
-        for directory in (
-            "src/k8s_infrastructure_provider",
-            "src/k8s_infrastructure_qualification",
-            "scripts/kube/_object_helpers",
-        ):
+        # Include competing packages so an overly broad discovery rule
+        # can actually put forbidden modules into the inspected wheel.
+        for directory in ("src", "scripts", "tests", "harness"):
             shutil.copytree(
                 ROOT / directory,
                 self.source / directory,
-                ignore=shutil.ignore_patterns("__pycache__"),
+                ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
             )
+        for directory in ("src/unrelated", "harness", "tests", "scripts"):
+            candidate = self.source / directory
+            candidate.mkdir(exist_ok=True)
+            (candidate / "__init__.py").touch()
+            (candidate / "excluded_probe.py").touch()
         self.caller = self.root / "caller"
         self.caller.mkdir()
         job = {
@@ -175,6 +178,14 @@ class InstallablePackageTests(unittest.TestCase):
             )
             unpacked = self.root / "unpacked"
             archive.extractall(unpacked)
+        self.command(
+            Path(sys.executable).with_name("lint-imports"),
+            "--no-cache",
+            "--no-logo",
+            self.source / "pyproject.toml",
+            cwd=unpacked,
+            environment=environment,
+        )
         self.command(
             sys.executable,
             "-I",

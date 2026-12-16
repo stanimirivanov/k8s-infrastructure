@@ -51,6 +51,9 @@ docs-check:
 docs: docs-check
 
 check: fmt-check docs-check
+ifneq ($(wildcard .git),)
+	$(UV_RUN) python -m harness check script-sprawl
+endif
 	uv sync --check --locked --offline --no-install-project --inexact
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ty check

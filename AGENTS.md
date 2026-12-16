@@ -59,6 +59,14 @@ credentials, release selection, data migration or product acceptance.
   checked after it; budget alerts are not spending caps.
 - Argo CD installation ownership is separate from ownership of Applications.
 
+## Refactoring Python
+
+Read the [migration rules](docs/development/engineering-standards.md#python-migration)
+before editing a capability. Delete duplicate work first. Put remaining
+provider and qualification logic in their respective packages under `src/`.
+Legacy paths may shrink to forwarding adapters. Run the base comparison and
+the real installed and staged entry points before reporting completion.
+
 ## Quality and documentation
 
 - Test observable behavior at the lowest boundary that proves it, including

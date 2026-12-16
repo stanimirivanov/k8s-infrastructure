@@ -11,7 +11,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from .check_docs import markdown_files, validate_links, visible_lines
+from .check_docs import markdown_files, prose_segments, validate_links, visible_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 ISSUE_HEADINGS = ("Goal", "Scope", "Dependencies", "Acceptance criteria", "Verification")
@@ -95,9 +95,6 @@ def check_pr_event(event: Mapping[str, object]) -> list[str]:
         return []
 
     body = request.get("body")
-    visible = "\n".join(visible_lines(body)) if isinstance(body, str) else ""
-    visible = re.sub(r"<!--[\s\S]*?-->", "", visible)
-    visible = re.sub(r"`[^`]*`", "", visible)
     # Shared infrastructure pull requests may close consumer issues.
     closing = re.compile(
         r"\b(?:closes?|fix(?:es)?|resolves?)\s+"
@@ -106,7 +103,7 @@ def check_pr_event(event: Mapping[str, object]) -> list[str]:
         r"(?=$|[\s.,;:)])",
         re.IGNORECASE,
     )
-    if not closing.search(visible):
+    if not isinstance(body, str) or not any(closing.search(part) for part in prose_segments(body)):
         return ["pull_request.body: include a visible closing issue reference"]
     return []
 
