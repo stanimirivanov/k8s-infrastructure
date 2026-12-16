@@ -23,6 +23,7 @@ from urllib.request import HTTPErrorProcessor, Request, build_opener
 SOURCE_PATHS = (
     Path("src/__init__.py"),
     Path("src/k8s_infrastructure_provider/__init__.py"),
+    Path("src/k8s_infrastructure_provider/_readiness.py"),
     Path("src/k8s_infrastructure_provider/assets/__init__.py"),
     Path("src/k8s_infrastructure_provider/assets/_argo.py"),
     Path("src/k8s_infrastructure_provider/assets/_kustomize.py"),

@@ -20,7 +20,20 @@ import json
 import sys
 from pathlib import Path
 
-from k8s_infrastructure_provider import assets, contains, fingerprint, reference
+from contextlib import nullcontext
+from k8s_infrastructure_provider import Readiness, assets, contains, fingerprint, reference
+
+events = iter(["uid||Succeeded", "uid||Failed", ""])
+observer = Readiness(lambda args: next(events), lambda seconds: nullcontext())
+observer.workflow("sample", "probe")
+try:
+    observer.workflow("sample", "probe")
+except ValueError as exc:
+    assert "Failed" in str(exc)
+else:
+    raise AssertionError("Installed readiness accepted terminal failure")
+observer.controller({"kind": "Deployment", "metadata": {"name": "operator"}})
+assert next(events, None) is None
 from k8s_infrastructure_provider.assets import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
@@ -85,7 +98,7 @@ else:
 origin = Path(sys.argv[1])
 assert all(
     Path(inspect.getfile(function)).is_relative_to(origin)
-    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets, assets.render_database, assets.render_argo_controllers)
+    for function in (Readiness, contains, fingerprint, reference, assert_job_completed, fetch_assets, assets.render_database, assets.render_argo_controllers)
 )
 assert "scripts" not in sys.modules and "harness" not in sys.modules
 """
@@ -185,6 +198,35 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
 assert assets.network_assets is legacy.network_assets
+from unittest.mock import patch
+from scripts import delegated_argo_qualification, network_runtime
+from scripts.capabilities.delegated_argo import qualification
+from scripts.capabilities.delegated_argo.config import Delegation
+from scripts.capabilities.network import runtime as network
+from scripts.providers.local_kind import runtime
+from scripts.providers.local_kind.profile import Target
+from k8s_infrastructure_provider import Readiness as installed_readiness
+
+assert delegated_argo_qualification is qualification
+assert network_runtime is network
+assert qualification.Readiness is network.Readiness
+assert qualification.Readiness is not installed_readiness
+assert Path(network.Readiness.workflow.__code__.co_filename) == (
+    checkout / "src/k8s_infrastructure_provider/_readiness.py"
+)
+target = Target("sample", "local-engine", Path.cwd(), "isolated-argo-local")
+delegation = Delegation("sample", ("sample-apps",), (qualification.FIXTURE,))
+with patch.object(runtime, "run", side_effect=["uid||Succeeded", "uid||Error", ""]) as run:
+    qualification.wait_workflow(target, delegation)
+    try:
+        qualification.wait_workflow(target, delegation)
+    except ValueError as exc:
+        assert "Error" in str(exc)
+    else:
+        raise AssertionError("Reviewed readiness accepted terminal failure")
+    network.wait_controller(target, {"kind": "Deployment", "metadata": {"name": "operator"}})
+    assert run.call_args.args[0][-4:] == ["rollout", "status", "deployment/operator", "--timeout=300s"]
+
 
 release = json.loads(Path("database.json").read_text())
 pin = {"kind-storage": release["assets"]["kind-storage"]}
@@ -259,12 +301,15 @@ from k8s_infrastructure_provider.assets import fetch_assets
 
 assert fetch_assets([], limit=24) == []
 sys.path.insert(0, sys.argv[1])
-try:
-    from scripts.capabilities.network import assets
-except ImportError:
-    pass
-else:
-    raise AssertionError("Missing reviewed source was accepted")
+from importlib import import_module
+
+for module in ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification"):
+    try:
+        import_module(module)
+    except ModuleNotFoundError as error:
+        assert error.name == sys.argv[2], error
+    else:
+        raise AssertionError("Missing reviewed source was accepted")
 """
 
 
@@ -376,17 +421,20 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
-        transport.unlink()
-        self.command(
-            environment / "bin/python",
-            "-I",
-            "-B",
-            "-c",
-            MISSING_REVIEWED_PROBE,
-            reviewed,
-            cwd=self.caller,
-            environment=environment,
-        )
+        for missing in (reviewed / "src/k8s_infrastructure_provider/_readiness.py", transport):
+            missing.unlink()
+            self.command(
+                environment / "bin/python",
+                "-I",
+                "-B",
+                "-c",
+                MISSING_REVIEWED_PROBE,
+                reviewed,
+                ".".join(missing.relative_to(reviewed).with_suffix("").parts),
+                cwd=self.caller,
+                environment=environment,
+            )
+            shutil.copyfile(ROOT / missing.relative_to(reviewed), missing)
 
     def test_editable_and_staged_runtime_use_the_locked_environment(self) -> None:
         environment = self.root / "editable"
@@ -448,6 +496,7 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/__init__.py",
                     "k8s_infrastructure_provider/assets/__init__.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/_readiness.py",
                     "k8s_infrastructure_provider/assets/_argo.py",
                     "k8s_infrastructure_provider/assets/_kustomize.py",
                     "k8s_infrastructure_provider/assets/argo/base/kustomization.yaml",

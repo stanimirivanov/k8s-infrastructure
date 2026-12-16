@@ -153,6 +153,13 @@ usable login or SSO trust is created here. Perfeng settings/access are unchanged
 
 ## Native disposable qualification
 
+The controller restart uses native rollout status. The neutral Workflow
+wait observes only UID, deletion timestamp and phase in the managed namespace.
+Each wait has a 300-second ceiling inside the operation deadline. A changed
+UID between reads, deletion, `Failed` or `Error` stops the wait. Inspect the
+retained fixture before retrying. A success-only wait loses the terminal
+reason. See the [offline comparison](development/dependency-policy.md#readiness-waits).
+
 The [network-capable profile](networking-and-ingress.md) is also accepted with
 its explicit `--https-port` on every command. Its application grants additionally
 cover namespaced Gateways, HTTPRoutes and CiliumNetworkPolicies. Existing profiles

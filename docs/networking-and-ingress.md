@@ -81,6 +81,15 @@ resource envelope, controller configuration and rollouts. Traffic and TLS remain
 unqualified until their separate native tests pass. No sign-in or database
 capability is implied. Helm is needed for exact desired-state comparison.
 
+Deployments and rolling DaemonSets use `kubectl rollout status`. For Cilium
+`OnDelete`, inspect the current observed generation and the desired, current,
+ready, available and updated counts. All five must be two with zero
+misscheduled Pods. Deletion or a UID change between observations stops
+the check. Each controller has at most 300 seconds within the operation
+deadline. Gateway and HTTPRoute qualification separately checks the
+current generation and every matching parent condition for routes.
+See the [offline comparison](development/dependency-policy.md#readiness-waits).
+
 After an inspected partial creation with complete journaled node IDs/incarnation,
 `network apply --execute` with identical target/port inputs explicitly resumes
 CNI bootstrap and the original base readiness checks. It does not adopt foreign
