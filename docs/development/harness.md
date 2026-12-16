@@ -14,11 +14,11 @@
 - Report unavailable checks as not run under
   [CONTRIBUTING.md](../../CONTRIBUTING.md#verification-and-constrained-environments).
 
-Database rendering uses kubectl v1.35.0 with Kustomize v5.7.1 on PATH.
+Database and [delegated Argo rendering](../delegated-argo.md#offline-controller-rendering) use kubectl v1.35.0 with Kustomize v5.7.1 on PATH.
 The PR, provider archive and release asset jobs stage the checksum-pinned
 client in a private directory before running checks. See
 [controller overlays](../database-and-storage.md#controller-overlays) for local setup.
-The database preview remains independent of kubectl.
+Both previews remain independent of kubectl.
 
 Resource-metrics packaging additionally requires Helm v4.1.4. CI installs that
 version on Linux. `make metrics-check` performs
@@ -45,7 +45,7 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
 | Release assets | `python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires kubectl v1.35.0, Helm v4.1.4 and HTTPS access to the approved upstream assets. |
-| Isolated consumer Argo assets | `make delegated-argo-asset-check` | Network-only verification of selected CD/Workflows bytes; also included in the existing asset job. |
+| Isolated consumer Argo assets | `make delegated-argo-asset-check` | Verify pinned CD and Workflows bytes over HTTPS, then render ordinary and minimal controllers locally with kubectl v1.35.0. |
 | Isolated network assets | `make network-asset-check` | Network-only integrity checks for Cilium/Gateway CRDs, real Helm v4.1.4 rendering, image/authority/resource checks; included in the existing asset job. |
 | Database capability assets | `make database-asset-check` | Verify official CNPG/Barman/cert-manager and kind storage bytes, actual resource inventory, immutable images and controller bounds; included in the existing asset job. |
 

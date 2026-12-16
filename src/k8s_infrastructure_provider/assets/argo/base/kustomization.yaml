@@ -1,0 +1,95 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [controllers.yaml]
+patches:
+- target: {kind: Deployment|StatefulSet}
+  patch: |
+    - op: add
+      path: /spec/template/spec/nodeSelector
+      value: {k8s-infrastructure.io/role: worker}
+    - op: add
+      path: /spec/template/spec/containers/0/resources
+      value:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 384Mi}
+- target: {kind: Deployment, name: argocd-dex-server|argocd-redis|argocd-repo-server}
+  patch: |
+    - op: add
+      path: /spec/template/spec/initContainers/0/resources
+      value:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 384Mi}
+- target: {kind: StatefulSet, name: argocd-application-controller}
+  patch: |
+    - op: add
+      path: /spec/template/metadata/annotations
+      value: {k8s-infrastructure.io/argocd-respect-rbac: normal}
+- target: {kind: Deployment, name: argo-server}
+  patch: |
+    - op: add
+      path: /spec/template/spec/containers/0/args
+      value: [server, --namespaced, --managed-namespace, managed-namespace, --auth-mode=client]
+- target: {kind: Deployment, name: workflow-controller}
+  patch: |
+    - op: add
+      path: /spec/template/spec/containers/0/args
+      value: [--namespaced, --managed-namespace, managed-namespace]
+- target: {kind: ConfigMap, name: argocd-cm}
+  patch: |
+    - {op: add, path: /data/admin.enabled, value: 'false'}
+    - {op: add, path: /data/users.anonymous.enabled, value: 'false'}
+    - {op: add, path: /data/resource.respectRBAC, value: normal}
+    - {op: add, path: /data/application.sync.requireOverridePrivilegeForRevisionSync, value: 'true'}
+    - {op: add, path: /data/accounts.release-viewer, value: apiKey}
+    - {op: add, path: /data/accounts.release-releaser, value: apiKey}
+- target: {kind: ConfigMap, name: argocd-rbac-cm}
+  patch: |
+    - op: add
+      path: /data
+      value:
+        policy.csv: |-
+          p, role:release-viewer, applications, get, */*, allow
+          p, role:release-releaser, applications, get, */*, allow
+          p, role:release-releaser, applications, sync, */*, allow
+          p, role:release-releaser, applications, override, */*, deny
+          p, role:release-releaser, applications, update, */*, deny
+          p, role:release-releaser, applications, create, */*, deny
+          p, role:release-releaser, applications, delete, */*, deny
+          g, release-viewer, role:release-viewer
+          g, release-releaser, role:release-releaser
+        policy.default: ''
+- target: {kind: ConfigMap, name: workflow-controller-configmap}
+  patch: |
+    - op: add
+      path: /data
+      value:
+        executor: |
+          image: quay.io/argoproj/argoexec:v4.1.5
+        workflowRestrictions: |
+          templateReferencing: Secure
+        parallelism: '2'
+replacements:
+- source: {kind: ConfigMap, name: render-target, fieldPath: metadata.namespace}
+  targets:
+  - select: {kind: RoleBinding}
+    fieldPaths: [subjects.0.namespace]
+    options: {create: true}
+- source: {kind: ConfigMap, name: render-target, fieldPath: data.consumer}
+  targets:
+  - select: {kind: Deployment}
+    fieldPaths: [spec.template.spec.nodeSelector.k8s-infrastructure\.io/consumer]
+    options: {create: true}
+  - select: {kind: StatefulSet}
+    fieldPaths: [spec.template.spec.nodeSelector.k8s-infrastructure\.io/consumer]
+    options: {create: true}
+  - select: {kind: ConfigMap, name: workflow-controller-configmap}
+    fieldPaths: [data.instanceID]
+    options: {create: true}
+- source: {kind: ConfigMap, name: render-target, fieldPath: data.managed}
+  targets:
+  - select: {kind: Deployment, name: argo-server}
+    fieldPaths: [spec.template.spec.containers.0.args.3]
+    options: {create: true}
+  - select: {kind: Deployment, name: workflow-controller}
+    fieldPaths: [spec.template.spec.containers.0.args.2]
+    options: {create: true}

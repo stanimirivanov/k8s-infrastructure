@@ -219,6 +219,44 @@ request. Do not force-remove workflow finalizers to work around a policy defect.
   before retry/cleanup. Restore a shared engine through its operator; never
   restart it automatically or stop other consumers to make a test pass.
 
+## Offline controller rendering
+
+After `make bootstrap`, put [the staged kubectl v1.35.0 client](database-and-storage.md#controller-overlays)
+on PATH. From the repository root run
+`uv run --locked --offline --no-sync python -m unittest discover -s tests -p test_argo_overlays.py -v`.
+This renders both profiles for `alpha` and `beta` in private temporary directories,
+checks the ordered objects against the previous renderer and removes the scratch
+files. It needs no credentials, cluster, image pulls or controller installation.
+The [CD fixture](../tests/fixtures/argo-argocd.yaml) and
+[Workflows fixture](../tests/fixtures/argo-workflows.yaml) contain the verified
+namespaced resources in release order. The shared Workflow schema is reduced
+for this test. Use `make delegated-argo-asset-check` with upstream access to
+verify the [complete pinned releases](../clusters/local-kind/isolated-local/addons/argo/releases.json)
+and render against their full CRDs.
+
+The [base](../src/k8s_infrastructure_provider/assets/argo/base/kustomization.yaml)
+runs separately for CD and Workflows. Only the three CD CRDs come from the
+cluster installer. No cluster installer is passed to Kustomize. The provider
+supplies a namespace and a temporary `render-target` ConfigMap. Replacements
+bind ServiceAccount subjects, worker selectors, the managed namespace and
+Workflow instance. The temporary ConfigMap never enters the install list.
+The [minimal overlay](../src/k8s_infrastructure_provider/assets/argo/minimal.yaml)
+adds digest pins, local pull policy, Recreate for Deployments and initializer
+bounds. The [minimal lifecycle](minimal-argo-lifecycle.md) still owns dormant
+installation and serial startup.
+
+On release changes, verify the upstream SHA-256 values first. Refresh the
+namespaced fixtures from those documents, excluding Workflows CRDs and its
+PriorityClass. Review the RBAC, internal Services, controller arguments,
+ConfigMap references, image catalog and Secure restrictions before updating
+[the provider pins](../src/k8s_infrastructure_provider/assets/_argo.py).
+They hash UTF-8 `json.dumps(objects, sort_keys=True)` in source order. The
+output comparison removes only the checked target fields from a private copy.
+Re-run the offline comparison and full asset check. On unexpected drift,
+restore the matching provider revision, packaged overlays and client. Keep
+the original revision for pending operations. Never change grants or adopt
+consumer Applications to force a match.
+
 ## Verification and limits
 
 `make validate` runs offline policy/behavior and advisory checks.

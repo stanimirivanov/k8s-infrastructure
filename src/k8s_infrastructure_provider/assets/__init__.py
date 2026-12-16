@@ -1,5 +1,6 @@
 """Fetch and validate pinned Kubernetes capability assets."""
 
+from ._argo import render_argo_controllers, shared_argo_apis
 from ._database import database_labels, render_database
 from ._manifests import (
     GATEWAY_CRDS,
@@ -57,7 +58,9 @@ __all__ = [
     "network_worker_output",
     "parse_database_asset",
     "parse_delegated_asset",
+    "render_argo_controllers",
     "render_database",
+    "shared_argo_apis",
     "validate_manifest",
     "validate_selection",
     "worker_entry",
