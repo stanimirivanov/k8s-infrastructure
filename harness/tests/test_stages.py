@@ -70,9 +70,13 @@ FIXTURE_DOCUMENTS = {
 
 class ManualHarnessTests(TestCase):
     def setUp(self) -> None:
-        # A caller's base SHA belongs to the outer checkout only.
+        # Keep fixture commits independent of the caller's Git index,
+        # worktree, hooks and comparison revision.
         self.enterContext(patch.dict(environ))
-        environ.pop("REFACTOR_BASE", None)
+        for key in tuple(environ):
+            if key.startswith("GIT_"):
+                del environ[key]
+        environ.update(REFACTOR_BASE="HEAD", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
         self.checkout = Path(self.enterContext(TemporaryDirectory())) / "checkout"
         # Copy explicit fixtures so the suite also works from a source
         # archive and never picks up unrelated checkout files.
@@ -85,6 +89,27 @@ class ManualHarnessTests(TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(source, encoding="utf-8")
         subprocess.run(["git", "init", "--quiet", str(self.checkout)], timeout=5, check=True)
+        self.commit_fixture()
+
+    def commit_fixture(self) -> None:
+        for args in (["add", "."], ["commit", "--quiet", "-m", "baseline"]):
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.test",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    *args,
+                ],
+                cwd=self.checkout,
+                check=True,
+                timeout=5,
+            )
 
     def harness(
         self, *arguments: str, env: dict[str, str] | None = None
@@ -98,6 +123,13 @@ class ManualHarnessTests(TestCase):
             timeout=30,
             check=False,
         )
+
+    def test_migration_requires_a_resolvable_local_base(self) -> None:
+        env = dict(environ)
+        del env["REFACTOR_BASE"]
+        result = self.harness("check", "script-sprawl", env=env)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("REFACTOR_BASE", result.stderr)
 
     def test_sprawl_rejects_unregistered_python_module_without_executable_mode(self) -> None:
         path = self.checkout / "scripts/extra_cli.py"
@@ -118,45 +150,34 @@ class ManualHarnessTests(TestCase):
         tests = self.checkout / "tests"
         tests.mkdir()
         large = tests / "test_large.py"
-        large.write_text("# existing\n" * 1000)
-        for args in (["add", "."], ["commit", "--quiet", "-m", "baseline"]):
-            subprocess.run(
-                [
-                    "git",
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=fixture@example.test",
-                    "-c",
-                    "commit.gpgSign=false",
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    *args,
-                ],
-                cwd=self.checkout,
-                check=True,
-                timeout=5,
-            )
-        env = {**environ, "REFACTOR_BASE": "HEAD"}
-        large.write_text(large.read_text() + "def test_added(): pass\n")
+        original = (
+            "# existing\n" * 1000 + "class A:\n    def test_existing(self): pass\nclass B: pass\n"
+        )
+        large.write_text(original)
+        self.commit_fixture()
+        large.write_text(
+            original.replace("class B: pass", "class B:\n    def test_existing(self): pass")
+        )
         extra = self.checkout / "scripts/transport.py"
         extra.write_text("def fetch(): pass\n")
         legacy.write_text("def existing(): return 1\ndef probe(): pass\n")
-        result = self.harness("check", "script-sprawl", env=env)
+        result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("library.py: legacy Python growth (probe)", result.stderr)
         self.assertIn("transport.py: legacy Python growth", result.stderr)
         self.assertIn("test_large.py: put new tests", result.stderr)
 
         legacy.write_text("def existing():\n    check()\n    return 1\n")
-        result = self.harness("check", "script-sprawl", env=env)
+        result = self.harness("check", "script-sprawl")
         self.assertIn("2 to 3 statements", result.stderr)
         extra.rename(self.checkout / "tests/test_transport.py")
-        large.write_text("# existing\n" * 1000)
+        large.write_text(original)
         legacy.write_text("from k8s_infrastructure_provider import existing\n")
-        result = self.harness("check", "script-sprawl", env=env)
+        result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 0, result.stderr)
-        missing = self.harness("check", "script-sprawl", env={**env, "REFACTOR_BASE": "missing"})
+        missing = self.harness(
+            "check", "script-sprawl", env={**environ, "REFACTOR_BASE": "missing"}
+        )
         self.assertEqual(missing.returncode, 2, missing.stderr)
 
     def test_sprawl_identifies_conventional_unguarded_cli_dispatch(self) -> None:
@@ -169,7 +190,7 @@ class ManualHarnessTests(TestCase):
             (scripts / f"{name}.py").write_text(
                 f"import sys\n\ndef main():\n    return 0\n\n{dispatch}\n", encoding="utf-8"
             )
-        (scripts / "library.py").write_text(
+        (self.checkout / "library.py").write_text(
             "def main():\n    raise SystemExit(2)\n\n"
             "if __name__ == 'scripts.library':\n    initialize = True\n",
             encoding="utf-8",

@@ -227,10 +227,9 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "validate / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "validate / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "validate / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
-"validate / Check script sprawl" = { kind = "harness", command = "uv run --locked --offline python -m harness check script-sprawl", sha256 = "64e32b563cf3517d8965763b9d575a63fdaa9a478144ee56a64ad6dd95d5e974" }
 "validate / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
 "validate / make doctor" = { kind = "harness", command = "make doctor", sha256 = "a2a553decc1a38d8a06103166c5a81b7f8a4eac57155b3f981573962a87ea06c" }
-"validate / uv run --locked --offline python -m harness check pr-quality" = { kind = "harness", command = "uv run --locked --offline python -m harness check pr-quality", sha256 = "3c88a92a5838bf25163a50bbfc3732909336b90081d9ded85a9137b67e1fea9a" }
+"validate / uv run --locked --offline python -m harness check pr-quality" = { kind = "harness", command = "uv run --locked --offline python -m harness check pr-quality", sha256 = "3a18fbba85798ace839d684b39b310031eeed74247bff62aaf63d3bfb6139890" }
 "validate / Set up pinned OpenTofu" = { kind = "declarative", command = "./.github/actions/setup-pinned-opentofu", sha256 = "ba69f178e17b465ed1c09c13a3b8fd1688d89e80eeb6669e36cf7486f014db6b" }
 "validate / Validate kind substrate offline" = { kind = "harness", command = "exec python3 -m harness hosted-check kind-tofu \"$RUNNER_TEMP\"", sha256 = "661cfb871364dc74ed5640f5417f67a634f5de00aae4e26bcae9075db76640d5" }
 "validate / Verify the baseline Argo CD overlay from pinned inputs" = { kind = "harness", command = "exec python3 -m harness hosted-check baseline-argocd \"$RUNNER_TEMP\"", sha256 = "51dd6ebe17e174721a960fba1783413444b290fe6bf016395f28ef476ce9bf44" }

@@ -105,16 +105,23 @@ def _working_tree(root: Path) -> dict[str, bool]:
 
 def _implementation(source: bytes) -> tuple[set[str], int]:
     """Measure definitions and executable statements, excluding imports and docstrings."""
-    names = set()
+    names: set[str] = set()
     count = 0
-    for node in ast.walk(ast.parse(source)):
+
+    def visit(node: ast.AST, scope: str) -> None:
+        nonlocal count
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(node.name)
+            names.add(scope + node.name)
+            scope += node.name + "."
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            continue
+            return
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            continue
+            return
         count += isinstance(node, ast.stmt)
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(ast.parse(source), "")
     return names, count
 
 
@@ -124,8 +131,9 @@ def _changed_sources(root: Path) -> dict[str, str]:
     if base is None:
         base = "refs/remotes/origin/main"
         if not _git_bytes(root, "for-each-ref", "--format=%(refname)", base):
-            print("No origin/main. Set REFACTOR_BASE for the legacy Python comparison.")
-            return {}
+            raise InventoryUnavailable(
+                "No origin/main. Set REFACTOR_BASE to a reviewed local commit."
+            )
     if not base or base.startswith("-"):
         raise InventoryUnavailable("invalid REFACTOR_BASE")
     revision = _git_bytes(root, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip()
@@ -171,7 +179,7 @@ def _migration_findings(root: Path) -> list[tuple[str, str]]:
             if len(before.splitlines()) < 1000:
                 continue
             added = _implementation(path.read_bytes())[0] - _implementation(before)[0]
-            if any(item.startswith("test_") for item in added):
+            if any(item.rsplit(".", 1)[-1].startswith("test_") for item in added):
                 findings.append((name, "put new tests in a focused sibling module"))
             continue
         old, size = _implementation(before)

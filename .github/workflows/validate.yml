@@ -25,16 +25,14 @@ jobs:
         with:
           version: "0.12.5"
       - run: uv sync --locked
-      - name: Check script sprawl
-        env:
-          REFACTOR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: uv run --locked --offline python -m harness check script-sprawl
       - name: Install Helm for offline resource metrics rendering
         uses: azure/setup-helm@v5
         with:
           version: v4.1.4
       - run: make doctor
       - run: uv run --locked --offline python -m harness check pr-quality
+        env:
+          REFACTOR_BASE: ${{ github.event.pull_request.base.sha }}
       - name: Set up pinned OpenTofu
         uses: ./.github/actions/setup-pinned-opentofu
       - name: Validate kind substrate offline
