@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -13,7 +14,8 @@ from typing import Any, TypedDict, cast
 
 import yaml
 
-from ._transport import StopWorker, fetch_assets, run_asset_worker
+from ._publisher import verify_publisher_pin
+from ._transport import DownloadError, Failure, StopWorker, fetch_assets, run_asset_worker
 
 MANIFEST_MAX_BYTES = 16 * 1024 * 1024
 NETWORK_MAX_BYTES = 32 * 1024 * 1024
@@ -47,14 +49,34 @@ def _load_documents(data: bytes | str) -> list[Manifest]:
     return list(yaml.load_all(data, Loader=_SAFE_LOADER))
 
 
-def _verify_manifest(data: bytes, asset: Mapping[str, str], capability: str) -> None:
-    if len(data) > MANIFEST_MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
+def _verify_manifest(
+    data: bytes, asset: Asset, capability: str, limit: int = MANIFEST_MAX_BYTES
+) -> None:
+    if len(data) > limit or hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise ValueError(f"{capability} asset size or SHA-256 mismatch")
+
+
+def verify_network_asset(data: bytes, asset: Asset) -> bytes:
+    """Check staged chart bytes before passing them to Helm."""
+    _verify_manifest(data, asset, "Networking", NETWORK_MAX_BYTES)
+    verify_publisher_pin(asset)
+    return data
+
+
+def _publishers(pins: Sequence[Asset], *, quiet: bool = False) -> None:
+    # fetch_assets already checked the SHA-256 of every returned byte stream.
+    verified = [name for asset in pins if (name := verify_publisher_pin(asset))]
+    if not quiet:
+        sys.stdout.write(
+            f"SHA-256 verified: {len(pins)} assets. Publisher signatures verified: "
+            f"{', '.join(verified) or 'none'}. {len(pins) - len(verified)} digest-only.\n"
+        )
 
 
 def parse_database_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest]:
     """Verify staged database bytes before parsing the YAML documents."""
     _verify_manifest(data, asset, "Database")
+    verify_publisher_pin(asset)
     return _load_documents(data)
 
 
@@ -91,11 +113,11 @@ def database_assets(
     documents = {}
     if "kind-storage" in remote:
         documents["kind-storage"] = _kind_storage(remote.pop("kind-storage"), images)
-    if remote:
-        verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES)
-        documents.update(
-            (name, _load_documents(data)) for name, data in zip(remote, verified, strict=True)
-        )
+    verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES) if remote else []
+    _publishers(list(assets.values()), quiet=quiet)
+    documents.update(
+        (name, _load_documents(data)) for name, data in zip(remote, verified, strict=True)
+    )
     return {name: documents[name] for name in assets}
 
 
@@ -146,14 +168,54 @@ GATEWAY_CRDS = {
 }
 
 
+def _check_pin_fields(pin: Asset, fields: set[str]) -> None:
+    if (
+        not isinstance(pin, Mapping)
+        or pin.keys() != fields
+        or not all(isinstance(value, str) for value in pin.values())
+    ):
+        raise DownloadError(Failure.PIN)
+
+
+def validate_network_pins(cilium: Asset, gateway: Asset, cilium_crds: Sequence[Asset]) -> None:
+    """Check release declarations offline before preview or staging."""
+    if not isinstance(cilium_crds, Sequence) or len(cilium_crds) != 22:
+        raise ValueError("Unexpected networking release inventory")
+    for item in cilium_crds:
+        _check_pin_fields(item, {"url", "sha256"})
+    for item in (cilium, gateway):
+        _check_pin_fields(item, {"url", "sha256", "version"})
+        if not re.fullmatch(r"\d+\.\d+\.\d+", item["version"]):
+            raise ValueError("Networking assets require exact release versions")
+    if (
+        cilium["url"] != f"https://helm.cilium.io/cilium-{cilium['version']}.tgz"
+        or gateway["url"]
+        != f"https://github.com/kubernetes-sigs/gateway-api/releases/download/v{gateway['version']}/standard-install.yaml"
+    ):
+        raise ValueError("Networking assets must use official release URLs")
+    urls = set()
+    for item in [cilium, gateway, *cilium_crds]:
+        if not re.fullmatch(r"[a-f0-9]{64}", item["sha256"]) or item["url"] in urls:
+            raise ValueError("Missing SHA-256 or duplicate networking asset")
+        urls.add(item["url"])
+    for item in cilium_crds:
+        if not re.fullmatch(
+            rf"https://raw\.githubusercontent\.com/cilium/cilium/v{re.escape(cilium['version'])}/pkg/k8s/apis/cilium\.io/client/crds/v2(?:alpha1)?/cilium[a-z0-9]+\.yaml",
+            item["url"],
+        ):
+            raise ValueError("Foreign Cilium CRD source refused")
+
+
 def network_assets(
     chart: Asset, gateway_api: Asset, cilium_crds: Sequence[Asset]
 ) -> tuple[bytes, list[Manifest]]:
     """Fetch the reviewed chart and admit the expected Gateway and Cilium CRDs."""
+    validate_network_pins(chart, gateway_api, cilium_crds)
     sys.stdout.write("Verifying pinned Cilium chart, 22 Cilium CRDs and Gateway API bundle...\n")
     sys.stdout.flush()
     assets = [chart, gateway_api, *cilium_crds]
     data = fetch_assets(_sources(assets), limit=NETWORK_MAX_BYTES)
+    _publishers(assets)
     gateway = _load_documents(data[1])
     selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
     cilium = []

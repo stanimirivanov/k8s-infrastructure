@@ -122,6 +122,26 @@ capability, including work before its scheduled package migration.
    collected, passed and skipped cases separately. Keep tests for contracts
    until retirement is proven. Avoid unrelated suite rewrites.
 
+6. Treat each export as a contract. Identify its caller, required files,
+   input and return guarantees, failure reasons and installation mode.
+   Expose operations that complete a caller's task. Keep protocol helpers,
+   constants and source inventories private unless a named compatibility
+   caller still needs them. Review additions against the explicit export
+   list in the package checks. Never derive that list from current imports.
+7. Keep capability policy together. Share mechanisms such as bounded HTTP,
+   document decoding and local rendering. Keep process adapters outside
+   pure validation. Give each limit one owner, qualify inventories by
+   capability and distinguish release declarations, individual artifacts,
+   verified bytes, decoded resources and rendered output.
+8. Validate declaration fields offline before external work. Run the same
+   valid and refused inputs through preview, installed operations and staged
+   adapters. Trap premature transfers and tool launches. Check limits below,
+   at and above the boundary, including the extra byte in a bounded read.
+   Test matching digests with invalid content separately from changed bytes
+   and missing publisher evidence. Exercise real worker exits and timeouts
+   through to safe receipts. Keep machine-readable reasons independent of
+   display text and exclude raw output from evidence.
+
 Run the [offline migration checks](harness.md#verify-a-python-migration).
 For each acceptance criterion provide a command, observed result and remaining
 limitation. Report deleted duplication separately from moved code. A smaller

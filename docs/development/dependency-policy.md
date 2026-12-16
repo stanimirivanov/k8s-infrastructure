@@ -6,6 +6,8 @@
   version required by `pyproject.toml`.
 - Add a library or external tool only for a current infrastructure capability
   after maintenance, license, security, and replacement review.
+- Check [publisher proof](#addon-publisher-verification) separately from
+  SHA-256 integrity. Only the pinned CNPG manifest has a staged signature.
 - Keep repository verification offline after bootstrap; run vulnerability
   review separately because it needs current advisory data.
 - GitHub Actions may use reviewed release tags or commit pins; cluster images,
@@ -157,6 +159,79 @@ lockfile-aware workflow until hosted uv support is reliable for the pinned
 toolchain. Every update receives normal tests and review; an automated pull
 request does not establish that a provider target, cost, or state transition is
 safe.
+
+## Addon publisher verification
+
+The [network inventory](../../clusters/local-kind/isolated-network-local/releases.json)
+and [database inventory](../../clusters/local-kind/isolated-network-local/database/releases.json)
+pin bytes. The [provider](../../src/k8s_infrastructure_provider/assets/_publisher.py)
+binds the signed URL and version to a separately reviewed public key and
+[detached signature](../../src/k8s_infrastructure_provider/assets/cnpg-1.30.1.sig).
+Keeping proof policy outside the manifests preserves their ownership hashes.
+Never accept a key or proof location supplied by a download. Unknown proof
+fields are refused. Network preview and staging share the same offline
+declaration check before any download. Chart and Gateway pins require
+exactly version, URL and SHA-256. Individual Cilium CRDs use URL and SHA-256
+with the chart version in the URL. Preview authenticates nothing.
+
+| Pinned artifact | Locally checkable evidence |
+| --- | --- |
+| [CloudNativePG 1.30.1](https://github.com/cloudnative-pg/cloudnative-pg/releases/tag/v1.30.1) YAML | SHA-256 and detached ECDSA P-256 signature extracted from the publisher's Sigstore v0.3 message bundle. The raw tag and release YAML have identical SHA-256. |
+| [Barman Cloud 0.15.1](https://github.com/cloudnative-pg/plugin-barman-cloud/releases/tag/v0.15.1), [cert-manager 1.21.2](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2), [Gateway API 1.6.3](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.3) | Digest-only. The checked release asset lists provided YAML without matching detached proofs. |
+| Cilium 1.20.3 chart and 22 raw CRDs | Digest-only. The exact chart's adjacent Helm `.prov` URL returned 404. No staged proof covers the selected CRD bytes. |
+| kind 0.31.0 storage | Digest-only. The upstream source selection is fixed and the extracted YAML has a separate local hash. |
+
+The Gateway API digest also has a GitHub release-service attestation
+(in-toto release v0.2 in a DSSE envelope). Its certificate names
+`https://dotcom.releases.github.com`. This is a hosting-service claim.
+It provides no upstream workflow identity for this gate. The release
+asset remains digest-only here. OCI image signatures, signed tags,
+unrelated checksum signatures and
+OpenPGP Helm provenance do not authenticate these YAML bytes. Review a new
+format with its standard offline verifier before admitting it.
+
+`make database-asset-check` and `make network-asset-check` fetch the selected
+public artifacts. The transport checks SHA-256 before parsing. The offline
+`verify_publisher_pin` operation verifies the same digest with the locked
+`cryptography` 50.0.2 ECDSA prehashed API. It returns a publisher for an
+authenticated pin and `None` for digest-only inputs. Calling it alone does
+not check payload bytes. The worker keeps stdout reserved for its protocol.
+Normal bootstrap includes the verifier. Minimal wheel users need the existing
+`tls` extra for signed releases. A missing verifier, missing signature or
+failed verification stops admission. Never remove the binding to retry.
+
+### Review or rotate a release key
+
+At the review boundary, authenticate the exact workflow and release using
+[Cosign v3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6).
+The runtime trusts the reviewed release key and does not repeat certificate
+chain or log verification. No private key, online lookup or Cosign install
+is needed for normal use. To replay this review, stage these public files
+separately and check the following SHA-256 values before execution.
+
+| Input | SHA-256 |
+| --- | --- |
+| Linux AMD64 `cosign-linux-amd64` | `318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6` |
+| [Sigstore trusted_root.json](https://github.com/sigstore/root-signing/blob/3f9c2356942ea49edb9ee5768ea9be49ae2c2462/targets/trusted_root.json) | `6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66` |
+| CNPG release `cnpg-1.30.1.sigstore.json` | `ec3aef5351c4c6af1bb17991245d7abe7ff144c9d5b67c944e9ce5b8b3b71357` |
+| CNPG release `cnpg-1.30.1.yaml` | Use the database inventory's `cnpg.sha256` under `assets`. |
+
+1. In a network-disabled environment with an empty home, run
+   `./cosign-linux-amd64 verify-blob --bundle cnpg-1.30.1.sigstore.json --trusted-root trusted_root.json --certificate-identity https://github.com/cloudnative-pg/cloudnative-pg/.github/workflows/release-publish.yml@refs/tags/v1.30.1 --certificate-oidc-issuer https://token.actions.githubusercontent.com cnpg-1.30.1.yaml`.
+   Use the [local trust root](https://docs.sigstore.dev/cosign/system_config/custom_components/).
+   Keep certificate, timestamp and transparency checks enabled.
+2. Only after success, extract the leaf public key as PEM SubjectPublicKeyInfo
+   from the base64 DER in `verificationMaterial.certificate.rawBytes`.
+   Compare it with the key in the provider and compare the bundle's
+   `messageSignature.signature` with the packaged base64 DER signature.
+   The short-lived key is specific to this workflow run.
+3. For an update, independently review the release identity, issuer, tool
+   and trust root. Update the inventory, URL binding, key, proof, package
+   data and staged source list together. Recheck a wrong identity and
+   altered bytes. Run `python -m unittest tests.test_publisher`,
+   `make package-check`, both asset checks, `make verify` and `make validate`.
+   Treat loss of previously available publisher evidence as a review
+   decision. Existing archives remain on their original pins.
 
 ## Supply-chain response
 

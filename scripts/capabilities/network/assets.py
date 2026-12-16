@@ -18,10 +18,13 @@ from src.k8s_infrastructure_provider.assets import (
     GATEWAY_CRDS as GATEWAY_CRDS,
 )
 from src.k8s_infrastructure_provider.assets import (
-    NETWORK_MAX_BYTES,
     network_assets,
     network_worker_output,
+    validate_network_pins,
     write_network_worker,
+)
+from src.k8s_infrastructure_provider.assets import (
+    verify_network_asset as verified,
 )
 
 from ...local_kind import ROOT
@@ -39,32 +42,9 @@ SELECTION_LABEL = "k8s-infrastructure.io/network-selection"
 def selection(data: bytes | None = None) -> dict:
     """Admit only reviewed official release URLs, bounded inventory and image digests."""
     value = json.loads(RELEASE_FILE.read_bytes() if data is None else data)
-    if (
-        set(value) != {"cilium", "gateway", "ciliumCRDs", "probes"}
-        or len(value["ciliumCRDs"]) != 22
-    ):
+    if set(value) != {"cilium", "gateway", "ciliumCRDs", "probes"}:
         raise ValueError("Unexpected networking release inventory")
-    cilium, gateway = value["cilium"], value["gateway"]
-    for item in (cilium, gateway):
-        if not re.fullmatch(r"\d+\.\d+\.\d+", item["version"]):
-            raise ValueError("Networking assets require exact release versions")
-    if (
-        cilium["url"] != f"https://helm.cilium.io/cilium-{cilium['version']}.tgz"
-        or gateway["url"]
-        != f"https://github.com/kubernetes-sigs/gateway-api/releases/download/v{gateway['version']}/standard-install.yaml"
-    ):
-        raise ValueError("Networking assets must use official release URLs")
-    urls = set()
-    for item in [cilium, gateway, *value["ciliumCRDs"]]:
-        if not re.fullmatch(r"[a-f0-9]{64}", item["sha256"]) or item["url"] in urls:
-            raise ValueError("Missing SHA-256 or duplicate networking asset")
-        urls.add(item["url"])
-    for item in value["ciliumCRDs"]:
-        if not re.fullmatch(
-            rf"https://raw\.githubusercontent\.com/cilium/cilium/v{re.escape(cilium['version'])}/pkg/k8s/apis/cilium\.io/client/crds/v2(?:alpha1)?/cilium[a-z0-9]+\.yaml",
-            item["url"],
-        ):
-            raise ValueError("Foreign Cilium CRD source refused")
+    validate_network_pins(value["cilium"], value["gateway"], value["ciliumCRDs"])
     if set(value["probes"]) != {"server", "client"}:
         raise ValueError("Unexpected neutral networking probes")
     for name, repository in (("server", "mccutchen/go-httpbin"), ("client", "curlimages/curl")):
@@ -116,12 +96,6 @@ def values_configuration() -> dict:
     ):
         raise ValueError("Networking exposure, API ownership or host configuration differs")
     return values
-
-
-def verified(data: bytes, asset: dict) -> bytes:
-    if len(data) > NETWORK_MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError("Networking asset size or SHA-256 mismatch")
-    return data
 
 
 def download(*, release: dict | None = None) -> tuple[bytes, list[dict]]:

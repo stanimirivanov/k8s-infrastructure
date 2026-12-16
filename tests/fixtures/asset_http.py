@@ -96,6 +96,10 @@ def stage_database(directory, selection):
     expected = {
         name: [{"kind": "ConfigMap", "metadata": {"name": name}}] for name in selection["assets"]
     }
+    # A synthetic manifest must not impersonate a release with a required signature.
+    pin = selection["assets"]["cnpg"]
+    pin["url"] = pin["url"].replace(pin["version"], "0.0.0")
+    pin["version"] = "0.0.0"
     asset_files = {}
     for name, documents in expected.items():
         if name == "kind-storage":

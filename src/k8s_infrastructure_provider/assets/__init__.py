@@ -14,9 +14,12 @@ from ._manifests import (
     network_worker_output,
     parse_database_asset,
     parse_delegated_asset,
+    validate_network_pins,
+    verify_network_asset,
     write_database_worker,
     write_network_worker,
 )
+from ._publisher import verify_publisher_pin
 from ._transport import (
     SOURCE_PATHS,
     AssetWorkerError,
@@ -62,7 +65,10 @@ __all__ = [
     "render_database",
     "shared_argo_apis",
     "validate_manifest",
+    "validate_network_pins",
     "validate_selection",
+    "verify_network_asset",
+    "verify_publisher_pin",
     "worker_entry",
     "write_database_worker",
     "write_network_worker",

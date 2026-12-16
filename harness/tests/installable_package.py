@@ -37,9 +37,41 @@ assert next(events, None) is None
 from k8s_infrastructure_provider.assets import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
-assert {"render_argo_controllers", "shared_argo_apis", "render_database", "fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
-        "download_manifest", "DownloadError", "Failure"} <= set(assets.__all__)
+# Require a reviewed decision for each export, including temporary checkout adapters.
+operations = {
+    "fetch_assets", "validate_network_pins", "verify_network_asset", "verify_publisher_pin",
+    "network_assets", "database_assets", "delegated_argo_assets", "parse_database_asset",
+    "parse_delegated_asset", "download_manifest", "validate_manifest", "validate_selection",
+    "render_argo_controllers", "shared_argo_apis", "render_database", "database_labels",
+    "DatabaseRelease", "DownloadError", "Failure", "failure_evidence",
+}
+compatibility = {
+    "database_worker_output", "network_worker_output", "write_database_worker",
+    "write_network_worker", "worker_entry", "AssetWorkerError", "SOURCE_PATHS",
+    "CRDS", "KINDS", "GATEWAY_CRDS", "MANIFEST_MAX_BYTES", "MAX_MANIFEST_BYTES",
+    "NETWORK_MAX_BYTES",
+}
+expected = operations | compatibility
+assert set(assets.__all__) == expected, set(assets.__all__) ^ expected
+assert len(assets.__all__) == len(expected)
 release = json.loads(Path("database.json").read_text())
+cnpg = release["assets"]["cnpg"]
+assert assets.verify_publisher_pin(cnpg) == "cloudnative-pg/cloudnative-pg"
+assert assets.verify_publisher_pin(release["assets"]["barman"]) is None
+chart_pin = {"sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+assert assets.verify_network_asset(b"abc", chart_pin) == b"abc"
+try:
+    assets.verify_network_asset(b"abc!", chart_pin)
+except ValueError as error:
+    assert "SHA-256" in str(error)
+else:
+    raise AssertionError("Installed chart verification accepted changed bytes")
+try:
+    assets.verify_publisher_pin(cnpg | {"sha256": "0"*64})
+except DownloadError as error:
+    assert error.failure is Failure.SIGNATURE
+else:
+    raise AssertionError("Installed verifier accepted a different manifest digest")
 pin = {"kind-storage": release["assets"]["kind-storage"]}
 assert len(assets.database_assets(pin, release["images"], quiet=True)["kind-storage"]) == 9
 import yaml
@@ -121,6 +153,28 @@ for package in sys.argv[1:]:
 
 cases = json.loads(Path("assets.json").read_text())
 network, database, argo, workflows = cases["inputs"]
+cnpg = json.loads(Path("database.json").read_text())["assets"]["cnpg"]
+try:
+    assets.verify_publisher_pin(cnpg)
+except DownloadError as error:
+    assert error.failure is Failure.VERIFIER
+else:
+    raise AssertionError("Minimal wheel silently accepted a missing verifier")
+from unittest.mock import patch
+
+pins = network["cilium"], network["gateway"], network["ciliumCRDs"]
+with patch("subprocess.Popen", side_effect=AssertionError("premature worker launch")):
+    assets.validate_network_pins(*pins)
+    for pin in (pins[0], pins[1], pins[2][-1]):
+        pin["signature"] = "undeclared.sig"
+        for operation in (assets.validate_network_pins, assets.network_assets):
+            try:
+                operation(*pins)
+            except DownloadError as error:
+                assert error.failure is Failure.PIN
+            else:
+                raise AssertionError("Installed API accepted unsupported network pin fields")
+        del pin["signature"]
 chart, crds, documents = cases["expected"]
 for call, expected, pin in (
     (lambda: assets.network_assets(network["cilium"], network["gateway"], network["ciliumCRDs"]),
@@ -198,6 +252,8 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
 assert assets.network_assets is legacy.network_assets
+assert assets.validate_network_pins is legacy.validate_network_pins
+assert assets.validate_network_pins is not installed.validate_network_pins
 from unittest.mock import patch
 from scripts import delegated_argo_qualification, network_runtime
 from scripts.capabilities.delegated_argo import qualification
@@ -230,6 +286,17 @@ with patch.object(runtime, "run", side_effect=["uid||Succeeded", "uid||Error", "
 
 release = json.loads(Path("database.json").read_text())
 pin = {"kind-storage": release["assets"]["kind-storage"]}
+cnpg = release["assets"]["cnpg"]
+assert legacy.verify_publisher_pin(cnpg) == installed.verify_publisher_pin(cnpg)
+proof = checkout / "src/k8s_infrastructure_provider/assets/cnpg-1.30.1.sig"
+proof.unlink()
+try:
+    legacy.verify_publisher_pin(cnpg)
+except legacy.DownloadError as error:
+    assert error.failure is legacy.Failure.SIGNATURE
+else:
+    raise AssertionError("Installed proof masked missing reviewed signature")
+assert installed.verify_publisher_pin(cnpg) == "cloudnative-pg/cloudnative-pg"
 expected = installed.database_assets(pin, release["images"], quiet=True)
 assert legacy.database_assets(pin, release["images"], quiet=True) == expected
 import yaml
@@ -506,6 +573,8 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/database/minimal.yaml",
                     "k8s_infrastructure_provider/assets/database/checkout.yaml",
                     "k8s_infrastructure_provider/assets/_manifests.py",
+                    "k8s_infrastructure_provider/assets/_publisher.py",
+                    "k8s_infrastructure_provider/assets/cnpg-1.30.1.sig",
                     "k8s_infrastructure_provider/assets/_transport.py",
                     "k8s_infrastructure_provider/assets/_workflows.py",
                     "k8s_infrastructure_provider/assets/kind-storage.yaml",
@@ -580,5 +649,18 @@ class InstallablePackageTests(unittest.TestCase):
                 cwd=self.caller,
                 environment=environment,
             )
+        self.command(
+            "uv",
+            "--no-config",
+            "sync",
+            "--locked",
+            "--no-dev",
+            "--extra",
+            "tls",
+            "--no-install-project",
+            "--inexact",
+            cwd=self.source,
+            environment=environment,
+        )
         self.check_reviewed_transport(environment)
         self.check_install_and_uninstall(environment, environment)
