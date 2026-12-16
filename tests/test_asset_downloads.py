@@ -46,6 +46,23 @@ class AssetDownloadTests(unittest.TestCase):
                     self.assertIn(b"Upstream asset SHA-256 mismatch", result.stdout)
                     self.assertEqual(result.stderr, b"")
 
+    def test_worker_startup_output_cannot_change_verified_bytes(self):
+        asset = {"url": "https://raw.githubusercontent.com/example/repo/v1/asset"}
+        asset_http.stage(self.root, asset, b"abc")
+        with asset_http.environment(self.root):
+            with (self.root / "sitecustomize.py").open("a") as hook:
+                hook.write("print('startup noise')\n")
+            for limit, reason in (
+                (3, asset_transport.Failure.SIZE),
+                (64, asset_transport.Failure.DIGEST),
+            ):
+                with (
+                    self.subTest(limit=limit),
+                    self.assertRaises(asset_transport.DownloadError) as failed,
+                ):
+                    asset_transport.fetch_assets([(asset["url"], asset["sha256"])], limit=limit)
+                self.assertIs(failed.exception.failure, reason)
+
     def test_slow_trickle_hits_the_per_transfer_wall_clock_deadline(self):
         asset = {"url": "https://raw.githubusercontent.com/example/repo/v1/slow"}
         asset_http.stage(self.root, asset, b"x" * 100)
@@ -90,7 +107,7 @@ class AssetDownloadTests(unittest.TestCase):
 
     def test_workflows_preserves_topology_checks_after_byte_verification(self):
         selected = workflows.load_selection()
-        resources = workflow_resources(selected["version"])
+        resources = asset_http.workflow_resources(selected["version"], workflows.CRDS)
         data = "\n---\n".join(map(json.dumps, resources)).encode()
         staged = asset_http.stage(self.root, selected, data)
         with asset_http.environment(self.root):
@@ -101,50 +118,3 @@ class AssetDownloadTests(unittest.TestCase):
             asset_http.stage(self.root, selected, b'{"kind": "ConfigMap"}')
             with self.assertRaisesRegex(ValueError, "resource inventory changed"):
                 workflows.download_manifest(selected)
-
-
-def workflow_resources(version: str) -> list[dict[str, object]]:
-    resources: list[dict[str, object]] = [
-        {"kind": "CustomResourceDefinition", "metadata": {"name": name}}
-        for name in sorted(workflows.CRDS)
-    ]
-    resources.extend(
-        {"kind": kind, "metadata": {"name": name}}
-        for kind, name in (
-            ("ConfigMap", "workflow-controller-configmap"),
-            ("PriorityClass", "workflow-controller"),
-            ("Role", "argo-role"),
-            ("Role", "argo-server-role"),
-            ("ServiceAccount", "argo"),
-            ("ServiceAccount", "argo-server"),
-        )
-    )
-    resources.append({"kind": "Service", "metadata": {"name": "argo-server"}, "spec": {}})
-    for name, role, account in (
-        ("argo-binding", "argo-role", "argo"),
-        ("argo-server-binding", "argo-server-role", "argo-server"),
-    ):
-        resources.append(
-            {
-                "kind": "RoleBinding",
-                "metadata": {"name": name},
-                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": role},
-                "subjects": [{"kind": "ServiceAccount", "name": account}],
-            }
-        )
-    for name, image, account, args in (
-        ("workflow-controller", "workflow-controller", "argo", ["--namespaced"]),
-        ("argo-server", "argocli", "argo-server", ["server", "--namespaced"]),
-    ):
-        pod = {
-            "serviceAccountName": account,
-            "containers": [{"image": f"quay.io/argoproj/{image}:{version}", "args": args}],
-        }
-        resources.append(
-            {
-                "kind": "Deployment",
-                "metadata": {"name": name},
-                "spec": {"template": {"spec": pod}},
-            }
-        )
-    return resources

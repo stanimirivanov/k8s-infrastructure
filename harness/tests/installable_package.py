@@ -59,14 +59,71 @@ assert "scripts" not in sys.modules and "harness" not in sys.modules
 
 
 WHEEL_TRANSFER_PROBE = """
-from k8s_infrastructure_provider.asset_transport import fetch_assets
+import json
+import sys
+from pathlib import Path
 
-assert fetch_assets(
-    [("https://raw.githubusercontent.com/example/repo/v1/asset",
-      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")],
-    limit=3,
-) == [b"abc"]
+from k8s_infrastructure_provider import asset_manifests as manifests, workflows_assets
+from k8s_infrastructure_provider.asset_transport import DownloadError, Failure
+
+cases = json.loads(Path("assets.json").read_text())
+network, database, argo, workflows = cases["inputs"]
+chart, crds, documents = cases["expected"]
+for call, expected, pin in (
+    (lambda: manifests.network_assets(network["cilium"], network["gateway"], network["ciliumCRDs"]),
+     (bytes.fromhex(chart), crds), network["cilium"]),
+    (lambda: manifests.database_assets(database["assets"], database["images"]),
+     documents, database["assets"]["cnpg"]),
+    (lambda: manifests.delegated_argo_assets(argo),
+     cases["argo"], argo["argocd"]),
+    (lambda: workflows_assets.download_manifest(workflows),
+     Path("workflows.yaml").read_bytes(), workflows),
+):
+    assert call() == expected
+    pin["sha256"] = "0" * 64
+    try:
+        call()
+    except DownloadError as error:
+        assert error.failure is Failure.DIGEST
+    else:
+        raise AssertionError("Installed asset API accepted a changed digest")
+assert not {"scripts", "harness", "src", "tests"}.intersection(sys.modules)
 """
+
+
+def stage_asset_cases(directory: Path) -> None:
+    """Prepare the legacy fixture inputs for a caller with only the wheel installed."""
+    from scripts.capabilities.argo_workflows import cli as workflows
+    from scripts.capabilities.database import assets as database
+    from scripts.capabilities.delegated_argo import config as argo
+    from scripts.capabilities.network import assets as network
+
+    net = network.selection()
+    db = database.selection()
+    delegated = argo.selection()
+    selected = workflows.load_selection()
+    _, chart, crds = asset_http.stage_network(directory, net, network.GATEWAY_CRDS)
+    _, documents = asset_http.stage_database(directory, db)
+    resources = asset_http.workflow_resources(selected["version"], workflows.CRDS)
+    manifest = "\n---\n".join(map(json.dumps, resources)).encode()
+    (directory / "workflows.yaml").write_bytes(manifest)
+    asset_http.stage(directory, selected, manifest)
+    expected = {}
+    for name, asset in delegated.items():
+        # Both routes can pin the same Workflows URL.
+        if asset["url"] == selected["url"]:
+            expected[name] = resources
+            asset_http.stage(directory, asset, manifest)
+        else:
+            document = {"kind": "ConfigMap", "name": name}
+            expected[name] = [document]
+            asset_http.stage(directory, asset, json.dumps(document).encode())
+    cases = {
+        "inputs": [net, db, delegated, selected],
+        "expected": [chart.hex(), crds, documents],
+        "argo": expected,
+    }
+    (directory / "assets.json").write_text(json.dumps(cases), encoding="utf-8")
 
 
 REVIEWED_PROBE = """
@@ -327,9 +384,7 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
-        asset_http.stage(
-            self.caller, {"url": "https://raw.githubusercontent.com/example/repo/v1/asset"}, b"abc"
-        )
+        stage_asset_cases(self.caller)
         with asset_http.environment(self.caller):
             self.command(
                 environment / "bin/python",

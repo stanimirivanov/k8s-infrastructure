@@ -24,6 +24,26 @@ class Response(FixtureResponse):
 
 
 class AssetTransportTests(unittest.TestCase):
+    def test_invalid_bounds_are_refused_before_starting_any_worker(self):
+        for limit, transfer, operation, reason in (
+            (-2, 1, 1, asset_transport.Failure.SIZE),
+            (1, float("inf"), 1, asset_transport.Failure.TIMEOUT),
+            (1, 1, float("nan"), asset_transport.Failure.TIMEOUT),
+        ):
+            with (
+                self.subTest(limit=limit, transfer=transfer, operation=operation),
+                patch.object(asset_transport.subprocess, "run") as worker,
+            ):
+                with self.assertRaises(asset_transport.DownloadError) as failed:
+                    asset_transport.fetch_assets(
+                        [(URL, DIGEST)],
+                        limit=limit,
+                        transfer_timeout=transfer,
+                        operation_timeout=operation,
+                    )
+                self.assertIs(failed.exception.failure, reason)
+                worker.assert_not_called()
+
     def test_exact_bytes_without_content_length(self):
         with patch.object(asset_transport, "_open", return_value=Response(b"abc")):
             self.assertEqual(asset_transport.transfer(URL, DIGEST, 3), b"abc")

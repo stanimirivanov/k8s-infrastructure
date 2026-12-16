@@ -115,29 +115,13 @@ class NetworkWorkerTests(unittest.TestCase):
 
     def test_original_worker_reads_supplied_bytes_and_returns_private_files(self):
         selection = json.loads(RELEASES.read_bytes())
-        chart = b"fixture chart bytes\x00\xff"
-        chart_file = asset_http.stage(self.fixture, selection["cilium"], chart)
-        gateway = [
-            {"kind": "CustomResourceDefinition", "metadata": {"name": name}}
-            for name in sorted(network_assets.GATEWAY_CRDS)
-        ]
-        asset_http.stage(
-            self.fixture, selection["gateway"], "\n---\n".join(map(json.dumps, gateway)).encode()
+        chart_file, chart, documents = asset_http.stage_network(
+            self.fixture, selection, network_assets.GATEWAY_CRDS
         )
-        cilium = []
-        for index, asset in enumerate(selection["ciliumCRDs"]):
-            resource = {
-                "kind": "CustomResourceDefinition",
-                "metadata": {"name": f"fixture-{index}.cilium.io"},
-            }
-            cilium.append(resource)
-            asset_http.stage(self.fixture, asset, json.dumps(resource).encode())
         pins = b"\n" + json.dumps(selection, indent=2).encode() + b"\n\t"
 
         def check_output() -> None:
-            self.assertEqual(
-                network_assets.download_bounded(pins, timeout=10), (chart, gateway + cilium)
-            )
+            self.assertEqual(network_assets.download_bounded(pins, timeout=10), (chart, documents))
 
         self.run_worker(pins, 10, check_output)
 

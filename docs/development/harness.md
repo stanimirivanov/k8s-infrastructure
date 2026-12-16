@@ -337,10 +337,22 @@ minimal-demo source digest includes the asset modules and namespace files.
 The database and networking workers keep their command names, input/output
 formats and caller-owned deadlines. They reuse the existing process-group
 cleanup through the compatibility entry points.
+
+Keep `scripts.network_assets` and `scripts.database_assets` until #282 and
+#283 replace their launchers and the private-file and JSON exchanges.
+Retire the delegated Argo configuration alias with its callers in #284 and
+the Workflows command adapter after #280 and #271 provide installed routes.
+Check for remaining callers and reviewed pins before deletion in #305.
+The legacy runtime forwards asset errors to the package until #272 moves
+receipt handling. General source staging belongs to #266.
+
 Capability release files still select exact upstream URLs and SHA-256 digests.
 The transport permits one HTTPS redirect from GitHub to its approved
 release-asset hosts. It streams up to 32 MiB for networking assets and 16 MiB
-per asset elsewhere, then returns bytes only after SHA-256 verification.
+per asset elsewhere. The parent checks the length and SHA-256 of the bytes
+received from the worker before parsing, so extra stdout fails verification.
+The isolated wheel check exercises successful and mismatched pins for all
+four paths using local fixtures.
 At most four transfers run per request, each in a supervised subprocess.
 The default wall-clock limits are 60 seconds per transfer and 180 seconds
 per batch. Argo Workflows uses 120 seconds for its single manifest.
@@ -349,7 +361,9 @@ earlier, including their outstanding transfers. Networking worker output
 still uses the caller's private temporary directory.
 
 Network failures, timeouts, refused redirects, size limits and digest
-mismatches have distinct diagnostics. To diagnose a failure, check
+mismatches have distinct diagnostics. Qualification receipts record recognized
+download failures in `assetFailure` and retain the timeout category for
+expired deadlines. Unrecognized worker output stays out of receipts. To diagnose a failure, check
 connectivity to the approved HTTPS hosts or compare the upstream release with
 the reviewed selection. The diagnostics omit response bodies and signed
 redirect URLs. Preview, configuration validation and `make verify` use local

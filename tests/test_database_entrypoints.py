@@ -23,23 +23,7 @@ class DatabaseWorkerTests(unittest.TestCase):
         self.selection = database_assets.selection()
 
     def test_original_worker_uses_stdin_and_emits_only_asset_json(self):
-        expected = {
-            name: [{"kind": "ConfigMap", "metadata": {"name": name}}]
-            for name in self.selection["assets"]
-        }
-        asset_files = {}
-        for name, documents in expected.items():
-            content = json.dumps(documents[0]).encode()
-            if name == "kind-storage":
-                images = self.selection["images"]
-                provisioner = images["kind-provisioner"].split("@")[0]
-                helper = images["kind-helper"].split("@")[0]
-                prefix = f"{provisioner}\n{helper}\nconst defaultStorageManifest = `\n"
-                content = prefix.encode() + content + b"\n`\n"
-            asset_files[name] = asset_http.stage(
-                self.fixture, self.selection["assets"][name], content
-            )
-
+        asset_files, expected = asset_http.stage_database(self.fixture, self.selection)
         request = b"\n" + json.dumps(self.selection, indent=2).encode() + b"\n\t"
         command = [sys.executable, "-m", "scripts.database_assets"]
         result = subprocess.run(

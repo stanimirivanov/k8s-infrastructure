@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import subprocess  # noqa: S404  This module runs only its own Python worker.
 import sys
@@ -107,6 +108,8 @@ def _read(response: HTTPResponse, digest: str, limit: int) -> bytes:
 
 def transfer(url: str, digest: str, limit: int) -> bytes:
     """Verify one stream inside a subprocess supervised by fetch_assets."""
+    if limit <= 0:
+        raise DownloadError(Failure.SIZE)
     if not _approved(url, _ORIGINS):
         raise DownloadError(Failure.URL)
     try:
@@ -158,6 +161,12 @@ def _fetch(
         index = process.returncode - 10
         failures = list(Failure)
         raise DownloadError(failures[index] if 0 <= index < len(failures) else Failure.WORKER)
+    # Python startup hooks can write to the same pipe as the asset.
+    # Check the bytes the parser will receive, even after worker success.
+    if len(process.stdout) > limit:
+        raise DownloadError(Failure.SIZE)
+    if hashlib.sha256(process.stdout).hexdigest() != digest:
+        raise DownloadError(Failure.DIGEST)
     return process.stdout
 
 
@@ -169,6 +178,10 @@ def fetch_assets(
     transfer_timeout: float = 60,
 ) -> list[bytes]:
     """Return verified bytes in request order with at most four active transfers."""
+    if limit <= 0:
+        raise DownloadError(Failure.SIZE)
+    if not all(math.isfinite(t) and t > 0 for t in (operation_timeout, transfer_timeout)):
+        raise DownloadError(Failure.TIMEOUT)
     deadline = time.monotonic() + operation_timeout
     requests = list(assets)
     for url, digest in requests:
@@ -184,13 +197,28 @@ def fetch_assets(
 class AssetWorkerError(subprocess.CalledProcessError):
     """Preserve worker command failure details and expose a safe diagnosis."""
 
+    @property
+    def failure(self) -> Failure | None:
+        """Recognize only a complete diagnostic emitted by the transfer worker."""
+        return next((f for f in Failure if self.stderr == f"{f.value}\n".encode()), None)
+
     def __str__(self) -> str:
         """Report known transport errors without exposing worker output."""
-        if isinstance(self.stderr, bytes) and self.stderr in {
-            f"{failure.value}\n".encode() for failure in Failure
-        }:
-            return self.stderr.decode().strip()
-        return super().__str__()
+        reason = self.failure
+        return reason.value if reason else super().__str__()
+
+
+def failure_evidence(error: DownloadError | AssetWorkerError, phase: str) -> dict[str, object]:
+    """Retain a fixed reason without serializing worker output or URLs."""
+    fields: dict[str, object] = {"category": "dependency-failure", "phase": phase}
+    if isinstance(error, AssetWorkerError):
+        fields["exitCode"] = error.returncode
+    reason = error.failure
+    if reason is not None:
+        fields["assetFailure"] = reason.name.lower()
+    if reason is Failure.TIMEOUT:
+        fields.update(category="timeout", timedOut=True)
+    return fields
 
 
 type StopWorker = Callable[[subprocess.Popen[bytes]], None]

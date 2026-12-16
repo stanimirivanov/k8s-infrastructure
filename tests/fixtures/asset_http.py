@@ -1,6 +1,7 @@
 """Supply credential-free upstream streams in asset worker subprocesses."""
 
 import hashlib
+import json
 import os
 import time
 from io import BytesIO
@@ -63,3 +64,86 @@ def stage(directory, asset, content):
     path = directory / hashlib.sha256(asset["url"].encode()).hexdigest()
     path.write_bytes(content)
     return path
+
+
+def stage_network(directory, selection, gateway_names):
+    chart = b"fixture chart bytes\x00\xff"
+    chart_file = stage(directory, selection["cilium"], chart)
+    gateway = [
+        {"kind": "CustomResourceDefinition", "metadata": {"name": name}}
+        for name in sorted(gateway_names)
+    ]
+    stage(directory, selection["gateway"], "\n---\n".join(map(json.dumps, gateway)).encode())
+    cilium = []
+    for index, asset in enumerate(selection["ciliumCRDs"]):
+        resource = {
+            "kind": "CustomResourceDefinition",
+            "metadata": {"name": f"fixture-{index}.cilium.io"},
+        }
+        cilium.append(resource)
+        stage(directory, asset, json.dumps(resource).encode())
+    return chart_file, chart, gateway + cilium
+
+
+def stage_database(directory, selection):
+    expected = {
+        name: [{"kind": "ConfigMap", "metadata": {"name": name}}] for name in selection["assets"]
+    }
+    asset_files = {}
+    for name, documents in expected.items():
+        content = json.dumps(documents[0]).encode()
+        if name == "kind-storage":
+            images = selection["images"]
+            provisioner = images["kind-provisioner"].split("@")[0]
+            helper = images["kind-helper"].split("@")[0]
+            prefix = f"{provisioner}\n{helper}\nconst defaultStorageManifest = `\n"
+            content = prefix.encode() + content + b"\n`\n"
+        asset_files[name] = stage(directory, selection["assets"][name], content)
+
+    return asset_files, expected
+
+
+def workflow_resources(version: str, crds) -> list[dict[str, object]]:
+    resources: list[dict[str, object]] = [
+        {"kind": "CustomResourceDefinition", "metadata": {"name": name}} for name in sorted(crds)
+    ]
+    resources.extend(
+        {"kind": kind, "metadata": {"name": name}}
+        for kind, name in (
+            ("ConfigMap", "workflow-controller-configmap"),
+            ("PriorityClass", "workflow-controller"),
+            ("Role", "argo-role"),
+            ("Role", "argo-server-role"),
+            ("ServiceAccount", "argo"),
+            ("ServiceAccount", "argo-server"),
+        )
+    )
+    resources.append({"kind": "Service", "metadata": {"name": "argo-server"}, "spec": {}})
+    for name, role, account in (
+        ("argo-binding", "argo-role", "argo"),
+        ("argo-server-binding", "argo-server-role", "argo-server"),
+    ):
+        resources.append(
+            {
+                "kind": "RoleBinding",
+                "metadata": {"name": name},
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": role},
+                "subjects": [{"kind": "ServiceAccount", "name": account}],
+            }
+        )
+    for name, image, account, args in (
+        ("workflow-controller", "workflow-controller", "argo", ["--namespaced"]),
+        ("argo-server", "argocli", "argo-server", ["server", "--namespaced"]),
+    ):
+        pod = {
+            "serviceAccountName": account,
+            "containers": [{"image": f"quay.io/argoproj/{image}:{version}", "args": args}],
+        }
+        resources.append(
+            {
+                "kind": "Deployment",
+                "metadata": {"name": name},
+                "spec": {"template": {"spec": pod}},
+            }
+        )
+    return resources
