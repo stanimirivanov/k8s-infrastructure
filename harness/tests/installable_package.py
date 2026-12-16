@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from k8s_infrastructure_provider import contains, fingerprint, reference
+from k8s_infrastructure_provider.asset_transport import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
 job = json.loads(Path("job.json").read_text())
@@ -40,12 +41,53 @@ for changes, expected in (
     except expected:
         continue
     raise AssertionError(f"Expected {expected.__name__}")
+try:
+    fetch_assets([("https://example.test/asset", "a" * 64)], limit=24)
+except DownloadError as error:
+    assert error.failure is Failure.URL
+else:
+    raise AssertionError("Expected the installed transport to refuse a foreign host")
 origin = Path(sys.argv[1])
 assert all(
     Path(inspect.getfile(function)).is_relative_to(origin)
-    for function in (contains, fingerprint, reference, assert_job_completed)
+    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets)
 )
 assert "scripts" not in sys.modules and "harness" not in sys.modules
+"""
+
+
+REVIEWED_PROBE = """
+import sys
+from pathlib import Path
+
+from k8s_infrastructure_provider import asset_transport as installed
+
+checkout = Path(sys.argv[1])
+sys.path.insert(0, str(checkout))
+from scripts.capabilities import asset_transport as legacy
+
+assert Path(installed.fetch_assets.__code__.co_filename).is_relative_to(Path(sys.prefix))
+assert Path(legacy.fetch_assets.__code__.co_filename) == (
+    checkout / "src/k8s_infrastructure_provider/asset_transport.py"
+)
+assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
+assert installed.fetch_assets([], limit=24) == []
+"""
+
+
+MISSING_REVIEWED_PROBE = """
+import sys
+
+from k8s_infrastructure_provider.asset_transport import fetch_assets
+
+assert fetch_assets([], limit=24) == []
+sys.path.insert(0, sys.argv[1])
+try:
+    from scripts.capabilities import asset_transport
+except FileNotFoundError:
+    pass
+else:
+    raise AssertionError("Missing reviewed source was accepted")
 """
 
 
@@ -117,6 +159,46 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
 
+    def check_reviewed_transport(self, environment: Path) -> None:
+        reviewed = self.root / "reviewed"
+        for name in (
+            "scripts/__init__.py",
+            "scripts/capabilities/__init__.py",
+            "scripts/capabilities/asset_transport.py",
+            "scripts/runtime/__init__.py",
+            "scripts/runtime/processes.py",
+            "src/k8s_infrastructure_provider/asset_transport.py",
+        ):
+            destination = reviewed / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, destination)
+        transport = reviewed / "src/k8s_infrastructure_provider/asset_transport.py"
+        with transport.open("a", encoding="utf-8") as source:
+            source.write(
+                "\ndef fetch_assets(assets, *, limit):\n    return [b'reviewed revision']\n"
+            )
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            REVIEWED_PROBE,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
+        transport.unlink()
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            MISSING_REVIEWED_PROBE,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
+
     def test_editable_and_staged_runtime_use_the_locked_environment(self) -> None:
         environment = self.root / "editable"
         staged = self.root / "legacy"
@@ -167,6 +249,7 @@ class InstallablePackageTests(unittest.TestCase):
                 {
                     "k8s_infrastructure_provider/__init__.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/asset_transport.py",
                     "k8s_infrastructure_provider/py.typed",
                     "k8s_infrastructure_qualification/__init__.py",
                     "k8s_infrastructure_qualification/_jobs.py",
@@ -213,4 +296,5 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
+        self.check_reviewed_transport(environment)
         self.check_install_and_uninstall(environment, environment)

@@ -293,7 +293,11 @@ fails with uv or Helm absent from `PATH`, the harness reports the missing tool
 as incomplete evidence. Missing or invalid release bytes and failed renders
 fail the job.
 
-The four capability paths use the same Python standard-library transport.
+The four capability paths use the same Python standard-library transport in
+the installable provider package. The legacy entry points load the module by
+its path inside the selected checkout. Registered runtime staging verifies
+that file against the selected Git tree, and the minimal-demo source digest
+includes its bytes.
 Capability release files still select exact upstream URLs and SHA-256 digests.
 The transport permits one HTTPS redirect from GitHub to its approved
 release-asset hosts. It streams up to 32 MiB for networking assets and 16 MiB

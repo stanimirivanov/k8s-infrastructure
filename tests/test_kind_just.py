@@ -2330,6 +2330,7 @@ class RegisteredKindTests(RegisteredKindFixture):
             "pyproject.toml",
             "uv.lock",
             "clusters/local-kind/isolated-network-local/database/releases.json",
+            "src/k8s_infrastructure_provider/asset_transport.py",
         ):
             destination = self.provider / name
             destination.parent.mkdir(exist_ok=True, parents=True)
@@ -2486,7 +2487,10 @@ exec /usr/bin/cat "$@"
         # Use a local module that performs no Kubernetes operations. The drift is
         # introduced by the dependency launcher after the clean-HEAD check.
         _, arguments = self.applied_delegation_target(
-            """def registered_main(*args):
+            """from scripts.capabilities.asset_transport import fetch_assets
+
+def registered_main(*args):
+    assert fetch_assets.__code__.co_filename.endswith("/src/k8s_infrastructure_provider/asset_transport.py")
     print('{"source":"reviewed"}')
     return 0
 """
@@ -2511,12 +2515,14 @@ exec "$@"
 """,
         )
         attributes = self.provider / ".git/info/attributes"
-        attributes.write_text(f"{DELEGATION_CLI} export-ignore\n")
-        refused = self.operation("bash", *arguments)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("differ from the reviewed Git inputs", refused.stderr)
-        self.assertIn("reviewed", source.read_text())
-        self.assertNotIn("unreviewed", source.read_text())
+        for path in ("src/k8s_infrastructure_provider/asset_transport.py", DELEGATION_CLI):
+            with self.subTest(path=path):
+                attributes.write_text(f"{path} export-ignore\n")
+                refused = self.operation("bash", *arguments)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("differ from the reviewed Git inputs", refused.stderr)
+                self.assertIn("reviewed", source.read_text())
+                self.assertNotIn("unreviewed", source.read_text())
         attributes.unlink()
 
         result = self.operation("bash", *arguments)
