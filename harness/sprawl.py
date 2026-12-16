@@ -59,10 +59,10 @@ class InventoryUnavailable(Exception):
     """Signal incomplete inventory when a prerequisite fails."""
 
 
-def _git_paths(root: Path, *flags: str) -> list[str]:
+def _git_bytes(root: Path, command: str, *args: str) -> bytes:
     try:
         result = run_tool(
-            ["git", "ls-files", "-z", *flags],
+            ["git", command, *args],
             root,
             timeout=_GIT_TIMEOUT,
             stdout_limit=_GIT_INVENTORY_LIMIT,
@@ -70,20 +70,25 @@ def _git_paths(root: Path, *flags: str) -> list[str]:
     except FileNotFoundError as error:
         raise InventoryUnavailable("Git is unavailable on PATH") from error
     except subprocess.TimeoutExpired as error:
-        raise InventoryUnavailable(f"Git ls-files timed out after {_GIT_TIMEOUT}s") from error
+        raise InventoryUnavailable(f"Git {command} timed out after {_GIT_TIMEOUT}s") from error
     except OSError as error:
         raise InventoryUnavailable(f"cannot run Git: {error}") from error
     if result.returncode:
         detail = result.stderr[:DIAGNOSTIC_LIMIT].decode("utf-8", errors="replace").strip()
         if len(result.stderr) > DIAGNOSTIC_LIMIT:
             detail += " [Native diagnostic output truncated.]"
-        message = f"Git ls-files exited with status {result.returncode}"
+        message = f"Git {command} exited with status {result.returncode}"
         raise InventoryUnavailable(f"{message}: {detail}" if detail else message)
     if len(result.stdout) > _GIT_INVENTORY_LIMIT:
-        raise InventoryUnavailable("Git ls-files inventory exceeded its output limit")
-    if result.stdout and not result.stdout.endswith(b"\0"):
+        raise InventoryUnavailable(f"Git {command} inventory exceeded its output limit")
+    return result.stdout
+
+
+def _git_paths(root: Path, *flags: str) -> list[str]:
+    data = _git_bytes(root, "ls-files", "-z", *flags)
+    if data and not data.endswith(b"\0"):
         raise InventoryUnavailable("Git ls-files returned an incomplete path record")
-    return os.fsdecode(result.stdout).split("\0")[:-1]
+    return os.fsdecode(data).split("\0")[:-1]
 
 
 def _working_tree(root: Path) -> dict[str, bool]:
@@ -96,6 +101,91 @@ def _working_tree(root: Path) -> dict[str, bool]:
             raise InventoryUnavailable("Git ls-files returned an invalid index entry")
         files[name] = files.get(name, False) or metadata.startswith("100755 ")
     return files
+
+
+def _implementation(source: bytes) -> tuple[set[str], int]:
+    """Measure definitions and executable statements, excluding imports and docstrings."""
+    names = set()
+    count = 0
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            continue
+        count += isinstance(node, ast.stmt)
+    return names, count
+
+
+def _changed_sources(root: Path) -> dict[str, str]:
+    """Map changed paths to their base blob IDs, leaving new files empty."""
+    base = os.environ.get("REFACTOR_BASE")
+    if base is None:
+        base = "refs/remotes/origin/main"
+        if not _git_bytes(root, "for-each-ref", "--format=%(refname)", base):
+            print("No origin/main. Set REFACTOR_BASE for the legacy Python comparison.")
+            return {}
+    if not base or base.startswith("-"):
+        raise InventoryUnavailable("invalid REFACTOR_BASE")
+    revision = _git_bytes(root, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip()
+    changes = _git_bytes(
+        root,
+        "diff",
+        "--raw",
+        "--no-ext-diff",
+        "-z",
+        "--no-abbrev",
+        "--no-renames",
+        "--diff-filter=AMT",
+        revision,
+        "--",
+        "scripts",
+        "clusters",
+        "tests",
+    ).split(b"\0")
+    previous = dict.fromkeys(
+        _git_paths(root, "--others", "--exclude-standard", "--", "scripts", "clusters", "tests"), ""
+    )
+    if changes.pop() or len(changes) % 2:
+        raise InventoryUnavailable("Git diff returned an incomplete path record")
+    for header, path in zip(changes[::2], changes[1::2], strict=True):
+        previous[os.fsdecode(path)] = "" if header.endswith(b"A") else header.split()[2].decode()
+    return previous
+
+
+def _migration_findings(root: Path) -> list[tuple[str, str]]:
+    """Compare legacy implementation with the local or supplied PR base."""
+    findings = []
+    for name, blob in _changed_sources(root).items():
+        path = root / name
+        if path.suffix != ".py":
+            continue
+        if path.is_symlink():
+            findings.append((name, "cannot verify a Python symlink against its reviewed source"))
+            continue
+        if not path.is_file():
+            continue
+        before = _git_bytes(root, "cat-file", "blob", blob) if blob else b""
+        if name.startswith("tests/"):
+            if len(before.splitlines()) < 1000:
+                continue
+            added = _implementation(path.read_bytes())[0] - _implementation(before)[0]
+            if any(item.startswith("test_") for item in added):
+                findings.append((name, "put new tests in a focused sibling module"))
+            continue
+        old, size = _implementation(before)
+        new, current = _implementation(path.read_bytes())
+        if not blob or new - old or current > size:
+            detail = ", ".join(sorted(new - old)) or f"{size} to {current} statements"
+            findings.append(
+                (
+                    name,
+                    f"legacy Python growth ({detail}). Move implementation to src/ "
+                    "and retain only existing compatibility routes",
+                )
+            )
+    return findings
 
 
 def _main_guard(test: ast.AST) -> bool:
@@ -312,4 +402,8 @@ def inventory_findings(
             continue
         if runnable and name not in modules:
             findings.append((name, "unregistered runnable Python module"))
+    try:
+        findings.extend(_migration_findings(root))
+    except (OSError, SyntaxError, ValueError) as error:
+        raise InventoryUnavailable(f"cannot compare legacy Python: {error}") from error
     return findings

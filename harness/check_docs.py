@@ -118,6 +118,15 @@ def shell_fences(text: str, *, default_role: ShellFenceRole) -> list[ShellFence]
     return fences
 
 
+def prose_segments(text: str) -> Iterator[str]:
+    """Yield visible prose without code, HTML comments or link targets."""
+    for token in _MARKDOWN.parse(text):
+        if token.type == "inline":
+            for child in token.children or ():
+                if child.type == "text":
+                    yield child.content
+
+
 def visible_lines(text: str) -> list[str]:
     """Blank code blocks while preserving the input line numbers."""
     lines = text.splitlines()

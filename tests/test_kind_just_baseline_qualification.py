@@ -26,6 +26,11 @@ class RegisteredBaselineQualificationTests(kind_fixture.RegisteredKindFixture):
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
+        shutil.copytree(
+            kind_fixture.REPO / "src",
+            self.provider / "src",
+            ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
+        )
         self.provider_revision = self.commit(self.provider)
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
         registration, plan = self.approved_plan("native", target, environment, candidate)
@@ -50,6 +55,19 @@ fi
 [[ "$1 $2 $3 $4" == 'run --locked --offline --no-sync' ]]
 [[ ${10} == kind-baseline && ${12} == stargazer-sandbox && ${13} == stargazer/sandbox ]]
 if flock -n "$0.target-lock" true; then exit 99; fi
+# Import through the staged runtime before simulating cluster responses.
+"$UV_PROJECT_ENVIRONMENT/bin/python" -I -B - <<'PYTHON'
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.getcwd())
+from scripts.providers.local_kind import registered_qualification as driver
+
+assert Path(driver.__file__).resolve().is_relative_to(Path.cwd())
+assert driver.PROBES.is_file()
+assert callable(driver.main)
+PYTHON
 jq -n --arg sha "${11}" --arg uid "${17}" \
   '{outcome:"qualified", verifiedCreateSha256:$sha, target:{kubeSystemUid:$uid}}' \
   > "${15}/substrate-qualification.json"

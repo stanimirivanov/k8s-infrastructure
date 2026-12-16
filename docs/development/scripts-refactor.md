@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+- For current work follow the [Python migration rules](engineering-standards.md#python-migration).
+  The Q1–Q21 sequence below records the earlier checkout-based refactor.
 - Start with one PR that redirects the remaining internal implementation
   imports to their canonical modules.
 - Preserve existing commands, compatibility imports, worker invocations,

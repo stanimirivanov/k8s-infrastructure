@@ -91,6 +91,39 @@ under the existing archive source binding during this slice.
 binding the `src/` implementations and package data before archive execution
 switches to the installed route.
 
+## Verify a Python migration
+
+After `make bootstrap`, compare with the reviewed base before editing and
+again before handoff. Replace `origin/main` with the exact base SHA for a
+replay. No fetch or cluster access is performed by these checks.
+
+```sh
+REFACTOR_BASE=origin/main uv run --locked --offline --no-sync python -m harness check script-sprawl
+make package-check
+make verify
+```
+
+In Git checkouts, `make verify` runs the sprawl check. It includes untracked, staged and committed changes. It rejects
+new Python files, new function or class names and per-file executable statement
+growth under `scripts/` and `clusters/`. Imports and docstrings are excluded
+from the statement count. In test modules already at least 1,000 lines long,
+put new test methods in focused siblings. The comparison defaults to the local
+`origin/main` when available. Without that ref or an explicit base only the
+entry-point inventory runs. The PR workflow supplies the base SHA. An invalid
+explicit base is incomplete verification. Check the actual diff for policy
+hidden in existing functions, renamed code and duplicated behavior. These
+structural checks cannot prove semantic reduction.
+
+The package gate stages the source and competing checkout packages, plants
+excluded fixture modules, checks the wheel allowlist and runs Import Linter
+on the unpacked distribution. The provider cannot import qualification.
+Neither package may import `scripts`, `harness` or `tests`. Replay staged
+execution separately when a launcher or worker changes. Run the
+[registered fixture gate](registered-kind-lifecycle.md#run-the-offline-gate)
+for registered changes. Its baseline fixture imports the staged driver before
+simulating a receipt. That test proves importability and dispatch only.
+Use the driver's fixture tests for Job, claim, failure and recovery behavior.
+
 ## Manual stages
 
 After bootstrap, run these commands from a Git checkout:

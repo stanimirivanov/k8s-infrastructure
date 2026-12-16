@@ -19,6 +19,7 @@ dev = [
     "k8s-infrastructure[tls,registered-declarations]",
     "flake8>=7.5,<8",
     "flake8-cognitive-complexity>=0.1,<1",
+    "import-linter>=2.17,<3",
     "markdown-it-py>=4.3,<5",
     "mypy>=2.4,<3",
     "ruff>=0.16.4,<0.17",
@@ -56,3 +57,19 @@ include = ["harness", "scripts", "tests", "clusters/local-kind/registered-kind/l
 
 [tool.ty.terminal]
 error-on-warning = true
+
+[tool.importlinter]
+root_packages = ["k8s_infrastructure_provider", "k8s_infrastructure_qualification"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Provider operations are independent of qualification producers"
+type = "forbidden"
+source_modules = ["k8s_infrastructure_provider"]
+forbidden_modules = ["k8s_infrastructure_qualification"]
+
+[[tool.importlinter.contracts]]
+name = "Installed packages are independent of checkout adapters and engineering code"
+type = "forbidden"
+source_modules = ["k8s_infrastructure_provider", "k8s_infrastructure_qualification"]
+forbidden_modules = ["harness", "scripts", "tests"]

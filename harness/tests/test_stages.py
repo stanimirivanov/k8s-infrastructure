@@ -8,6 +8,7 @@ from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from harness.native import run_tool
 
@@ -69,6 +70,9 @@ FIXTURE_DOCUMENTS = {
 
 class ManualHarnessTests(TestCase):
     def setUp(self) -> None:
+        # A caller's base SHA belongs to the outer checkout only.
+        self.enterContext(patch.dict(environ))
+        environ.pop("REFACTOR_BASE", None)
         self.checkout = Path(self.enterContext(TemporaryDirectory())) / "checkout"
         # Copy explicit fixtures so the suite also works from a source
         # archive and never picks up unrelated checkout files.
@@ -107,6 +111,53 @@ class ManualHarnessTests(TestCase):
         self.assertIn("unregistered runnable Python module", result.stderr)
         self.assertIn("harness/manifest.toml", result.stderr)
         self.assertIn("harness/README.md#repair-script-sprawl-violations", result.stderr)
+
+    def test_refactor_compares_non_runnable_logic_and_large_tests_to_the_base(self) -> None:
+        legacy = self.checkout / "scripts/library.py"
+        legacy.write_text("def existing():\n    return 1\n")
+        tests = self.checkout / "tests"
+        tests.mkdir()
+        large = tests / "test_large.py"
+        large.write_text("# existing\n" * 1000)
+        for args in (["add", "."], ["commit", "--quiet", "-m", "baseline"]):
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.test",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    *args,
+                ],
+                cwd=self.checkout,
+                check=True,
+                timeout=5,
+            )
+        env = {**environ, "REFACTOR_BASE": "HEAD"}
+        large.write_text(large.read_text() + "def test_added(): pass\n")
+        extra = self.checkout / "scripts/transport.py"
+        extra.write_text("def fetch(): pass\n")
+        legacy.write_text("def existing(): return 1\ndef probe(): pass\n")
+        result = self.harness("check", "script-sprawl", env=env)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("library.py: legacy Python growth (probe)", result.stderr)
+        self.assertIn("transport.py: legacy Python growth", result.stderr)
+        self.assertIn("test_large.py: put new tests", result.stderr)
+
+        legacy.write_text("def existing():\n    check()\n    return 1\n")
+        result = self.harness("check", "script-sprawl", env=env)
+        self.assertIn("2 to 3 statements", result.stderr)
+        extra.rename(self.checkout / "tests/test_transport.py")
+        large.write_text("# existing\n" * 1000)
+        legacy.write_text("from k8s_infrastructure_provider import existing\n")
+        result = self.harness("check", "script-sprawl", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        missing = self.harness("check", "script-sprawl", env={**env, "REFACTOR_BASE": "missing"})
+        self.assertEqual(missing.returncode, 2, missing.stderr)
 
     def test_sprawl_identifies_conventional_unguarded_cli_dispatch(self) -> None:
         scripts = self.checkout / "scripts"

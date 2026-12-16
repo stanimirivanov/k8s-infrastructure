@@ -60,6 +60,12 @@ original check, including `--pr-event` when verifying PR metadata.
 
 ## Repair script-sprawl violations
 
+For legacy Python growth, follow the [migration rules](../docs/development/engineering-standards.md#python-migration).
+Move remaining behavior into the appropriate package and remove its previous
+implementation. Adding a manifest entry cannot approve implementation growth.
+Use the [base comparison](../docs/development/harness.md#verify-a-python-migration)
+to confirm the result against the same reviewed revision.
+
 Use the reported path and entry name to review the executable surface. Register
 each approved entry individually in `harness/manifest.toml`. Python commands
 using `__main__.py`, a `__main__` guard, a Python shebang, or a top-level dispatch

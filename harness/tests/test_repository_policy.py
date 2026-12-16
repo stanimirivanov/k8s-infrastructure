@@ -78,6 +78,9 @@ class RepositoryPolicyTests(TestCase):
             "<!-- Closes #18 -->",
             "```\nCloses #18\n```",
             "`Closes #18`",
+            "Example ``Closes #18`` only",
+            "Example ``code ` and Closes #18 here``",
+            "[details](<Closes #18>)",
         ):
             with self.subTest(body=body):
                 self.assertTrue(check_pr_event({"pull_request": {**request, "body": body}}))
