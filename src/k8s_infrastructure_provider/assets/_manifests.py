@@ -73,11 +73,33 @@ def _publishers(pins: Sequence[Asset], *, quiet: bool = False) -> None:
         )
 
 
+def _database_documents(data: bytes) -> list[Manifest]:
+    """Admit complete, named resource documents in their original order."""
+    try:
+        documents = _load_documents(data)
+    except (yaml.YAMLError, ValueError, OverflowError, TypeError):
+        # Loader diagnostics can contain the source line and its values.
+        raise DownloadError(Failure.DATABASE_DOCUMENT) from None
+    if not documents:
+        raise DownloadError(Failure.DATABASE_DOCUMENT)
+    for document in documents:
+        match document:
+            case {
+                "apiVersion": str(version),
+                "kind": str(kind),
+                "metadata": {"name": str(name)},
+            } if version.strip() and kind.strip() and name.strip():
+                continue
+            case _:
+                raise DownloadError(Failure.DATABASE_DOCUMENT)
+    return documents
+
+
 def parse_database_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest]:
     """Verify staged database bytes before parsing the YAML documents."""
     _verify_manifest(data, asset, "Database")
     verify_publisher_pin(asset)
-    return _load_documents(data)
+    return _database_documents(data)
 
 
 def _delegated_documents(data: bytes) -> list[Manifest]:
@@ -116,7 +138,7 @@ def database_assets(
     verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES) if remote else []
     _publishers(list(assets.values()), quiet=quiet)
     documents.update(
-        (name, _load_documents(data)) for name, data in zip(remote, verified, strict=True)
+        (name, _database_documents(data)) for name, data in zip(remote, verified, strict=True)
     )
     return {name: documents[name] for name in assets}
 
@@ -137,7 +159,7 @@ def _kind_storage(source: Asset, images: Mapping[str, str]) -> list[Manifest]:
         {"sha256": "690a2b8349854bf6971c8f9f2b769dce7f1cfd415d855b9abb1f18fd2ffc869b"},
         "Kind storage",
     )
-    documents = _load_documents(data)
+    documents = _database_documents(data)
     (deployment,) = (doc for doc in documents if doc["kind"] == "Deployment")
     (config,) = (doc for doc in documents if doc["kind"] == "ConfigMap")
     (provisioner,) = deployment["spec"]["template"]["spec"]["containers"]

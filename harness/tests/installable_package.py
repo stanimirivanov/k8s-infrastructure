@@ -175,6 +175,17 @@ with patch("subprocess.Popen", side_effect=AssertionError("premature worker laun
             else:
                 raise AssertionError("Installed API accepted unsupported network pin fields")
         del pin["signature"]
+invalid = cases["invalidDatabase"]
+for operation in (
+    lambda: assets.parse_database_asset(b"---", invalid),
+    lambda: assets.database_assets({"barman": invalid}, database["images"], quiet=True),
+):
+    try:
+        operation()
+    except DownloadError as error:
+        assert error.failure is Failure.DATABASE_DOCUMENT
+    else:
+        raise AssertionError("Installed database API accepted an empty document")
 chart, crds, documents = cases["expected"]
 for call, expected, pin in (
     (lambda: assets.network_assets(network["cilium"], network["gateway"], network["ciliumCRDs"]),
@@ -225,7 +236,10 @@ def stage_asset_cases(directory: Path) -> None:
             document = {"kind": "ConfigMap", "name": name}
             expected[name] = [document]
             asset_http.stage(directory, asset, json.dumps(document).encode())
+    invalid = {"url": "https://raw.githubusercontent.com/example/repo/v1/empty.yaml"}
+    asset_http.stage(directory, invalid, b"---")
     cases = {
+        "invalidDatabase": invalid,
         "inputs": [net, db, delegated, selected],
         "expected": [chart.hex(), crds, documents],
         "argo": expected,

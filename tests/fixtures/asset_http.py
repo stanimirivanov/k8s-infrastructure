@@ -94,7 +94,8 @@ def stage_database(directory, selection):
     import yaml
 
     expected = {
-        name: [{"kind": "ConfigMap", "metadata": {"name": name}}] for name in selection["assets"]
+        name: [{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name}}]
+        for name in selection["assets"]
     }
     # A synthetic manifest must not impersonate a release with a required signature.
     pin = selection["assets"]["cnpg"]
