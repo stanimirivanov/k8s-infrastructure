@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from importlib.resources import files
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
@@ -86,25 +87,49 @@ def database_assets(
     if not quiet:
         sys.stdout.write("Verifying pinned CNPG, Barman, cert-manager and kind storage assets...\n")
         sys.stdout.flush()
-    verified = fetch_assets(_sources(assets.values()), limit=MANIFEST_MAX_BYTES)
-    return {
-        name: _kind_storage(data, images) if name == "kind-storage" else _load_documents(data)
-        for name, data in zip(assets, verified, strict=True)
-    }
+    remote = dict(assets)
+    documents = {}
+    if "kind-storage" in remote:
+        documents["kind-storage"] = _kind_storage(remote.pop("kind-storage"), images)
+    if remote:
+        verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES)
+        documents.update(
+            (name, _load_documents(data)) for name, data in zip(remote, verified, strict=True)
+        )
+    return {name: documents[name] for name in assets}
 
 
-def _kind_storage(data: bytes, images: Mapping[str, str]) -> list[Manifest]:
-    text = data.decode("utf-8")
-    for key in ("kind-provisioner", "kind-helper"):
-        if images[key].split("@")[0] not in text:
-            raise ValueError("Kind storage images differ from reviewed kind source")
-    manifest = text.split("const defaultStorageManifest = `", 1)[1].rsplit("`", 1)[0]
-    for variable, key in (
-        ("storageProvisionerImage", "kind-provisioner"),
-        ("storageHelperImage", "kind-helper"),
+def _kind_storage(source: Asset, images: Mapping[str, str]) -> list[Manifest]:
+    # Preserve the upstream selection used for ownership labels. Its URL
+    # identifies the reviewed source and is never passed to the transport.
+    if source != {
+        "version": "0.31.0",
+        "url": "https://raw.githubusercontent.com/kubernetes-sigs/kind/v0.31.0/pkg/build/nodeimage/const_storage.go",
+        "sha256": "6b6c4ff9b43c288a3c46617aebf2d658991c7dffd6f507c251c003d57d9402c6",
+    }:
+        raise ValueError("Unreviewed kind storage source or SHA-256")
+    with files(__package__).joinpath("kind-storage.yaml").open("rb") as stream:
+        data = stream.read(MANIFEST_MAX_BYTES + 1)
+    _verify_manifest(
+        data,
+        {"sha256": "690a2b8349854bf6971c8f9f2b769dce7f1cfd415d855b9abb1f18fd2ffc869b"},
+        "Kind storage",
+    )
+    documents = _load_documents(data)
+    (deployment,) = (doc for doc in documents if doc["kind"] == "Deployment")
+    (config,) = (doc for doc in documents if doc["kind"] == "ConfigMap")
+    (provisioner,) = deployment["spec"]["template"]["spec"]["containers"]
+    helper = yaml.safe_load(config["data"]["helperPod.yaml"])
+    (container,) = helper["spec"]["containers"]
+    command = provisioner["command"]
+    if (
+        helper["kind"] != "Pod"
+        or provisioner["image"] != images["kind-provisioner"].partition("@")[0]
+        or container["image"] != images["kind-helper"].partition("@")[0]
+        or command[command.index("--helper-image") + 1] != container["image"]
     ):
-        manifest = manifest.replace("` + " + variable + " + `", images[key].split("@")[0])
-    return _load_documents(manifest)
+        raise ValueError("Kind storage images differ from the reviewed manifest")
+    return documents
 
 
 GATEWAY_CRDS = {

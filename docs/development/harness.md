@@ -81,7 +81,8 @@ and `k8s_infrastructure_qualification.assert_job_completed` for a
 caller-supplied batch/v1 Job observation. The assertion checks terminal conditions in the
 supplied data. End-to-end qualification still needs the operator inputs and
 evidence described in the selected runbook. The wheel includes the two library
-packages and typing markers. Manifests, overlays, release inventories, and
+packages, typing markers and the kind storage comparison YAML. Other
+manifests, overlays, release inventories and
 runbook fixtures remain in the selected checkout. Operations inputs and state
 remain in their existing owner-controlled locations.
 
@@ -342,7 +343,12 @@ The four capability paths use the same Python standard-library transport in
 the installable provider package. The legacy commands forward through the
 reviewed checkout's private source namespace. Registered runtime staging
 verifies the package sources against the selected Git tree, and the
-minimal-demo source digest includes the asset modules and namespace files.
+minimal-demo source digest includes the asset modules, namespace files and
+the packaged [kind storage reference](dependency-policy.md#kind-storage-reference).
+The database check verifies that reference locally before retrieving CNPG,
+Barman and cert-manager. The package check exercises the offline reference
+in both installs and refuses changed or absent data in a staged checkout
+even with a valid wheel installed.
 The database and networking workers keep their command names, input/output
 formats and caller-owned deadlines. They reuse the existing process-group
 cleanup through the compatibility entry points.
@@ -400,7 +406,7 @@ Keep the prior job tool and release pins when replaying the gate.
 
 The dedicated CI job stages the locked Python environment and Helm v4.1.4,
 then archives `HEAD`. All committed Python files under `scripts/` and `tests/`
-must be present in the archive. The check scans Python import statements and
+and all selected provider package files must be present in the archive. The check scans Python import statements and
 literal calls to `importlib.import_module` and `__import__`, including import
 aliases. The manifest's compatibility adapters can import the harness.
 Provider modules and tests must be independent of those adapters and the harness.

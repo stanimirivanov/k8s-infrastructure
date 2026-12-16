@@ -30,6 +30,14 @@ Infrastructure owns shared CRDs, webhooks, controllers, provider namespaces and
 adopting or changing its setup/teardown configuration. Default `standard` remains
 a kind-owned Delete class; database opt-in requires an explicit retained class.
 
+The provider reads the [kind storage reference](../src/k8s_infrastructure_provider/assets/kind-storage.yaml)
+from the selected package offline. The kind URL in the release inventory
+records provenance. The database worker downloads only the three controller
+manifests. A missing or mismatched reference stops staging before those
+downloads. Restore the reviewed provider revision and its package data.
+Never apply the reference to an existing cluster or change a PV, PVC or
+StorageClass to clear a mismatch. See [release review and rollback](development/dependency-policy.md#kind-storage-reference).
+
 Consumers own `Cluster`, `Backup`, `ScheduledBackup`, Barman `ObjectStore`, database
 and application identities, PVC selection, Secrets, schedules, retention settings
 and recovery acceptance. Installing the capability creates none of those consumer

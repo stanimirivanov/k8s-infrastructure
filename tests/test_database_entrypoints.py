@@ -42,6 +42,20 @@ class DatabaseWorkerTests(unittest.TestCase):
         self.assertEqual(failed.exception.stderr, b"Upstream asset SHA-256 mismatch\n")
         self.assertEqual(str(failed.exception), "Upstream asset SHA-256 mismatch")
 
+    def test_missing_http_fixture_stops_before_the_worker_runs(self):
+        # Shadow any installed tests package as well as the checkout.
+        (self.fixture / "tests.py").touch()
+        result = subprocess.run(
+            [sys.executable, "-c", "print('worker started')"],
+            cwd=self.fixture,
+            env={**os.environ, "PYTHONPATH": str(self.fixture)},
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"offline HTTP fixture", result.stderr)
+
     def test_caller_times_out_during_the_original_worker_asset_read(self):
         os.environ["ASSET_HTTP_MODE"] = "blocked"
         request = json.dumps(self.selection).encode()

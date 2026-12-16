@@ -69,7 +69,7 @@ The plugin sidecar includes [Barman (GPL-3.0-or-later)](https://github.com/Enter
 its license is distinct from the Apache-2.0 plugin wrapper. Runtime-image redistribution
 must preserve the applicable upstream component notices and source obligations.
 This introduces no Python library or custom database/backup implementation.
-Kind's existing local provisioner is checked against the versioned kind source;
+Kind's existing provisioner is checked against a packaged reference;
 its configuration is not silently adopted or modified. Exact sources and images
 live in the [database inventory](../../clusters/local-kind/isolated-network-local/database/releases.json).
 
@@ -94,3 +94,60 @@ Python package license metadata is not consistently reliable. Dependency
 admission includes explicit human license review until a maintained, pinned
 scanner and reviewed baseline are available. The harness does not claim an
 automated license pass that it cannot prove.
+
+## Kind storage reference
+
+The [kind v0.31.0 source](https://github.com/kubernetes-sigs/kind/blob/v0.31.0/pkg/build/nodeimage/const_storage.go)
+embeds the default manifest. The tagged tree has no equivalent standalone
+YAML. The generic Rancher release differs in its image pair, storage path,
+default class, Linux selector and control-plane tolerations. Keep the
+[extracted YAML](../../src/k8s_infrastructure_provider/assets/kind-storage.yaml)
+as a comparison fixture. Copyright 2019 The Kubernetes Authors,
+[Apache-2.0](https://github.com/kubernetes-sigs/kind/blob/v0.31.0/LICENSE).
+The only edits are expanding both image constants and adding provenance
+comments. No provisioner code is built or installed.
+
+The [release selection](../../clusters/local-kind/isolated-network-local/database/releases.json)
+retains the original source URL, version and SHA-256 because existing
+ownership labels hash the selection. The [provider](../../src/k8s_infrastructure_provider/assets/_manifests.py)
+binds that source to the reviewed YAML SHA-256
+`690a2b8349854bf6971c8f9f2b769dce7f1cfd415d855b9abb1f18fd2ffc869b`.
+It verifies the bytes before parsing. The reference checks expected image
+tags. It cannot attest a running image digest.
+
+At release review only, stage the linked source as `const_storage.go`
+in an empty private scratch directory. From that directory verify and
+reproduce the reference with standard tools. Go is unnecessary.
+
+```sh
+(
+  set -eu
+  echo '6b6c4ff9b43c288a3c46617aebf2d658991c7dffd6f507c251c003d57d9402c6  const_storage.go' | sha256sum -c -
+  awk -F'"' '
+BEGIN { print "# Copyright 2019 The Kubernetes Authors. SPDX-License-Identifier: Apache-2.0"
+        print "# Extracted from kind v0.31.0 const_storage.go with both image constants expanded." }
+/^const storageProvisionerImage = / { provisioner = $2 }
+/^const storageHelperImage = / { helper = $2 }
+/^const defaultStorageManifest = / { body = 1; next }
+/^`$/ { exit }
+body {
+    gsub(/` \+ storageProvisionerImage \+ `/, provisioner)
+    gsub(/` \+ storageHelperImage \+ `/, helper)
+    print
+}
+  ' const_storage.go > candidate.yaml
+  echo '690a2b8349854bf6971c8f9f2b769dce7f1cfd415d855b9abb1f18fd2ffc869b  candidate.yaml' | sha256sum -c -
+)
+```
+
+For an upgrade, check the new upstream format and license first. Review
+both image tags and their digest pins, the nine documents, setup and
+teardown scripts, embedded helper Pod and storage class against the
+matching kind node release. Update the derivation, source selection,
+packaged YAML, provider pins and normalized fixture together. Run
+`uv run --locked --offline --no-sync python -m unittest tests.test_kind_storage tests.test_database_entrypoints tests.test_bounded_bootstrap`
+and `make verify`. A changed selection needs a separate compatibility
+review before rollout. Keep in-flight attempts on their original pin.
+Roll back by using the previous complete provider revision and matching
+package for future requests. Do not apply this YAML, replace the driver
+or modify existing volumes.

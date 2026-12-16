@@ -25,6 +25,7 @@ SOURCE_PATHS = (
     Path("src/k8s_infrastructure_provider/__init__.py"),
     Path("src/k8s_infrastructure_provider/assets/__init__.py"),
     Path("src/k8s_infrastructure_provider/assets/_manifests.py"),
+    Path("src/k8s_infrastructure_provider/assets/kind-storage.yaml"),
     Path("src/k8s_infrastructure_provider/assets/_transport.py"),
     Path("src/k8s_infrastructure_provider/assets/_workflows.py"),
 )
