@@ -2,24 +2,25 @@
 
 from __future__ import annotations
 
-import base64
-import copy
-import hashlib
 import json
 from pathlib import Path
+from typing import cast
 
 import yaml as yaml
 
 from src.k8s_infrastructure_provider.assets import (
     MANIFEST_MAX_BYTES,
+    DatabaseRelease,
     database_assets,
+    database_labels,
     database_worker_output,
     parse_database_asset,
+    render_database,
     write_database_worker,
 )
 
 from ...local_kind import ROOT
-from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, DelegationTarget, Target
+from ...providers.local_kind.profile import MINIMAL_PROFILE, DelegationTarget, Target
 from ...runtime.processes import terminate
 from .pins import STORAGE_CLASS, STORAGE_SETTINGS, release_selection
 
@@ -27,20 +28,13 @@ RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/release
 RELEASE_FILE = ROOT / RELEASE_PATH
 MANAGER = "k8s-infrastructure-database"
 MAX_BYTES = MANIFEST_MAX_BYTES
-CONTROLLERS = {
-    "cert-manager-cainjector": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
-    "cert-manager": ("cert-manager", "control-plane", "50m", "64Mi", "256Mi"),
-    "cert-manager-webhook": ("cert-manager", "control-plane", "50m", "64Mi", "128Mi"),
-    "cnpg-controller-manager": ("cnpg-system", "worker", "100m", "128Mi", "512Mi"),
-    "barman-cloud": ("cnpg-system", "worker", "50m", "128Mi", "256Mi"),
-}
-MINIMAL_MEMORY = {
-    "cert-manager-cainjector": ("64Mi", "128Mi"),
-    "cert-manager": ("128Mi", "256Mi"),
-    "cert-manager-webhook": ("64Mi", "128Mi"),
-    "cnpg-controller-manager": ("192Mi", "384Mi"),
-    "barman-cloud": ("64Mi", "128Mi"),
-}
+CONTROLLERS = (
+    "cert-manager-cainjector",
+    "cert-manager",
+    "cert-manager-webhook",
+    "cnpg-controller-manager",
+    "barman-cloud",
+)
 
 
 def selection(data: bytes | None = None) -> dict:
@@ -66,13 +60,7 @@ def download_bounded(data: bytes, *, timeout: int) -> dict[str, list[dict]]:
 
 def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, str]:
     release = selection() if release is None else release
-    digest = hashlib.sha256(json.dumps(release, sort_keys=True).encode()).hexdigest()[:32]
-    return {
-        "app.kubernetes.io/managed-by": "k8s-infrastructure",
-        LABEL: target.consumer,
-        "k8s-infrastructure.io/capability": "database",
-        "k8s-infrastructure.io/database-selection": digest,
-    }
+    return database_labels(target.consumer, release)
 
 
 def render(
@@ -84,124 +72,13 @@ def render(
 ) -> dict[str, list[dict]]:
     """Render owned resources from verified upstream manifests."""
     release = selection() if release is None else release
-    images = release["images"]
-    mapping = {image.split("@")[0]: image for image in images.values()}
-    result: dict[str, list[dict]] = {}
-    for name in ("cert-manager", "cnpg", "barman"):
-        documents = copy.deepcopy(assets[name])
-        bound = {
-            d["roleRef"]["name"]
-            for d in documents
-            if d["kind"] in {"ClusterRoleBinding", "RoleBinding"}
-        }
-        selected = []
-        for item in documents:
-            kind, metadata = item["kind"], item["metadata"]
-            if kind == "ClusterRole" and metadata["name"] not in bound:
-                continue  # Public editor/viewer convenience roles are not provider authority.
-            metadata["labels"] = {
-                key: value
-                for key, value in metadata.get("labels", {}).items()
-                if not key.startswith("rbac.authorization.k8s.io/aggregate-to-")
-            }
-            metadata["labels"].update(labels(target, release))
-            if kind == "Secret":
-                if name != "barman" or set(item.get("data", {})) != {"SIDECAR_IMAGE"}:
-                    raise ValueError("Unexpected upstream Secret; no credential import")
-                original = base64.b64decode(
-                    "".join(item["data"]["SIDECAR_IMAGE"].split()), validate=True
-                ).decode()
-                if original != images["sidecar"].split("@")[0]:
-                    raise ValueError("Barman sidecar source differs")
-                item["kind"] = "ConfigMap"
-                item.pop("type", None)
-                item["data"] = {"SIDECAR_IMAGE": images["sidecar"]}
-            if kind == "Service":
-                item["spec"].setdefault("type", "ClusterIP")
-            if kind == "Deployment":
-                configure_controller(item, target, mapping, images["acme-solver"])
-                if worker_labels and CONTROLLERS[metadata["name"]][1] == "worker":
-                    item["spec"]["template"]["spec"]["nodeSelector"].update(worker_labels)
-            selected.append(item)
-        result[name] = selected
-    crds = [d for docs in result.values() for d in docs if d["kind"] == "CustomResourceDefinition"]
-    deployments = [d for docs in result.values() for d in docs if d["kind"] == "Deployment"]
-    if len(crds) != 18 or {d["metadata"]["name"] for d in deployments} != set(CONTROLLERS):
-        raise ValueError("Database upstream API/controller inventory differs")
-    if any(d["kind"] == "Secret" for docs in result.values() for d in docs):
-        raise ValueError("Database source must not contain credential resources")
-    identities = [
-        (d["kind"], d["metadata"]["name"], d["metadata"].get("namespace"))
-        for docs in result.values()
-        for d in docs
-    ]
-    if len(set(identities)) != len(identities):
-        raise ValueError("Database resources must have disjoint ownership")
-    return result
-
-
-def configure_controller(item: dict, target: Target, mapping: dict[str, str], solver: str) -> None:
-    name = item["metadata"]["name"]
-    namespace, role, cpu, memory, limit = CONTROLLERS[name]
-    if item["metadata"].get("namespace") != namespace or item["spec"].get("replicas", 1) != 1:
-        raise ValueError("Database controller topology differs")
-    item["spec"]["replicas"] = 1
-    pod = item["spec"]["template"]["spec"]
-    if (
-        len(pod["containers"]) != 1
-        or pod.get("initContainers")
-        or any(pod.get(key) for key in ("hostNetwork", "hostPID", "hostIPC"))
-        or pod.get("securityContext", {}).get("runAsNonRoot") is not True
-        or any("hostPath" in volume for volume in pod.get("volumes", []))
-    ):
-        raise ValueError("Unexpected database controller pod authority")
-    pod["nodeSelector"] = {LABEL: target.consumer, "k8s-infrastructure.io/role": role}
-    pod["tolerations"] = (
-        [
-            {
-                "key": "node-role.kubernetes.io/control-plane",
-                "operator": "Exists",
-                "effect": "NoSchedule",
-            }
-        ]
-        if role == "control-plane"
-        else []
+    return render_database(
+        assets,
+        release=cast(DatabaseRelease, release),
+        consumer=target.consumer,
+        minimal=target.profile == MINIMAL_PROFILE,
+        worker_labels=worker_labels,
     )
-    container = pod["containers"][0]
-    security = container.get("securityContext", {})
-    if (
-        security.get("allowPrivilegeEscalation") is not False
-        or security.get("privileged")
-        or security.get("readOnlyRootFilesystem") is not True
-        or security.get("capabilities", {}).get("drop") != ["ALL"]
-        or security.get("capabilities", {}).get("add")
-    ):
-        raise ValueError("Unexpected database controller container authority")
-    container["image"] = mapping[container["image"]]
-    if target.profile == MINIMAL_PROFILE:
-        item["spec"]["strategy"] = {"type": "Recreate"}
-        pod["nodeSelector"]["k8s-infrastructure.io/role"] = "worker"
-        pod["tolerations"] = []
-        pod["automountServiceAccountToken"] = True
-        container["imagePullPolicy"] = "Never"
-        memory, limit = MINIMAL_MEMORY[name]
-    container["resources"] = {
-        "requests": {"cpu": cpu, "memory": memory},
-        "limits": {"cpu": "500m", "memory": limit},
-    }
-    for env in container.get("env", []):
-        if env["name"] == "OPERATOR_IMAGE_NAME":
-            env["value"] = container["image"]
-        reference = env.get("valueFrom", {})
-        if env["name"] == "SIDECAR_IMAGE":
-            reference["configMapKeyRef"] = reference.pop("secretKeyRef")
-    container["args"] = [
-        "--log-level=info" if value == "--log-level=debug" else value
-        for value in container.get("args", [])
-    ]
-    for index, value in enumerate(container["args"]):
-        if value.startswith("--acme-http01-solver-image="):
-            container["args"][index] = "--acme-http01-solver-image=" + solver
 
 
 def storage_class(target: DelegationTarget, *, release: dict | None = None) -> dict:

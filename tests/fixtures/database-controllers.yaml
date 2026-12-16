@@ -1,0 +1,327 @@
+# SPDX-License-Identifier: Apache-2.0
+# Projected from the pinned CNPG, Barman and cert-manager release manifests.
+# See docs/database-and-storage.md for the projection. Only the public
+# sidecar image tag is encoded below. No certificate or credential data.
+cnpg:
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: backups.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: clusterimagecatalogs.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: clusters.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: databaseroles.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: databases.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: failoverquorums.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: imagecatalogs.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: poolers.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: publications.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: scheduledbackups.postgresql.cnpg.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: subscriptions.postgresql.cnpg.io}
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    labels: {app.kubernetes.io/name: cloudnative-pg}
+    name: cnpg-controller-manager
+    namespace: cnpg-system
+  spec:
+    replicas: 1
+    selector:
+      matchLabels: {app.kubernetes.io/name: cloudnative-pg}
+    template:
+      metadata:
+        labels: {app.kubernetes.io/name: cloudnative-pg}
+      spec:
+        containers:
+        - args: [controller, --leader-elect, --max-concurrent-reconciles=10, --config-map-name=cnpg-controller-manager-config,
+            --secret-name=cnpg-controller-manager-config, --webhook-port=9443]
+          command: [/manager]
+          env:
+          - {name: OPERATOR_IMAGE_NAME, value: 'ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1'}
+          - name: OPERATOR_NAMESPACE
+            valueFrom:
+              fieldRef: {fieldPath: metadata.namespace}
+          - {name: MONITORING_QUERIES_CONFIGMAP, value: cnpg-default-monitoring}
+          image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1
+          imagePullPolicy: Always
+          livenessProbe:
+            httpGet: {path: /readyz, port: 9443, scheme: HTTPS}
+          name: manager
+          ports:
+          - {containerPort: 8080, name: metrics, protocol: TCP}
+          - {containerPort: 9443, name: webhook-server, protocol: TCP}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 9443, scheme: HTTPS}
+          resources:
+            limits: {cpu: 100m, memory: 200Mi}
+            requests: {cpu: 100m, memory: 100Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+            runAsGroup: 10001
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          startupProbe:
+            failureThreshold: 6
+            httpGet: {path: /readyz, port: 9443, scheme: HTTPS}
+            periodSeconds: 5
+          volumeMounts:
+          - {mountPath: /controller, name: scratch-data}
+          - {mountPath: /run/secrets/cnpg.io/webhook, name: webhook-certificates}
+        securityContext:
+          runAsNonRoot: true
+          seccompProfile: {type: RuntimeDefault}
+        serviceAccountName: cnpg-manager
+        terminationGracePeriodSeconds: 10
+        volumes:
+        - emptyDir: {}
+          name: scratch-data
+        - name: webhook-certificates
+          secret: {defaultMode: 420, optional: true, secretName: cnpg-webhook-cert}
+barman:
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: objectstores.barmancloud.cnpg.io}
+- apiVersion: v1
+  data: {SIDECAR_IMAGE: 'Z2hjci5pby9jbG91ZG5hdGl2ZS1wZy9wbHVnaW4tYmFybWFuLWNsb3VkLXNpZGVjYXI6dj
+
+      AuMTUuMQ==
+
+      '}
+  kind: Secret
+  metadata: {name: plugin-barman-cloud-5fm982t42b, namespace: cnpg-system}
+  type: Opaque
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    labels: {app: barman-cloud}
+    name: barman-cloud
+    namespace: cnpg-system
+  spec:
+    replicas: 1
+    selector:
+      matchLabels: {app: barman-cloud}
+    strategy: {type: Recreate}
+    template:
+      metadata:
+        labels: {app: barman-cloud}
+      spec:
+        containers:
+        - args: [operator, --server-cert=/server/tls.crt, --server-key=/server/tls.key, --client-cert=/client/tls.crt,
+            '--server-address=:9090', --leader-elect, --log-level=debug]
+          env:
+          - name: SIDECAR_IMAGE
+            valueFrom:
+              secretKeyRef: {key: SIDECAR_IMAGE, name: plugin-barman-cloud-5fm982t42b}
+          image: ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.15.1
+          name: barman-cloud
+          ports:
+          - {containerPort: 9090, protocol: TCP}
+          readinessProbe:
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            tcpSocket: {port: 9090}
+          resources: {}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+            runAsGroup: 10001
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+          - {mountPath: /server, name: server}
+          - {mountPath: /client, name: client}
+        securityContext:
+          runAsNonRoot: true
+          seccompProfile: {type: RuntimeDefault}
+        serviceAccountName: plugin-barman-cloud
+        volumes:
+        - name: server
+          secret: {secretName: barman-cloud-server-tls}
+        - name: client
+          secret: {secretName: barman-cloud-client-tls}
+cert-manager:
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: challenges.acme.cert-manager.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: orders.acme.cert-manager.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: certificaterequests.cert-manager.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: certificates.cert-manager.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: clusterissuers.cert-manager.io}
+- kind: CustomResourceDefinition
+  apiVersion: apiextensions.k8s.io/v1
+  metadata: {name: issuers.cert-manager.io}
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: cert-manager-cainjector
+    namespace: cert-manager
+    labels: {app: cainjector, app.kubernetes.io/name: cainjector, app.kubernetes.io/instance: cert-manager,
+      app.kubernetes.io/component: cainjector, app.kubernetes.io/version: v1.21.2}
+  spec:
+    replicas: 1
+    selector:
+      matchLabels: {app.kubernetes.io/name: cainjector, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector}
+    template:
+      metadata:
+        labels: {app: cainjector, app.kubernetes.io/name: cainjector, app.kubernetes.io/instance: cert-manager,
+          app.kubernetes.io/component: cainjector, app.kubernetes.io/version: v1.21.2}
+        annotations: {prometheus.io/path: /metrics, prometheus.io/scrape: 'true', prometheus.io/port: '9402'}
+      spec:
+        serviceAccountName: cert-manager-cainjector
+        enableServiceLinks: false
+        securityContext:
+          runAsNonRoot: true
+          seccompProfile: {type: RuntimeDefault}
+        containers:
+        - name: cert-manager-cainjector
+          image: quay.io/jetstack/cert-manager-cainjector:v1.21.2
+          imagePullPolicy: IfNotPresent
+          args: [--v=2, --leader-election-namespace=kube-system]
+          ports:
+          - {containerPort: 9402, name: http-metrics, protocol: TCP}
+          env:
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef: {fieldPath: metadata.namespace}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+        nodeSelector: {kubernetes.io/os: linux}
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: cert-manager
+    namespace: cert-manager
+    labels: {app: cert-manager, app.kubernetes.io/name: cert-manager, app.kubernetes.io/instance: cert-manager,
+      app.kubernetes.io/component: controller, app.kubernetes.io/version: v1.21.2}
+  spec:
+    replicas: 1
+    selector:
+      matchLabels: {app.kubernetes.io/name: cert-manager, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: controller}
+    template:
+      metadata:
+        labels: {app: cert-manager, app.kubernetes.io/name: cert-manager, app.kubernetes.io/instance: cert-manager,
+          app.kubernetes.io/component: controller, app.kubernetes.io/version: v1.21.2}
+        annotations: {prometheus.io/path: /metrics, prometheus.io/scrape: 'true', prometheus.io/port: '9402'}
+      spec:
+        serviceAccountName: cert-manager
+        enableServiceLinks: false
+        securityContext:
+          runAsNonRoot: true
+          seccompProfile: {type: RuntimeDefault}
+        containers:
+        - name: cert-manager-controller
+          image: quay.io/jetstack/cert-manager-controller:v1.21.2
+          imagePullPolicy: IfNotPresent
+          args: [--v=2, --cluster-resource-namespace=$(POD_NAMESPACE), --leader-election-namespace=kube-system,
+            '--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.21.2', --max-concurrent-challenges=60]
+          ports:
+          - {containerPort: 9402, name: http-metrics, protocol: TCP}
+          - {containerPort: 9403, name: http-healthz, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+          env:
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef: {fieldPath: metadata.namespace}
+          livenessProbe:
+            httpGet: {port: http-healthz, path: /livez, scheme: HTTP}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 15
+            successThreshold: 1
+            failureThreshold: 8
+        nodeSelector: {kubernetes.io/os: linux}
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: cert-manager-webhook
+    namespace: cert-manager
+    labels: {app: webhook, app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager,
+      app.kubernetes.io/component: webhook, app.kubernetes.io/version: v1.21.2}
+  spec:
+    replicas: 1
+    selector:
+      matchLabels: {app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: webhook}
+    template:
+      metadata:
+        labels: {app: webhook, app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager,
+          app.kubernetes.io/component: webhook, app.kubernetes.io/version: v1.21.2}
+        annotations: {prometheus.io/path: /metrics, prometheus.io/scrape: 'true', prometheus.io/port: '9402'}
+      spec:
+        serviceAccountName: cert-manager-webhook
+        enableServiceLinks: false
+        securityContext:
+          runAsNonRoot: true
+          seccompProfile: {type: RuntimeDefault}
+        containers:
+        - name: cert-manager-webhook
+          image: quay.io/jetstack/cert-manager-webhook:v1.21.2
+          imagePullPolicy: IfNotPresent
+          args: [--v=2, --secure-port=10250, --dynamic-serving-ca-secret-namespace=$(POD_NAMESPACE), --dynamic-serving-ca-secret-name=cert-manager-webhook-ca,
+            --dynamic-serving-dns-names=cert-manager-webhook, --dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE),
+            --dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE).svc]
+          ports:
+          - {name: https, protocol: TCP, containerPort: 10250}
+          - {name: healthcheck, protocol: TCP, containerPort: 6080}
+          - {containerPort: 9402, name: http-metrics, protocol: TCP}
+          livenessProbe:
+            httpGet: {path: /livez, port: healthcheck, scheme: HTTP}
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 1
+            successThreshold: 1
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /healthz, port: healthcheck, scheme: HTTP}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 1
+            successThreshold: 1
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+          env:
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef: {fieldPath: metadata.namespace}
+        nodeSelector: {kubernetes.io/os: linux}

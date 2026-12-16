@@ -132,7 +132,7 @@ Once bootstrapped, the stages run without downloading tools or reaching a cluste
 
 ## Repair PR quality failures
 
-Stage Make, the locked Python environment, and Helm v4.1.4. Address the native
+Stage Make, the locked Python environment, kubectl v1.35.0 and Helm v4.1.4. Address the native
 diagnostic and rerun `make verify` from the checkout root to reproduce the
 failure. If no Make executable could start or the run timed out, the harness
 reports the check as incomplete. If Make fails and Helm is absent from `PATH`,
@@ -156,7 +156,7 @@ Make process group, forwards partial native output, and exits with status 143.
 
 ## Repair release asset failures
 
-Stage Make, uv 0.12.5, the locked Python dependencies, and Helm v4.1.4.
+Stage Make, uv 0.12.5, the locked Python dependencies, kubectl v1.35.0 and Helm v4.1.4.
 Run `make workflows-asset-check` to reproduce the native download, integrity,
 inventory, or render failure. Restore access to the reviewed release assets
 when a download fails. A missing Make executable or a ten-minute timeout
@@ -168,7 +168,7 @@ Make process group, forwards partial native output, and exits with status 143.
 ## Repair provider independence failures
 
 Run the provider-independence check from a Git checkout with the locked Python
-dependencies and Helm v4.1.4 staged. It checks the committed source archive, so
+dependencies, kubectl v1.35.0 and Helm v4.1.4 staged. It checks the committed source archive, so
 commit the changes you intend to verify first. Keep all committed provider and
 test Python files in the archive, and move imports of the harness and its
 compatibility adapters out of provider operations and provider tests. Use the

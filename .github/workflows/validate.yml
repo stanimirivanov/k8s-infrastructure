@@ -29,6 +29,12 @@ jobs:
         uses: azure/setup-helm@v5
         with:
           version: v4.1.4
+      - &database-renderer
+        name: Stage pinned database renderer
+        run: |
+          tools=$(mktemp -d)
+          python3 -m harness hosted-stage kubectl "$tools"
+          echo "$tools" >> "$GITHUB_PATH"
       - run: make doctor
       - run: uv run --locked --offline python -m harness check pr-quality
         env:
@@ -75,6 +81,7 @@ jobs:
         uses: azure/setup-helm@v5
         with:
           version: v4.1.4
+      - *database-renderer
       - run: exec python -m harness check workflows-asset
 
   provider-independence:
@@ -95,4 +102,5 @@ jobs:
         uses: azure/setup-helm@v5
         with:
           version: v4.1.4
+      - *database-renderer
       - run: uv run --locked --offline python -m harness check provider-independence

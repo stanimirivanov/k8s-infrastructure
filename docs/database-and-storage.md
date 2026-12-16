@@ -52,6 +52,56 @@ single-replica controllers request 300m CPU and
 CPU/memory limits are explicit in the renderer. This fits the reviewed 4-CPU/8-GiB
 node-container envelope; it is not a production sizing or isolation claim.
 
+## Controller overlays
+
+Preview reads the release selection without invoking a renderer. Asset checks
+and installation also require kubectl v1.35.0 (Kustomize v5.7.1) on PATH.
+On Linux AMD64, stage it once with `python3 -m harness hosted-stage kubectl "$tools"`
+where `tools` names an existing empty private directory owned by you. Put that
+directory first on PATH. Staging downloads and verifies the binary. Rendering
+uses local files only, with an empty tool search path, a disposable home,
+no kubeconfig, no plugins, no Helm and no network-enabled functions.
+
+The [base](../src/k8s_infrastructure_provider/assets/database/base/kustomization.yaml)
+receives only the five verified Deployments as `controllers.yaml`. The
+[checkout overlay](../src/k8s_infrastructure_provider/assets/database/checkout.yaml)
+adds the reviewed SUT selector to the two worker controllers. The
+[minimal overlay](../src/k8s_infrastructure_provider/assets/database/minimal.yaml)
+moves all five to the worker with no control-plane toleration, uses local
+images and enforces Recreate. Both overlays are staged as `kustomization.yaml`
+beside the base directory. The provider verifies the complete static output,
+binds the consumer label and restores the original install order. CRDs, RBAC
+and the public Barman setting stay outside Kustomize.
+
+| Profile | CPU request / limit | Memory request / limit |
+|:--|:--|:--|
+| Ordinary, full, registered checkout | 300m / 2500m | 448Mi / 1408Mi |
+| Minimal demo | 300m / 2500m | 512Mi / 1024Mi |
+
+For a new profile, reuse the base when placement and bounds agree. Otherwise
+add a local overlay with targeted inline patches and an explicit provider
+selection. Include it in `SOURCE_PATHS`, package data and the wheel inventory.
+Review the complete diff against the prior release before changing the
+[provider checks](../src/k8s_infrastructure_provider/assets/_database.py).
+Keep the [fixture](../tests/fixtures/database-controllers.yaml) in upstream
+order. It contains the five Deployments, the single public sidecar Secret
+and the identities of the 18 CRDs. The upstream release digest covers the
+complete files including CRD schemas.
+
+The review hashes use SHA-256 over UTF-8 `json.dumps(value, sort_keys=True)`
+with default separators. For the input, use pairs of group and document in
+cert-manager, CNPG, Barman order, projecting each CRD to its API version,
+name and namespace (null for cluster scope). For each output, use the rendered Deployments keyed by name
+before adding ownership and consumer labels. Compare selectors, authority,
+image arguments, resource totals and install order with
+`python -m unittest tests.test_database_overlays` in the locked environment.
+Run `make database-asset-check` with upstream access for full release validation.
+
+On a mismatch, stop before writes. Restore the reviewed provider revision,
+package data, client and release pins together. Recheck the offline fixtures
+and use the original revision for any pending operation. Never relabel
+existing controllers, delete claims or adopt resources to bypass a mismatch.
+
 ## Preview, installation and health
 
 Read the [networking guide](networking-and-ingress.md) first. Create the explicit

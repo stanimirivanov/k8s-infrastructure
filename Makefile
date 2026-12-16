@@ -35,6 +35,7 @@ bootstrap:
 
 doctor:
 	@git --version
+	@kubectl version --client
 	@uv --version
 	@$(UV_RUN) python --version
 	@$(MAKE) --version
