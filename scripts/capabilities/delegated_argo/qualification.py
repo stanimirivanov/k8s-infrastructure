@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
-import time
+import time as time  # Re-exported by scripts.delegated_argo_qualification.
+from functools import partial
 
+from src.k8s_infrastructure_provider import Readiness
+
+from ...providers.local_kind import runtime
 from ...providers.local_kind.profile import Target
 from .config import Delegation, selection
 from .policy import resource
@@ -17,27 +21,7 @@ WORKFLOW = "provider-i02-qualification"
 
 def wait_workflow(target: Target, delegation: Delegation) -> None:
     """Stop on a terminal failure instead of spending the whole success deadline."""
-    deadline = time.monotonic() + 300
-    while True:
-        phase = kube(
-            target,
-            [
-                "-n",
-                delegation.managed,
-                "get",
-                "workflow",
-                WORKFLOW,
-                "-o",
-                "jsonpath={.status.phase}",
-            ],
-        ).strip()
-        if phase == "Succeeded":
-            return
-        if phase in {"Failed", "Error"}:
-            raise ValueError(f"Neutral workflow ended {phase}; inspect retained fixture")
-        if time.monotonic() >= deadline:
-            raise ValueError("Neutral workflow did not succeed within 300s; fixture retained")
-        time.sleep(2)
+    Readiness(partial(kube, target), runtime.deadline).workflow(delegation.managed, WORKFLOW)
 
 
 def access(target: Target, user: str, namespace: str, group: str, name: str, verb: str) -> bool:
@@ -260,16 +244,8 @@ def qualify_owner_workflow(target: Target, delegation: Delegation) -> dict:
         target,
         ["-n", delegation.controllers, "rollout", "restart", "deployment/workflow-controller"],
     )
-    kube(
-        target,
-        [
-            "-n",
-            delegation.controllers,
-            "rollout",
-            "status",
-            "deployment/workflow-controller",
-            "--timeout=300s",
-        ],
+    Readiness(partial(kube, target), runtime.deadline).rollout(
+        delegation.controllers, "deployment/workflow-controller"
     )
     approver = f"system:serviceaccount:{delegation.managed}:release-approver"
     # Reject an approval that attempts to replace the reviewed release request.

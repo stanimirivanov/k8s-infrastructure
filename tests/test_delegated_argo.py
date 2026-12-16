@@ -496,13 +496,13 @@ class DelegatedArgoTests(unittest.TestCase):
     def test_native_workflow_terminal_failure_is_immediate_and_never_a_pass(self):
         for phase in ("Failed", "Error"):
             with (
-                patch.object(qualification, "kube", return_value=phase),
+                patch.object(qualification, "kube", return_value=f"uid||{phase}"),
                 patch.object(qualification.time, "sleep") as sleep,
                 self.assertRaisesRegex(ValueError, "retained fixture"),
             ):
                 qualification.wait_workflow(self.target, self.delegation)
             sleep.assert_not_called()
-        with patch.object(qualification, "kube", return_value="Succeeded"):
+        with patch.object(qualification, "kube", return_value="uid||Succeeded"):
             qualification.wait_workflow(self.target, self.delegation)
 
     def test_removal_uses_server_uid_preconditions_and_preserves_shared_and_consumer_state(self):

@@ -95,6 +95,46 @@ and are not timing thresholds. Revisit if another capability already
 requires the client and the same refusal cases can be preserved with less
 code.
 
+## Readiness waits
+
+For [#258](https://github.com/stanimirivanov/k8s-infrastructure/issues/258),
+use the installed `k8s_infrastructure_provider.Readiness` with the selected
+target's kubectl runner and deadline. Network health and delegated Argo
+qualification forward to this operation until #282 and #284 migrate their
+callers. Two rollout command builders become one. Two polling loops become
+one for the predicates below. The package adds identity checks and bounds
+the subprocess as well as the loop. No new runtime dependency or operator
+step is required. The client cost measured above would also apply to a
+Python watch, which would need its own target, reconnect and deadline handling.
+
+With kubectl v1.35.0 staged, run
+`python -m unittest harness.tests.readiness_comparison` from the checkout
+in the locked environment. The [fixture](../../harness/tests/readiness_comparison.py)
+serves synthetic responses on loopback with a private temporary config.
+One run on Linux gave the following results. Calls count named resource
+reads and watch streams, excluding discovery. Times include process startup
+and the two-second interval for repeated reads. These are observations,
+not performance thresholds.
+
+| Transition | Operation | Processes | Calls | Seconds | Outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| Workflow running to succeeded | get phase and identity | 2 | 2 | 2.07 | success |
+| Workflow running to succeeded | wait for Succeeded | 1 | 2 | 0.14 | success |
+| Workflow running to failed | get phase and identity | 2 | 2 | 2.07 | failed on first terminal read |
+| Workflow running to failed | wait for Succeeded | 1 | 2 | 1.03 | fixture timeout, failure reason lost |
+| Deployment stale to ready | rollout status | 1 | 2 | 0.04 | success |
+| Deployment interrupted watch | rollout status | 1 | 3 | 1.16 | success after reconnect |
+| OnDelete stale to ready | get status | 2 | 2 | 2.07 | exact two-node evidence |
+| OnDelete | rollout status | 1 | 2 | 0.03 | unsupported strategy |
+
+Native replay shortens the timeout to one second, four for reconnection.
+It also checks deletion, progress failure and stale-generation timeout.
+The [adapter tests](../../tests/test_readiness.py) cover target binding,
+deadline exhaustion and the independent HTTPRoute parent predicate.
+A watch disconnect is handled inside the bounded rollout process. A
+failed command is final. No watch is started by preview and no fixture
+result qualifies live infrastructure.
+
 ## Updates and immutable identities
 
 The verified resource-metrics capability uses maintained `cryptography` 50.x
