@@ -17,7 +17,7 @@ on:
       - docs/registered-kind-targets.md
       - justfile
       - scripts/providers/local_kind/minimal_demo/delegation/refresh.py
-      - tests/test_kind_just.py
+      - 'tests/test_kind_just*.py'
   push:
     branches: [main]
     paths:
@@ -35,7 +35,7 @@ on:
       - docs/registered-kind-targets.md
       - justfile
       - scripts/providers/local_kind/minimal_demo/delegation/refresh.py
-      - tests/test_kind_just.py
+      - 'tests/test_kind_just*.py'
   workflow_dispatch:
 
 permissions:
