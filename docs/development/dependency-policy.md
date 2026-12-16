@@ -200,6 +200,21 @@ Normal bootstrap includes the verifier. Minimal wheel users need the existing
 `tls` extra for signed releases. A missing verifier, missing signature or
 failed verification stops admission. Never remove the binding to retry.
 
+### Database and network worker input
+
+A release declaration can contain at most 65,536 bytes including JSON
+whitespace. The checkout selectors use the provider's
+`read_release_declaration` adapter for paths and supplied bytes until
+their capability migrations. Both launchers check the full input before
+starting a worker. Workers independently check stdin before selection.
+Accepted bytes retain their original formatting.
+
+For `Asset release declaration exceeds its byte limit`, check the size of
+the reviewed release file. For `Invalid asset release JSON`, check that
+the complete declaration was supplied. Restore the selected revision
+before retrying. Never truncate or rewrite an admitted declaration.
+These limits are independent of downloaded chart and manifest sizes.
+
 ### Review or rotate a release key
 
 At the review boundary, authenticate the exact workflow and release using

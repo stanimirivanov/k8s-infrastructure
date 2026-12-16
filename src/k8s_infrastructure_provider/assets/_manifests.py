@@ -10,7 +10,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, BinaryIO, TypedDict, cast
 
 import yaml
 
@@ -19,6 +19,7 @@ from ._transport import DownloadError, Failure, StopWorker, fetch_assets, run_as
 
 MANIFEST_MAX_BYTES = 16 * 1024 * 1024
 NETWORK_MAX_BYTES = 32 * 1024 * 1024
+_RELEASE_MAX_BYTES = 64 * 1024
 _SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 type Asset = Mapping[str, str]
@@ -253,10 +254,26 @@ def network_assets(
     return data[0], [*selected, *cilium]
 
 
+def _checked_release(source: bytes | BinaryIO) -> bytes:
+    data = source if isinstance(source, bytes) else source.read(_RELEASE_MAX_BYTES + 1)
+    if len(data) > _RELEASE_MAX_BYTES:
+        raise DownloadError(Failure.RELEASE_SIZE)
+    return data
+
+
+def read_release_declaration(source: Path | bytes) -> bytes:
+    """Return bounded database or network declaration bytes unchanged for selection."""
+    if isinstance(source, bytes):
+        return _checked_release(source)
+    with source.open("rb") as stream:
+        return _checked_release(stream)
+
+
 def network_worker_output(
     data: bytes, *, root: Path, timeout: int, terminate: StopWorker
 ) -> tuple[bytes, list[Manifest]]:
     """Put a wall-clock bound on the worker, including blocking HTTP reads."""
+    _checked_release(data)
     with tempfile.TemporaryDirectory(prefix="network-download-") as directory:
         path = Path(directory)
         run_asset_worker(
@@ -275,6 +292,7 @@ def database_worker_output(
     data: bytes, *, root: Path, timeout: int, terminate: StopWorker
 ) -> dict[str, list[Manifest]]:
     """Read the legacy database worker's JSON within the caller's deadline."""
+    _checked_release(data)
     stdout = run_asset_worker(
         [sys.executable, "-m", "scripts.database_assets"],
         data,
@@ -285,9 +303,17 @@ def database_worker_output(
     return cast(dict[str, list[Manifest]], json.loads(stdout))
 
 
+def _select_worker_release(select: Callable[[bytes], Mapping[str, Any]]) -> Mapping[str, Any]:
+    data = _checked_release(sys.stdin.buffer)
+    try:
+        return select(data)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise DownloadError(Failure.RELEASE_JSON) from None
+
+
 def write_network_worker(path: Path, select: Callable[[bytes], Mapping[str, Any]]) -> None:
     """Write the legacy network worker output in parent-owned scratch space."""
-    release = cast(NetworkRelease, select(sys.stdin.buffer.read(64 * 1024 + 1)))
+    release = cast(NetworkRelease, _select_worker_release(select))
     chart, crds = network_assets(release["cilium"], release["gateway"], release["ciliumCRDs"])
     (path / "chart.tgz").write_bytes(chart)
     (path / "crds.json").write_text(json.dumps(crds), encoding="utf-8")
@@ -295,6 +321,6 @@ def write_network_worker(path: Path, select: Callable[[bytes], Mapping[str, Any]
 
 def write_database_worker(select: Callable[[bytes], Mapping[str, Any]]) -> None:
     """Write the legacy database worker's JSON to stdout."""
-    release = cast(DatabaseRelease, select(sys.stdin.buffer.read(64 * 1024 + 1)))
+    release = cast(DatabaseRelease, _select_worker_release(select))
     assets = database_assets(release["assets"], release["images"], quiet=True)
     sys.stdout.write(json.dumps(assets) + "\n")
