@@ -36,6 +36,46 @@ Use SOLID and patterns as reasoning tools, not quotas. Prefer composition,
 precise names, small validators and direct provider configuration over generic
 managers, inheritance hierarchies or speculative frameworks.
 
+## Python migration
+
+For [#248](https://github.com/stanimirivanov/k8s-infrastructure/issues/248),
+use the [Deploy Python layout](https://github.com/stanimirivanov/perfeng-deploy/blob/838b6de33f16fd0a3149d808642481bf68f8a20a/pyproject.toml)
+as the reference. The following rules apply from the first change to a
+capability, including work before its scheduled package migration.
+
+1. Trace the public command, worker, imports, data, digest, failure handling
+   and existing tests. Identify what a supported Kubernetes operation,
+   standard library or locked dependency can remove. Explain any remaining
+   local policy. Compare the old and new operator steps and implementation.
+2. Keep reusable operations in `src/k8s_infrastructure_provider/` and evidence
+   checks in `src/k8s_infrastructure_qualification/`. Use typed public APIs.
+   Keep tests, engineering checks and declarative assets in their own trees.
+   For example, reuse the public Job completion assertion in qualification.
+   Keep a provider operation independent of the qualification verdict.
+3. Reduce existing `scripts/` and cluster-side Python to compatibility
+   imports or dispatch for identified callers. No new helper modules,
+   subprocess supervision, parsing, retries or policy there. Moving the
+   download loop while leaving new worker control in a shim is incomplete.
+   Do not copy the same rule into both trees or add another file-specific
+   loader. Record the caller, reason and removal condition for each adapter.
+4. Bind the required package sources and data to the reviewed revision,
+   including archive selection and any affected digest. Prove a conflicting
+   installed copy cannot win and a missing reviewed file fails. Keep prior
+   pins executable. If source binding blocks the change, report the exact
+   dependency on [#266](https://github.com/stanimirivanov/k8s-infrastructure/issues/266)
+   before extending legacy code. The temporary object mapping in `setup.py`
+   documents an existing transition, not a pattern to repeat.
+5. Put new tests in focused modules. Exercise both public and compatibility
+   routes with the same success and refusal cases. Mock external effects
+   after the real import, argument and data boundaries under test. Report
+   collected, passed and skipped cases separately. Keep tests for contracts
+   until retirement is proven. Avoid unrelated suite rewrites.
+
+Run the [offline migration checks](harness.md#verify-a-python-migration).
+For each acceptance criterion provide a command, observed result and remaining
+limitation. Report deleted duplication separately from moved code. A smaller
+diff alone cannot establish equivalence.
+
 ## Python and command design
 
 - Use Python from `.python-version`, exact dependencies from `uv.lock`, Ruff

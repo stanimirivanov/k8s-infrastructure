@@ -26,6 +26,26 @@ class RegisteredBaselineQualificationTests(kind_fixture.RegisteredKindFixture):
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
+        shutil.copytree(
+            kind_fixture.REPO / "src",
+            self.provider / "src",
+            ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
+        )
+        # Commit only the external-operation doubles into the disposable
+        # fixture so the real launcher, main and receipt writer stay paired.
+        driver = self.provider / "scripts/providers/local_kind/registered_qualification.py"
+        with driver.open("a", encoding="utf-8") as fixture:
+            fixture.write(
+                """
+
+runtime.incarnation = lambda target: target.expected_uid
+
+def qualify_storage(target, *, fixture_created):
+    assert Path(__file__).resolve().is_relative_to(Path.cwd())
+    assert PROBES.is_file()
+    return {"fixture": "staged-storage"}
+"""
+            )
         self.provider_revision = self.commit(self.provider)
         target, environment, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
         registration, plan = self.approved_plan("native", target, environment, candidate)
@@ -50,9 +70,9 @@ fi
 [[ "$1 $2 $3 $4" == 'run --locked --offline --no-sync' ]]
 [[ ${10} == kind-baseline && ${12} == stargazer-sandbox && ${13} == stargazer/sandbox ]]
 if flock -n "$0.target-lock" true; then exit 99; fi
-jq -n --arg sha "${11}" --arg uid "${17}" \
-  '{outcome:"qualified", verifiedCreateSha256:$sha, target:{kubeSystemUid:$uid}}' \
-  > "${15}/substrate-qualification.json"
+shift 4
+[[ $1 == "$UV_PROJECT_ENVIRONMENT/bin/python" ]]
+"$@"
 touch -- "$0.called"
 """,
         )
@@ -79,7 +99,13 @@ touch -- "$0.called"
                 summary = Path(result.stdout.strip())
                 self.assertEqual(summary.name, "baseline-qualification.json")
                 self.assertEqual(summary.parent.parent, plan.parent)
-                self.assertEqual(json.loads(summary.read_text())["outcome"], "qualified")
+                receipt = json.loads(summary.read_text())
+                self.assertEqual(receipt["outcome"], "qualified")
+                self.assertEqual(receipt["providerRevision"], self.provider_revision)
+                self.assertEqual(receipt["profile"], "kind-baseline")
+                self.assertEqual(
+                    receipt["capabilities"], {"storage": {"fixture": "staged-storage"}}
+                )
                 self.assertTrue((self.bin / "uv.called").exists())
 
     def test_baseline_qualification_refuses_a_retained_declaration(self):

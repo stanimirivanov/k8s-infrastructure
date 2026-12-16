@@ -67,6 +67,9 @@ class RepositoryPolicyTests(TestCase):
         self.assertEqual(check_pr_event({"pull_request": request}), [])
         for reference in (
             "Fixes stanimirivanov/k8s-infrastructure#18",
+            "Closes\n#18",
+            "Closes [#18](https://github.com/stanimirivanov/k8s-infrastructure/issues/18)",
+            "Example <code>Closes #0</code>. Closes #18",
             "Resolves https://github.com/stanimirivanov/k8s-infrastructure/issues/18",
         ):
             self.assertEqual(check_pr_event({"pull_request": {**request, "body": reference}}), [])
@@ -75,9 +78,18 @@ class RepositoryPolicyTests(TestCase):
             "No linkage",
             "Closes #0",
             "Closes #18suffix",
+            "Closes #18**suffix**",
+            "Closes &#35;18",
+            r"Closes \#18",
+            "Example <code>Closes #18</code>",
+            "Example <CODE class='sample'>Closes #18</CODE>",
+            "Closes `example` #18",
             "<!-- Closes #18 -->",
             "```\nCloses #18\n```",
             "`Closes #18`",
+            "Example ``Closes #18`` only",
+            "Example ``code ` and Closes #18 here``",
+            "[details](<Closes #18>)",
         ):
             with self.subTest(body=body):
                 self.assertTrue(check_pr_event({"pull_request": {**request, "body": body}}))

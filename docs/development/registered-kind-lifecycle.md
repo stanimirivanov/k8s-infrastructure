@@ -31,6 +31,8 @@ registry lock in a subshell while the parent holds the target lock. See
 ## Follow an operation
 
 These method names refer to the [command-level tests](../../tests/test_kind_just.py).
+The [declaration suite](../../tests/test_kind_just_declarations.py) exercises
+the published examples and validator without requiring Just.
 
 | Operation | Code and evidence | Offline example |
 |:--|:--|:--|

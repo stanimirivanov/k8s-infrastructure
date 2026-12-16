@@ -118,6 +118,35 @@ def shell_fences(text: str, *, default_role: ShellFenceRole) -> list[ShellFence]
     return fences
 
 
+# Keep escapes and entities distinct from literal issue references.
+_PROSE = MarkdownIt("commonmark").disable("text_join")
+
+
+def prose_segments(text: str) -> Iterator[str]:
+    """Join formatted prose within a block, keeping code out of issue references."""
+    for token in _PROSE.parse(text):
+        if token.type != "inline":
+            continue
+        parts: list[str] = []
+        in_code = False
+        for child in token.children or ():
+            if child.type == "html_inline":
+                if re.match(r"<code(?:\s|>)", child.content, re.IGNORECASE):
+                    in_code = True
+                elif re.fullmatch(r"</code\s*>", child.content, re.IGNORECASE):
+                    in_code = False
+                parts.append("\0")
+            elif in_code:
+                continue
+            elif child.type == "text":
+                parts.append(child.content)
+            elif child.type in {"softbreak", "hardbreak"}:
+                parts.append(" ")
+            elif child.type in {"code_inline", "text_special", "image"}:
+                parts.append("\0")
+        yield "".join(parts)
+
+
 def visible_lines(text: str) -> list[str]:
     """Blank code blocks while preserving the input line numbers."""
     lines = text.splitlines()

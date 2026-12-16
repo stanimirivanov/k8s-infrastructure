@@ -23,6 +23,10 @@ current use, maintained releases, a compatible license, bounded input behavior,
 and a proportionate replacement boundary. Keep dependency-only updates focused
 and run `make verify` and `make supply-chain` after each update.
 
+Import Linter and its graph library Grimp (both BSD-2-Clause) are locked
+development tools for checking imports in the unpacked wheel. They run
+offline in the package gate and add no provider runtime dependency.
+
 Docker, kind, kubectl, Helm/Kustomize, Terraform/OpenTofu, cloud CLIs, and
 provider scanners are explicit boundary tools. Introduce and pin each with the
 capability that uses it. A tool download must have a reviewed version and a

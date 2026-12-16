@@ -91,6 +91,42 @@ under the existing archive source binding during this slice.
 binding the `src/` implementations and package data before archive execution
 switches to the installed route.
 
+## Verify a Python migration
+
+After `make bootstrap`, compare with the reviewed base before editing and
+again before handoff. Replace `origin/main` with the exact base SHA for a
+replay. No fetch or cluster access is performed by these checks.
+
+```sh
+REFACTOR_BASE=origin/main uv run --locked --offline --no-sync python -m harness check script-sprawl
+make package-check
+make verify
+```
+
+In Git checkouts, `make verify` runs the sprawl check. It includes untracked, staged and committed changes. It rejects
+new Python files, new function or class names and per-file executable statement
+growth under `scripts/` and `clusters/`. Imports and docstrings are excluded
+from the statement count. In test modules already at least 1,000 lines long,
+put new test methods in focused siblings. The comparison uses qualified names so a
+method in another class cannot hide a new test. It defaults to the local
+`origin/main`. A missing or invalid base returns incomplete verification.
+For a single-branch clone, set `REFACTOR_BASE` to an available reviewed
+commit before running the check or `make verify`. The PR workflow supplies
+the base SHA. Check the actual diff for policy
+hidden in existing functions, renamed code and duplicated behavior. These
+structural checks cannot prove semantic reduction.
+
+The package gate stages the source and competing checkout packages, plants
+excluded fixture modules, checks the wheel allowlist and runs Import Linter
+on the unpacked distribution. The provider cannot import qualification.
+Neither package may import `scripts`, `harness` or `tests`. Replay staged
+execution separately when a launcher or worker changes. Run the
+[registered fixture gate](registered-kind-lifecycle.md#run-the-offline-gate)
+for registered changes. Its baseline fixture runs the launcher's Python command,
+including the staged driver, argument parsing and receipt writer. It replaces
+the cluster identity lookup and storage probes in the disposable fixture.
+Use the driver's fixture tests for Job, claim, failure and recovery behavior.
+
 ## Manual stages
 
 After bootstrap, run these commands from a Git checkout:
@@ -160,11 +196,11 @@ the same `uv` on its `PATH` as your terminal.
 
 ## PR quality verification
 
-The `validate` job sets up the locked Python environment and runs the blocking
-`script-sprawl` check before the rest of validation. It then installs Helm v4.1.4, runs
-`make doctor`, and invokes `uv run --locked --offline python -m harness check
-pr-quality`. The harness runs the same `make verify` target from the checkout
-root, forwards native output and preserves Make's exit status. The check
+The `validate` job sets up the locked Python environment, installs Helm
+v4.1.4 and runs `make doctor`. It passes the pull request base SHA to
+`uv run --locked --offline python -m harness check pr-quality`. This runs
+`make verify`, including the blocking `script-sprawl` comparison, from the
+checkout root. The harness forwards output and preserves Make's exit status. The check
 reports a missing Make executable or a ten-minute timeout as incomplete.
 If Make fails and Helm is absent from `PATH`, the harness reports incomplete
 Helm evidence alongside the native diagnostics. SIGTERM stops the Make process

@@ -11,6 +11,10 @@ Provider/account/region and target identity; state ownership, compatibility, cre
 
 - **Before:** Reproduction, output or previous behavior.
 - **After:** Verified result and exact commands.
+- **Python migrations, when applicable.** List the base revision, deleted
+  duplication, installed API and remaining adapter callers with exit criteria.
+  Map each acceptance criterion to an observed result. Include the sprawl
+  comparison, wheel and staged entry-point checks, failures and skipped cases.
 - **Changed protected paths.** For each changed path, find the last matching
   `.github/CODEOWNERS` rule in each revision (base and pull request). List the path
   if either revision's last matching rule is an explicit rule other than the
