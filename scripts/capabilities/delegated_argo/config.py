@@ -8,13 +8,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.request import urlopen
 
 import yaml
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import Target
 from ...providers.local_kind.state import read_bounded
+from ..asset_transport import fetch_assets
 
 SELECTION_PATH = Path("clusters/local-kind/isolated-local/addons/argo/releases.json")
 SELECTION = ROOT / SELECTION_PATH
@@ -129,6 +129,10 @@ def selection() -> dict[str, dict[str, str]]:
 def parse_asset(data: bytes, asset: dict[str, str]) -> list[dict[str, Any]]:
     if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise ValueError("Delegated Argo asset size or SHA-256 mismatch")
+    return _load_documents(data)
+
+
+def _load_documents(data: bytes) -> list[dict[str, Any]]:
     # The pinned CRD manifests are large. Prefer PyYAML's safe native parser
     # when available; the fallback retains safe loading without libyaml.
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -140,13 +144,12 @@ def parse_asset(data: bytes, asset: dict[str, str]) -> list[dict[str, Any]]:
 
 def download_assets() -> dict[str, list[dict[str, Any]]]:
     """Network-only byte verification; never contact Kubernetes or write a cache."""
-    result = {}
-    for name, asset in selection().items():
-        print(f"Verifying pinned {name} manifest...", flush=True)
-        with urlopen(asset["url"], timeout=30) as response:
-            data = response.read(MAX_BYTES + 1)
-        result[name] = parse_asset(data, asset)
-    return result
+    assets = selection()
+    print(f"Verifying pinned {', '.join(assets)} manifests...", flush=True)
+    verified = fetch_assets(
+        ((asset["url"], asset["sha256"]) for asset in assets.values()), limit=MAX_BYTES
+    )
+    return {name: _load_documents(data) for name, data in zip(assets, verified, strict=True)}
 
 
 def labels(delegation: Delegation, *, shared: bool = False) -> dict[str, str]:

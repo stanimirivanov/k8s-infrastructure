@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import copy
 import hashlib
 import io
@@ -13,16 +12,17 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
-from urllib.request import urlopen
 
 import yaml
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, Target, scheduler_envelopes
+from ..asset_transport import fetch_assets, run_asset_worker
 from . import resources as network_resources
 
 DIRECTORY = ROOT / "clusters/local-kind/isolated-network-local"
 RELEASE_FILE = DIRECTORY / "releases.json"
+MAX_BYTES = 32 * 1024 * 1024
 OWNER = "k8s-infrastructure"
 MANAGER = "k8s-infrastructure-network"
 SELECTION_LABEL = "k8s-infrastructure.io/network-selection"
@@ -123,23 +123,17 @@ def values_configuration() -> dict:
 
 
 def verified(data: bytes, asset: dict) -> bytes:
-    if len(data) > 32 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != asset["sha256"]:
+    if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise ValueError("Networking asset size or SHA-256 mismatch")
     return data
 
 
 def download(*, release: dict | None = None) -> tuple[bytes, list[dict]]:
     """Separate network gate: every archive/manifest is checked before parsing/execution."""
-    release = selection() if release is None else release
+    release = selection() if release is None else selection(json.dumps(release).encode())
     assets = [release["cilium"], release["gateway"], *release["ciliumCRDs"]]
-
-    def fetch(asset: dict) -> bytes:
-        with urlopen(asset["url"], timeout=30) as response:
-            return verified(response.read(32 * 1024 * 1024 + 1), asset)
-
     print("Verifying pinned Cilium chart, 22 Cilium CRDs and Gateway API bundle...", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        data = list(pool.map(fetch, assets))
+    data = fetch_assets(((asset["url"], asset["sha256"]) for asset in assets), limit=MAX_BYTES)
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     gateway = list(yaml.load_all(data[1], Loader=loader))
     selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
@@ -157,12 +151,8 @@ def download_bounded(data: bytes, *, timeout: int) -> tuple[bytes, list[dict]]:
     """Put a wall-clock bound on the worker, including blocking HTTP reads."""
     with tempfile.TemporaryDirectory(prefix="network-download-") as directory:
         path = Path(directory)
-        subprocess.run(
-            [sys.executable, "-m", "scripts.network_assets", directory],
-            input=data,
-            capture_output=True,
-            timeout=timeout,
-            check=True,
+        run_asset_worker(
+            [sys.executable, "-m", "scripts.network_assets", directory], data, timeout=timeout
         )
         return (path / "chart.tgz").read_bytes(), json.loads((path / "crds.json").read_bytes())
 

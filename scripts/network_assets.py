@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+from .capabilities.asset_transport import DownloadError
 from .capabilities.network import assets as _implementation
 from .capabilities.network.assets import (
     DIRECTORY,
@@ -49,7 +50,10 @@ __all__ = [
 ]
 
 if __name__ == "__main__":
-    download_worker(Path(sys.argv[1]))
+    try:
+        download_worker(Path(sys.argv[1]))
+    except DownloadError as error:
+        sys.exit(str(error))
 else:
     # Keep the original and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

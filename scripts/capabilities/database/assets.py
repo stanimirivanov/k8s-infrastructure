@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import base64
-import concurrent.futures
 import copy
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
-from urllib.request import urlopen
 
 import yaml
 
 from ...local_kind import ROOT
 from ...providers.local_kind.profile import LABEL, MINIMAL_PROFILE, DelegationTarget, Target
+from ..asset_transport import fetch_assets, run_asset_worker
 from .pins import STORAGE_CLASS, STORAGE_SETTINGS, release_selection
 
 RELEASE_PATH = Path("clusters/local-kind/isolated-network-local/database/releases.json")
@@ -47,53 +45,47 @@ def parse(data: bytes, asset: dict) -> list[dict]:
     """Check bytes before safe YAML parsing or Go-source inspection."""
     if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise ValueError("Database asset size or SHA-256 mismatch")
+    return _load_yaml(data)
+
+
+def _load_yaml(data: bytes | str) -> list[dict]:
     return list(yaml.load_all(data, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)))
+
+
+def _kind_storage(data: bytes, images: dict[str, str]) -> list[dict]:
+    text = data.decode("utf-8")
+    for key in ("kind-provisioner", "kind-helper"):
+        if images[key].split("@")[0] not in text:
+            raise ValueError("Kind storage images differ from reviewed kind source")
+    manifest = text.split("const defaultStorageManifest = `", 1)[1].rsplit("`", 1)[0]
+    for variable, key in (
+        ("storageProvisionerImage", "kind-provisioner"),
+        ("storageHelperImage", "kind-helper"),
+    ):
+        manifest = manifest.replace("` + " + variable + " + `", images[key].split("@")[0])
+    return _load_yaml(manifest)
 
 
 def download(*, release: dict | None = None, quiet: bool = False) -> dict[str, list[dict]]:
     """Download and verify each asset in the reviewed release."""
-    release = selection() if release is None else release
-
-    def fetch(pair: tuple[str, dict]) -> tuple[str, list[dict]]:
-        name, asset = pair
-        with urlopen(asset["url"], timeout=30) as response:
-            data = response.read(MAX_BYTES + 1)
-        if name == "kind-storage":
-            if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-                raise ValueError("Kind storage source SHA-256 mismatch")
-            text = data.decode("utf-8")
-            for key in ("kind-provisioner", "kind-helper"):
-                if release["images"][key].split("@")[0] not in text:
-                    raise ValueError("Kind storage images differ from reviewed kind source")
-            manifest = text.split("const defaultStorageManifest = `", 1)[1].rsplit("`", 1)[0]
-            for variable, key in (
-                ("storageProvisionerImage", "kind-provisioner"),
-                ("storageHelperImage", "kind-helper"),
-            ):
-                manifest = manifest.replace(
-                    "` + " + variable + " + `", release["images"][key].split("@")[0]
-                )
-            return name, list(
-                yaml.load_all(manifest, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-            )
-        return name, parse(data, asset)
-
+    release = selection() if release is None else selection(json.dumps(release).encode())
+    assets = release["assets"]
     if not quiet:
         print("Verifying pinned CNPG, Barman, cert-manager and kind storage assets...", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        return dict(pool.map(fetch, release["assets"].items()))
+    verified = fetch_assets(
+        ((asset["url"], asset["sha256"]) for asset in assets.values()), limit=MAX_BYTES
+    )
+    return {
+        name: _kind_storage(data, release["images"]) if name == "kind-storage" else _load_yaml(data)
+        for name, data in zip(assets, verified, strict=True)
+    }
 
 
 def download_bounded(data: bytes, *, timeout: int) -> dict[str, list[dict]]:
     """Verify release assets in a subprocess bounded by `timeout`."""
-    result = subprocess.run(
-        [sys.executable, "-m", "scripts.database_assets"],
-        input=data,
-        capture_output=True,
-        timeout=timeout,
-        check=True,
+    return json.loads(
+        run_asset_worker([sys.executable, "-m", "scripts.database_assets"], data, timeout=timeout)
     )
-    return json.loads(result.stdout)
 
 
 def labels(target: DelegationTarget, release: dict | None = None) -> dict[str, str]:

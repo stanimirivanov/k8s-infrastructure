@@ -149,6 +149,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "harness/__main__.py" = "harness"
 "scripts/argocd.py" = "operational"
 "scripts/bounded_docker.py" = "worker"
+"scripts/capabilities/asset_transport.py" = "worker"
 "scripts/configuration_check.py" = "verification"
 "scripts/consumer_capacity.py" = "operational"
 "scripts/consumer_kind.py" = "operational"

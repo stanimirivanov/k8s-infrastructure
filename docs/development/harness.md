@@ -293,6 +293,36 @@ fails with uv or Helm absent from `PATH`, the harness reports the missing tool
 as incomplete evidence. Missing or invalid release bytes and failed renders
 fail the job.
 
+The four capability paths use the same Python standard-library transport.
+Capability release files still select exact upstream URLs and SHA-256 digests.
+The transport permits one HTTPS redirect from GitHub to its approved
+release-asset hosts. It streams up to 32 MiB for networking assets and 16 MiB
+per asset elsewhere, then returns bytes only after SHA-256 verification.
+At most four transfers run per request, each in a supervised subprocess.
+The default wall-clock limits are 60 seconds per transfer and 180 seconds
+per batch. Argo Workflows uses 120 seconds for its single manifest.
+Existing caller deadlines can stop the networking and database workers
+earlier, including their outstanding transfers. Networking worker output
+still uses the caller's private temporary directory.
+
+Network failures, timeouts, refused redirects, size limits and digest
+mismatches have distinct diagnostics. To diagnose a failure, check
+connectivity to the approved HTTPS hosts or compare the upstream release with
+the reviewed selection. The diagnostics omit response bodies and signed
+redirect URLs. Preview, configuration validation and `make verify` use local
+checks and fixtures and never fetch these assets.
+
+The transport adds no binary or Python package prerequisite. Python's
+blocking socket timeout requires subprocess supervision to enforce a
+wall-clock budget. curl supplies a transfer deadline, but would add a
+runtime binary and still need redirect-host and SHA-256 policy. Its
+streaming cap for responses without a length requires curl 8.4.0 or newer.
+vendir can verify pinned HTTP checksums, but would add a binary and another
+staging configuration while leaving the redirect and transfer limits to the
+caller. [Python HTTP client](https://docs.python.org/3.12/library/urllib.request.html)
+· [curl options](https://curl.se/docs/manpage.html#--max-filesize)
+· [vendir HTTP specification](https://carvel.dev/vendir/docs/v0.47.x/vendir-spec/)
+
 Run `make workflows-asset-check` from the checkout root to replay the native
 gate with the same reviewed pins and tool versions. For rollback, restore
 `run: make workflows-asset-check` in the `workflows-asset` job in

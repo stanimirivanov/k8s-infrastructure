@@ -2,6 +2,7 @@
 
 import sys
 
+from .capabilities.asset_transport import DownloadError
 from .capabilities.database import assets as _implementation
 from .capabilities.database.assets import (
     CONTROLLERS,
@@ -21,8 +22,6 @@ from .capabilities.database.assets import (
     render,
     selection,
     storage_class,
-    subprocess,
-    urlopen,
     yaml,
 )
 
@@ -44,13 +43,14 @@ __all__ = [
     "render",
     "selection",
     "storage_class",
-    "subprocess",
-    "urlopen",
     "yaml",
 ]
 
 if __name__ == "__main__":
-    download_worker()
+    try:
+        download_worker()
+    except DownloadError as error:
+        sys.exit(str(error))
 else:
     # Keep legacy and relocated imports on the same module state.
     sys.modules[__name__] = _implementation

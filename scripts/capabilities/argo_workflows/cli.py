@@ -6,16 +6,14 @@ import argparse
 import hashlib
 import json
 import re
-import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
-from urllib.request import urlopen
 
 import yaml
 
 from ... import local_kind
+from ..asset_transport import fetch_assets
 
 ROOT = Path(__file__).resolve().parents[3]
 ADDON = Path("clusters/local-kind/perfeng-local/addons/argo-workflows")
@@ -51,6 +49,10 @@ MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 def load_selection(root: Path = ROOT) -> dict[str, str]:
     """Validate the immutable upstream release selection without network access."""
     selection = json.loads((root / ADDON / "release.json").read_text(encoding="utf-8"))
+    return _validate_selection(selection)
+
+
+def _validate_selection(selection: dict[str, str]) -> dict[str, str]:
     if not isinstance(selection, dict) or set(selection) != {"version", "url", "sha256"}:
         raise ValueError("Invalid Argo Workflows release selection")
     version, url, digest = (selection[key] for key in ("version", "url", "sha256"))
@@ -92,6 +94,10 @@ def validate_manifest(data: bytes, selection: dict[str, str]) -> None:
     """Check the pinned asset's topology after its byte identity is proven."""
     if hashlib.sha256(data).hexdigest() != selection["sha256"]:
         raise ValueError("Argo Workflows manifest SHA-256 mismatch")
+    _validate_topology(data, selection)
+
+
+def _validate_topology(data: bytes, selection: dict[str, str]) -> None:
     documents = list(yaml.safe_load_all(data))
     if Counter(document.get("kind") for document in documents) != KINDS:
         raise ValueError("Argo Workflows manifest resource inventory changed")
@@ -144,19 +150,14 @@ def validate_manifest(data: bytes, selection: dict[str, str]) -> None:
 
 def download_manifest(selection: dict[str, str]) -> bytes:
     """Fetch bounded official bytes; a changed release asset cannot be applied."""
-    deadline = time.monotonic() + 120
-    chunks: list[bytes] = []
-    size = 0
-    with urlopen(selection["url"], timeout=30) as response:
-        while chunk := response.read(64 * 1024):
-            size += len(chunk)
-            if size > MAX_MANIFEST_BYTES:
-                raise ValueError("Argo Workflows manifest exceeds the reviewed size limit")
-            if time.monotonic() > deadline:
-                raise ValueError("Argo Workflows manifest download timed out")
-            chunks.append(chunk)
-    data = b"".join(chunks)
-    validate_manifest(data, selection)
+    selection = _validate_selection(selection)
+    (data,) = fetch_assets(
+        [(selection["url"], selection["sha256"])],
+        limit=MAX_MANIFEST_BYTES,
+        operation_timeout=120,
+        transfer_timeout=120,
+    )
+    _validate_topology(data, selection)
     return data
 
 
@@ -288,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(command))
             print(f"Manifest: {selection['url']} (SHA-256 {selection['sha256']})")
             print("Preview only. Add --execute to contact the selected kind cluster.")
-    except (OSError, URLError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         print(f"Local Argo Workflows error: {error}")
         return 1
     return 0

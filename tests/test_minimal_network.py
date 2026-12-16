@@ -420,15 +420,15 @@ class MinimalNetworkTests(unittest.TestCase):
         target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
         receipt = {"artifactDigest": minimal_bootstrap.source_digest()}
 
-        def timed_out(command, *, timeout, **kwargs):
+        def timed_out(command, data, *, timeout):
             self.assertGreater(timeout, 0)
             self.assertLess(timeout, 20)
             raise subprocess.TimeoutExpired(command, timeout)
 
         with (
             minimal_network.runtime.deadline(20),
-            patch.object(network_assets, "urlopen", side_effect=AssertionError("unbounded fetch")),
-            patch.object(network_assets.subprocess, "run", side_effect=timed_out) as child,
+            patch.object(network_assets, "download", side_effect=AssertionError("unbounded fetch")),
+            patch.object(network_assets, "run_asset_worker", side_effect=timed_out) as child,
             patch.object(minimal_network.runtime, "command") as provider,
             patch.object(minimal_network.network, "install_apis") as mutation,
             self.assertRaises(bootstrap_failure.Failure) as refused,
