@@ -24,7 +24,7 @@ from k8s_infrastructure_provider import assets, contains, fingerprint, reference
 from k8s_infrastructure_provider.assets import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
-assert {"render_database", "fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
+assert {"render_argo_controllers", "shared_argo_apis", "render_database", "fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
         "download_manifest", "DownloadError", "Failure"} <= set(assets.__all__)
 release = json.loads(Path("database.json").read_text())
 pin = {"kind-storage": release["assets"]["kind-storage"]}
@@ -42,6 +42,21 @@ except ValueError:
     pass
 else:
     raise AssertionError("Installed API accepted a changed controller")
+for component, workflows, namespace in (
+    ("argocd", False, "probe-gitops-system"), ("workflows", True, "probe-workflow-system")
+):
+    inputs = list(yaml.safe_load_all(Path(f"argo-{component}.yaml").read_text()))
+    params = dict(consumer="probe", namespace=namespace, workflows=workflows, minimal=True)
+    rendered = assets.render_argo_controllers(inputs, **params)
+    assert len(rendered) == len(inputs)
+    assert all(item["metadata"]["namespace"] == namespace for item in rendered)
+    inputs.remove(next(doc for doc in inputs if doc["kind"] == "Role"))
+    try:
+        assets.render_argo_controllers(inputs, **params)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Installed Argo accepted a missing Role")
 job = json.loads(Path("job.json").read_text())
 assert contains({"status": {"conditions": job["status"]["conditions"]}}, job)
 assert reference(job) == ("Job", "probe", "test")
@@ -70,7 +85,7 @@ else:
 origin = Path(sys.argv[1])
 assert all(
     Path(inspect.getfile(function)).is_relative_to(origin)
-    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets, assets.render_database)
+    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets, assets.render_database, assets.render_argo_controllers)
 )
 assert "scripts" not in sys.modules and "harness" not in sys.modules
 """
@@ -179,6 +194,31 @@ import yaml
 groups = yaml.safe_load(Path("controllers.yaml").read_text())
 params = dict(release=release, consumer="probe", minimal=True)
 assert legacy.render_database(groups, **params) == installed.render_database(groups, **params)
+inputs = list(yaml.safe_load_all(Path("argo-workflows.yaml").read_text()))
+argo = dict(consumer="probe", namespace="probe-workflow-system", workflows=True, minimal=True)
+assert legacy.render_argo_controllers(inputs, **argo) == installed.render_argo_controllers(inputs, **argo)
+base = checkout / "src/k8s_infrastructure_provider/assets/argo/base/kustomization.yaml"
+reviewed = base.read_text()
+for old, changed in (("metadata.namespace", "data.managed"), ("templateReferencing: Secure", "templateReferencing: Strict")):
+    base.write_text(reviewed.replace(old, changed))
+    try:
+        legacy.render_argo_controllers(inputs, **argo)
+    except ValueError as error:
+        assert "Argo" in str(error)
+    else:
+        raise AssertionError("Changed subject or Workflow restrictions were accepted")
+base.write_text(reviewed)
+profile = checkout / "src/k8s_infrastructure_provider/assets/argo/minimal.yaml"
+profile.write_text(profile.read_text().replace("Recreate", "RollingUpdate"))
+for failure in (ValueError, FileNotFoundError):
+    try:
+        legacy.render_argo_controllers(inputs, **argo)
+    except failure as error:
+        if failure is ValueError:
+            assert "Rendered Argo" in str(error)
+    else:
+        raise AssertionError("Installed Argo masked changed or absent staged data")
+    profile.unlink(missing_ok=True)
 overlay = checkout / "src/k8s_infrastructure_provider/assets/database/minimal.yaml"
 original = overlay.read_text()
 for change in (original.replace("[base]", "[https://example.invalid/remote]"),
@@ -263,6 +303,8 @@ class InstallablePackageTests(unittest.TestCase):
         shutil.copyfile(
             ROOT / "tests/fixtures/database-controllers.yaml", self.caller / "controllers.yaml"
         )
+        for name in ("argo-argocd.yaml", "argo-workflows.yaml"):
+            shutil.copyfile(ROOT / "tests/fixtures" / name, self.caller / name)
         (self.caller / "job.json").write_text(json.dumps(job), encoding="utf-8")
 
     def command(self, *args: str | Path, cwd: Path, environment: Path) -> None:
@@ -406,6 +448,10 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/__init__.py",
                     "k8s_infrastructure_provider/assets/__init__.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/assets/_argo.py",
+                    "k8s_infrastructure_provider/assets/_kustomize.py",
+                    "k8s_infrastructure_provider/assets/argo/base/kustomization.yaml",
+                    "k8s_infrastructure_provider/assets/argo/minimal.yaml",
                     "k8s_infrastructure_provider/assets/_database.py",
                     "k8s_infrastructure_provider/assets/database/base/kustomization.yaml",
                     "k8s_infrastructure_provider/assets/database/minimal.yaml",

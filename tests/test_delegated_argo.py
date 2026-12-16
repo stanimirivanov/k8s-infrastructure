@@ -53,7 +53,7 @@ def fixture_workflow_crd() -> dict:
 
 
 def fixture_assets() -> dict[str, list[dict]]:
-    """Small synthetic upstream topology; never substitutes for SHA-pinned asset checks."""
+    """Reviewed namespaced releases with a reduced shared schema for admission tests."""
     crds = [
         fixture_workflow_crd()
         if name == "workflows.argoproj.io"
@@ -69,55 +69,33 @@ def fixture_assets() -> dict[str, list[dict]]:
         )
     ]
 
-    def deployment(name: str, kind: str = "Deployment") -> dict:
-        return resource(
-            kind,
-            name,
-            "upstream",
-            spec={
-                "template": {"spec": {"containers": [{"name": name, "image": "official:reviewed"}]}}
-            },
+    for crd in [*crds, *cd_crds]:
+        crd["apiVersion"] = "apiextensions.k8s.io/v1"
+        crd["spec"]["scope"] = (
+            "Cluster"
+            if crd["metadata"]["name"] == "clusterworkflowtemplates.argoproj.io"
+            else "Namespaced"
         )
 
-    cd = [
-        deployment(name)
-        for name in (
-            "argocd-applicationset-controller",
-            "argocd-dex-server",
-            "argocd-notifications-controller",
-            "argocd-redis",
-            "argocd-repo-server",
-            "argocd-server",
+    def namespaced(key):
+        path = Path(__file__).parent / "fixtures" / f"argo-{key}.yaml"
+        return list(
+            yaml.load_all(path.read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
         )
-    ]
-    cd += [deployment("argocd-application-controller", "StatefulSet")]
-    cd += [resource("ConfigMap", name, "upstream") for name in ("argocd-cm", "argocd-rbac-cm")]
-    wf = [
-        *crds,
-        resource("PriorityClass", "workflow-controller", None, value=1000),
-        deployment("workflow-controller"),
-        deployment("argo-server"),
-        resource("ConfigMap", "workflow-controller-configmap", "upstream"),
-    ]
-    wf += [
-        resource(
-            "Role",
-            name,
-            "upstream",
-            rules=[
-                {
-                    "apiGroups": ["argoproj.io"],
-                    "resources": ["workflows"],
-                    "verbs": ["get", "list", "watch"],
-                }
-            ],
-        )
-        for name in ("argo-role", "argo-server-role")
-    ]
+
     return {
-        "argocd": cd,
+        "argocd": namespaced("argocd"),
         "argocd-apis": [*cd_crds, resource("ClusterRoleBinding", "must-never-apply", None)],
-        "workflows": wf,
+        "workflows": [
+            *crds,
+            {
+                "apiVersion": "scheduling.k8s.io/v1",
+                "kind": "PriorityClass",
+                "metadata": {"name": "workflow-controller"},
+                "value": 1_000_000,
+            },
+            *namespaced("workflows"),
+        ],
     }
 
 
@@ -340,7 +318,7 @@ class DelegatedArgoTests(unittest.TestCase):
         maps = {
             item["metadata"]["name"]: item["data"]
             for item in documents
-            if item["kind"] == "ConfigMap"
+            if item["kind"] == "ConfigMap" and "data" in item
         }
         self.assertEqual(
             maps["argocd-cm"]["application.sync.requireOverridePrivilegeForRevisionSync"], "true"

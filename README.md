@@ -94,7 +94,7 @@ Prerequisites:
 - [uv](https://docs.astral.sh/uv/);
 - GNU Make for the convenience command surface.
 - Helm v4.1.4 for offline resource-metrics linting and rendering.
-- kubectl v1.35.0 on PATH for [offline database overlays](docs/database-and-storage.md#controller-overlays).
+- kubectl v1.35.0 on PATH for [database](docs/database-and-storage.md#controller-overlays) and [delegated Argo](docs/delegated-argo.md#offline-controller-rendering) overlays.
 
 Install the locked development environment and run the offline inner loop:
 

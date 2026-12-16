@@ -400,9 +400,7 @@ def qualify_workflows(target: QualificationTarget) -> dict:
     )
     selected = argo_config.selection()["workflows"]
     manifest = argo_config.parse_asset(workflows.download_manifest(selected), selected)
-    shared = [
-        item for item in manifest if item["kind"] in {"CustomResourceDefinition", "PriorityClass"}
-    ]
+    shared = argo_render.shared_argo_apis(manifest, workflows=True)
     for item in shared:
         item["metadata"].setdefault("labels", {}).update(
             argo_config.labels(delegation, shared=True)

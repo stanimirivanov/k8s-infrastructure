@@ -14,42 +14,13 @@ from scripts.local_kind import CommandFailure
 from scripts.providers.local_kind.minimal_demo.argo import fence as minimal_argo_fence
 from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
 
-IMAGES = {
-    "argocd-dex-server": ("dex", "ghcr.io/dexidp/dex:v2.45.1", "copyutil"),
-    "argocd-redis": ("redis", "public.ecr.aws/docker/library/redis:8.2.3-alpine", "secret-init"),
-    "argocd-repo-server": ("argocd-repo-server", "quay.io/argoproj/argocd:v3.5.2", "copyutil"),
-    "argo-server": ("argo-server", "quay.io/argoproj/argocli:v4.1.5", None),
-    "workflow-controller": (
-        "workflow-controller",
-        "quay.io/argoproj/workflow-controller:v4.1.5",
-        None,
-    ),
-}
-
-
-def reviewed_fixture() -> dict:
-    assets = fixture_assets()
-    for group in ("argocd", "workflows"):
-        for obj in assets[group]:
-            if obj["kind"] not in {"Deployment", "StatefulSet"}:
-                continue
-            name = obj["metadata"]["name"]
-            container, image, init = IMAGES.get(
-                name, (name, "quay.io/argoproj/argocd:v3.5.2", None)
-            )
-            spec = obj["spec"]["template"]["spec"]
-            spec["containers"] = [{"name": container, "image": image}]
-            if init:
-                spec["initContainers"] = [{"name": init, "image": "quay.io/argoproj/argocd:v3.5.2"}]
-    return assets
-
 
 class MinimalArgoAssetTests(unittest.TestCase):
     def test_minimal_render_pins_and_bounds_the_exact_controllers_and_leaves_legacy_alone(self):
         from scripts.providers.local_kind.minimal_demo.argo.assets import controller_documents
 
         delegation = Delegation("qual-argo", ("qual-argo-apps",), ("release",))
-        assets = reviewed_fixture()
+        assets = fixture_assets()
         shared, legacy = render(delegation, assets, networking=True)
         minimal_shared, rendered = render(delegation, assets, networking=True, minimal=True)
         self.assertEqual(minimal_shared, shared)
@@ -87,9 +58,11 @@ class MinimalArgoAssetTests(unittest.TestCase):
     def test_minimal_render_refuses_unreviewed_initializer_and_extra_workloads(self):
         delegation = Delegation("qual-argo", ("qual-argo-apps",), ("release",))
         for change in ("initializer", "workload"):
-            assets = reviewed_fixture()
+            assets = fixture_assets()
             redis = next(
-                obj for obj in assets["argocd"] if obj["metadata"]["name"] == "argocd-redis"
+                obj
+                for obj in assets["argocd"]
+                if obj["kind"] == "Deployment" and obj["metadata"]["name"] == "argocd-redis"
             )
             if change == "initializer":
                 redis["spec"]["template"]["spec"]["initContainers"][0]["name"] = "unreviewed"
@@ -100,7 +73,7 @@ class MinimalArgoAssetTests(unittest.TestCase):
 
     def test_workflow_fence_is_closed_at_install_and_matches_only_its_namespace(self):
         delegation = Delegation("qual-argo", ("qual-argo-apps",), ("release",))
-        _, docs = render(delegation, reviewed_fixture(), minimal=True)
+        _, docs = render(delegation, fixture_assets(), minimal=True)
         gate = next(item for item in docs if item["metadata"]["name"] == "argo-lifecycle-fence")
         self.assertEqual(gate["metadata"]["namespace"], delegation.controllers)
         self.assertEqual(gate["data"], {"mode": "closed"})

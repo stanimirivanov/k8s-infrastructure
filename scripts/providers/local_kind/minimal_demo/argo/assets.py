@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import yaml
-
 from .....capabilities.delegated_argo.config import Delegation
-from .....capabilities.network.resources import resources
 from .....kube.objects import reference
 
 ARGO = "quay.io/argoproj/argocd:v3.5.2"
@@ -26,17 +23,17 @@ IMAGES = {
 }
 
 # Start dependencies first and restore consumer desired-state controllers last.
-CONTROLLERS = {
-    "argocd-redis": ("redis", REDIS, "secret-init"),
-    "argocd-repo-server": ("argocd-repo-server", ARGO, "copyutil"),
-    "argocd-dex-server": ("dex", DEX, "copyutil"),
-    "argocd-server": ("argocd-server", ARGO, None),
-    "argocd-notifications-controller": ("argocd-notifications-controller", ARGO, None),
-    "workflow-controller": ("workflow-controller", WORKFLOW, None),
-    "argo-server": ("argo-server", CLI, None),
-    "argocd-applicationset-controller": ("argocd-applicationset-controller", ARGO, None),
-    "argocd-application-controller": ("argocd-application-controller", ARGO, None),
-}
+CONTROLLERS = (
+    "argocd-redis",
+    "argocd-repo-server",
+    "argocd-dex-server",
+    "argocd-server",
+    "argocd-notifications-controller",
+    "workflow-controller",
+    "argo-server",
+    "argocd-applicationset-controller",
+    "argocd-application-controller",
+)
 
 
 def selection() -> dict[str, str]:
@@ -65,46 +62,3 @@ def controller_documents(delegation: Delegation, documents: list[dict]) -> list[
     if len(workloads) != len(expected) or indexed.keys() != set(expected):
         raise ValueError("Minimal-demo Argo workload inventory differs from reviewed releases")
     return [indexed[key] for key in expected]
-
-
-def bound_controllers(delegation: Delegation, documents: list[dict]) -> None:
-    pins = selection()
-    for item in controller_documents(delegation, documents):
-        spec = item["spec"]
-        pod = spec["template"]["spec"]
-        main_name, image, init_name = CONTROLLERS[item["metadata"]["name"]]
-        main, init = pod["containers"], pod.get("initContainers", [])
-        wanted_init = [(init_name, ARGO)] if init_name else []
-        if (
-            [(c["name"], c["image"]) for c in main] != [(main_name, image)]
-            or [(c["name"], c["image"]) for c in init] != wanted_init
-            or pod.get("ephemeralContainers")
-            or any(c.get("restartPolicy") for c in init)
-            or spec.get("replicas", 1) != 1
-        ):
-            raise ValueError("Minimal-demo Argo container inventory differs from reviewed releases")
-        spec["replicas"] = 1
-        if item["kind"] == "Deployment":
-            spec["strategy"] = {"type": "Recreate"}
-        main[0].update(
-            image=pins[image], imagePullPolicy="Never", resources=resources(50, 500, 64, 384)
-        )
-        for container in init:
-            container.update(
-                image=pins[ARGO], imagePullPolicy="Never", resources=resources(50, 500, 384, 384)
-            )
-
-    config = next(
-        (
-            item
-            for item in documents
-            if reference(item)
-            == ("ConfigMap", "workflow-controller-configmap", delegation.controllers)
-        ),
-        None,
-    )
-    if config is None:
-        raise ValueError("Minimal-demo Argo Workflow controller configuration is missing")
-    config["data"]["executor"] = yaml.safe_dump(
-        {"image": pins[EXECUTOR], "imagePullPolicy": "Never"}
-    )
