@@ -77,6 +77,12 @@ such as `raise SystemExit(main())` go in `inventory.python`. Also use
 `inventory.executable` for files with executable mode in the index or working
 tree. Register named Make rules and Just recipes and aliases by file and name.
 The two legacy Python adapters are already registered in `compatibility`.
+Review [the operator inventory](../docs/development/scripts-refactor.md#operator-inventory)
+before changing a route. Register the target of an alias as `alias TARGET`.
+Keep canonical module names in `inventory.routes` and sourced shell libraries
+in `inventory.shell`. Review the actual shell fences or launcher generator
+diff before copying the reported SHA-256 into `inventory.runbook` or
+`inventory.generated`. Never execute Markdown to regenerate the inventory.
 
 Register each workflow step by file, job, and step ID or name. For an unnamed
 step the inventory uses the action name or first command line. Register local

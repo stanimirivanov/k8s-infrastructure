@@ -148,7 +148,10 @@ def run_check(
                 _report(check_id, check, "harness/manifest.toml", error)
             return 1
         try:
-            findings = inventory_findings(root, manifest["inventory"], manifest["compatibility"])
+            findings, summary = inventory_findings(
+                root, manifest["inventory"], manifest["compatibility"]
+            )
+            print(summary)
         except InventoryUnavailable as error:
             _report(check_id, check, ".", f"incomplete: {error}. {check['prerequisites']}")
             return 2
