@@ -26,7 +26,11 @@ class AssetDownloadTests(unittest.TestCase):
         release = network.selection()
         selected = {
             "scripts.network": [release["cilium"], release["gateway"], *release["ciliumCRDs"]],
-            "scripts.database": database.selection()["assets"].values(),
+            "scripts.database": [
+                asset
+                for name, asset in database.selection()["assets"].items()
+                if name != "kind-storage"
+            ],
             "scripts.delegated_argo": delegated_argo.selection().values(),
             "scripts.workflows": [workflows.load_selection()],
         }

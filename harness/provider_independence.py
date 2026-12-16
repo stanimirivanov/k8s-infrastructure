@@ -249,10 +249,12 @@ def _check_committed_sources(
     missing = [
         os.fsdecode(path)
         for path in tree.stdout.split(b"\0")
-        if path.endswith(b".py") and not (source / os.fsdecode(path)).is_file()
+        if (path.endswith(b".py") or path.startswith(b"src/"))
+        and not (source / os.fsdecode(path)).is_file()
     ]
     for path in missing:
-        print(f"{path}: committed Python source missing from archive", file=sys.stderr)
+        kind = "Python source" if path.endswith(".py") else "provider data"
+        print(f"{path}: committed {kind} missing from archive", file=sys.stderr)
     return int(bool(missing))
 
 

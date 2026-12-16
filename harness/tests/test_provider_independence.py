@@ -210,6 +210,14 @@ class ProviderIndependenceTests(TestCase):
         for path in paths:
             self.assertIn(f"{path}: committed Python source missing from archive", stderr)
 
+    def test_refuses_omitted_provider_package_data(self) -> None:
+        path = "src/k8s_infrastructure_provider/assets/kind-storage.yaml"
+        self.write(".gitattributes", f"{path} export-ignore\n")
+        self.write(path, "kind: Deployment\n")
+        status, _, stderr = self.check_archive()
+        self.assertEqual(status, 1)
+        self.assertIn(path, stderr)
+
     def test_rejects_a_changed_digest_before_running_native_tests(self) -> None:
         self.write(
             "scripts/minimal_bootstrap.py",

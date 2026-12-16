@@ -45,7 +45,12 @@ def install():
 
 def environment(directory, mode=""):
     (directory / "sitecustomize.py").write_text(
-        "from tests.fixtures.asset_http import install\ninstall()\n", encoding="utf-8"
+        "try:\n"
+        "    from tests.fixtures.asset_http import install\n"
+        "    install()\n"
+        "except Exception as error:\n"
+        "    raise SystemExit('offline HTTP fixture unavailable') from error\n",
+        encoding="utf-8",
     )
     return patch.dict(
         os.environ,
@@ -86,19 +91,20 @@ def stage_network(directory, selection, gateway_names):
 
 
 def stage_database(directory, selection):
+    import yaml
+
     expected = {
         name: [{"kind": "ConfigMap", "metadata": {"name": name}}] for name in selection["assets"]
     }
     asset_files = {}
     for name, documents in expected.items():
-        content = json.dumps(documents[0]).encode()
         if name == "kind-storage":
-            images = selection["images"]
-            provisioner = images["kind-provisioner"].split("@")[0]
-            helper = images["kind-helper"].split("@")[0]
-            prefix = f"{provisioner}\n{helper}\nconst defaultStorageManifest = `\n"
-            content = prefix.encode() + content + b"\n`\n"
-        asset_files[name] = stage(directory, selection["assets"][name], content)
+            reference = ROOT / "src/k8s_infrastructure_provider/assets/kind-storage.yaml"
+            expected[name] = list(yaml.safe_load_all(reference.read_bytes()))
+        else:
+            asset_files[name] = stage(
+                directory, selection["assets"][name], json.dumps(documents[0]).encode()
+            )
 
     return asset_files, expected
 

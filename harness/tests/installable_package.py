@@ -26,6 +26,9 @@ from k8s_infrastructure_qualification import assert_job_completed
 
 assert {"fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
         "download_manifest", "DownloadError", "Failure"} <= set(assets.__all__)
+release = json.loads(Path("database.json").read_text())
+pin = {"kind-storage": release["assets"]["kind-storage"]}
+assert len(assets.database_assets(pin, release["images"], quiet=True)["kind-storage"]) == 9
 job = json.loads(Path("job.json").read_text())
 assert contains({"status": {"conditions": job["status"]["conditions"]}}, job)
 assert reference(job) == ("Job", "probe", "test")
@@ -136,6 +139,7 @@ def stage_asset_cases(directory: Path) -> None:
 
 
 REVIEWED_PROBE = """
+import json
 import sys
 from pathlib import Path
 
@@ -153,6 +157,23 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
 assert assets.network_assets is legacy.network_assets
+
+release = json.loads(Path("database.json").read_text())
+pin = {"kind-storage": release["assets"]["kind-storage"]}
+expected = installed.database_assets(pin, release["images"], quiet=True)
+assert legacy.database_assets(pin, release["images"], quiet=True) == expected
+resource = checkout / "src/k8s_infrastructure_provider/assets/kind-storage.yaml"
+resource.write_bytes(resource.read_bytes() + b"---\\nkind: Deployment\\n")
+for failure in (ValueError, FileNotFoundError):
+    try:
+        legacy.database_assets(pin, release["images"], quiet=True)
+    except failure as error:
+        if failure is ValueError:
+            assert "SHA-256" in str(error)
+    else:
+        raise AssertionError("Installed data masked invalid reviewed storage")
+    resource.unlink(missing_ok=True)
+assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
@@ -200,6 +221,10 @@ class InstallablePackageTests(unittest.TestCase):
             "metadata": {"name": "probe", "namespace": "test"},
             "status": {"conditions": [{"type": "Complete", "status": "True"}]},
         }
+        shutil.copyfile(
+            ROOT / "clusters/local-kind/isolated-network-local/database/releases.json",
+            self.caller / "database.json",
+        )
         (self.caller / "job.json").write_text(json.dumps(job), encoding="utf-8")
 
     def command(self, *args: str | Path, cwd: Path, environment: Path) -> None:
@@ -244,15 +269,10 @@ class InstallablePackageTests(unittest.TestCase):
         )
 
     def check_reviewed_transport(self, environment: Path) -> None:
+        from src.k8s_infrastructure_provider.assets import SOURCE_PATHS
+
         reviewed = self.root / "reviewed"
-        for name in (
-            "src/__init__.py",
-            "src/k8s_infrastructure_provider/__init__.py",
-            "src/k8s_infrastructure_provider/assets/__init__.py",
-            "src/k8s_infrastructure_provider/assets/_transport.py",
-            "src/k8s_infrastructure_provider/assets/_manifests.py",
-            "src/k8s_infrastructure_provider/assets/_workflows.py",
-        ):
+        for name in SOURCE_PATHS:
             destination = reviewed / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
@@ -351,6 +371,7 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_manifests.py",
                     "k8s_infrastructure_provider/assets/_transport.py",
                     "k8s_infrastructure_provider/assets/_workflows.py",
+                    "k8s_infrastructure_provider/assets/kind-storage.yaml",
                     "k8s_infrastructure_provider/py.typed",
                     "k8s_infrastructure_qualification/__init__.py",
                     "k8s_infrastructure_qualification/_jobs.py",

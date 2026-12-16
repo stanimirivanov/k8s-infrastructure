@@ -399,6 +399,7 @@ _kind = "operational"
 "scripts/workflows.py" = "scripts.capabilities.argo_workflows.cli"
 
 [inventory.runbook]
+"docs/development/dependency-policy.md" = "45cd9d77c4162a70f7c947295b9ba3c4c33d28e4e45f894a60bc78d28815966d"
 "CONTRIBUTING.md" = "3e57015c1306d0905acb69c326beae636a1d32a1481f0290ec8c9a6ae4590bd2"
 "README.md" = "3e57015c1306d0905acb69c326beae636a1d32a1481f0290ec8c9a6ae4590bd2"
 "docs/capacity-qualification.md" = "af1416740ad99e092a6ce1139333fe2450aa87de5bf35c27f03110771e939cc6"
