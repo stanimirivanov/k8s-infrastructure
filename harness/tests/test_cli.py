@@ -1,4 +1,4 @@
-"""Test harness commands without site packages."""
+"""Test isolated harness command invocations."""
 
 import json
 import os
@@ -37,10 +37,15 @@ class HarnessCommandTests(TestCase):
         )
 
     def python(
-        self, *arguments: str, cwd: Path | None = None, env: dict[str, str] | None = None
+        self,
+        *arguments: str,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+        use_locked_dependencies: bool = False,
     ) -> subprocess.CompletedProcess[str]:
+        site_option = "-s" if use_locked_dependencies else "-S"
         return subprocess.run(
-            [sys.executable, "-E", "-S", "-X", "utf8", *arguments],
+            [sys.executable, "-B", "-E", site_option, "-X", "utf8", *arguments],
             cwd=cwd or self.checkout,
             env=env,
             capture_output=True,
@@ -492,14 +497,16 @@ class HarnessCommandTests(TestCase):
             with self.subTest(exit_code=exit_code):
                 document.write_text(text, encoding="utf-8")
                 for command in (
-                    self.python("-m", "scripts.check_docs"),
-                    self.python(str(executable), cwd=outside),
+                    self.python("-m", "scripts.check_docs", use_locked_dependencies=True),
+                    self.python(str(executable), cwd=outside, use_locked_dependencies=True),
                 ):
                     self.assertEqual(
                         (command.returncode, command.stdout, command.stderr),
                         (exit_code, stdout, ""),
                     )
-                harness = self.python("-m", "harness", "check", "markdown-links")
+                harness = self.python(
+                    "-m", "harness", "check", "markdown-links", use_locked_dependencies=True
+                )
                 self.assertEqual(harness.returncode, exit_code, harness.stderr)
                 self.assertEqual(harness.stdout, stdout)
                 if exit_code:
@@ -535,13 +542,25 @@ class HarnessCommandTests(TestCase):
                     encoding="utf-8",
                 )
                 legacy = self.python(
-                    "-m", "scripts.repository_policy", "--pr-event", cwd=ROOT, env=env
+                    "-m",
+                    "scripts.repository_policy",
+                    "--pr-event",
+                    cwd=ROOT,
+                    env=env,
+                    use_locked_dependencies=True,
                 )
                 self.assertEqual(
                     (legacy.returncode, legacy.stdout, legacy.stderr), (exit_code, stdout, "")
                 )
                 harness = self.python(
-                    "-m", "harness", "check", "repository-policy", "--pr-event", cwd=ROOT, env=env
+                    "-m",
+                    "harness",
+                    "check",
+                    "repository-policy",
+                    "--pr-event",
+                    cwd=ROOT,
+                    env=env,
+                    use_locked_dependencies=True,
                 )
                 self.assertEqual(
                     (harness.returncode, harness.stdout, harness.stderr),
@@ -549,7 +568,7 @@ class HarnessCommandTests(TestCase):
                 )
 
     def test_manifest_lint_validates_guide_and_remediation_pairings(self) -> None:
-        valid = self.python("-m", "harness", "lint", cwd=ROOT)
+        valid = self.python("-m", "harness", "lint", cwd=ROOT, use_locked_dependencies=True)
         self.assertEqual(valid.returncode, 0, valid.stderr)
 
         path = self.checkout / "harness/manifest.toml"
@@ -561,7 +580,7 @@ class HarnessCommandTests(TestCase):
             encoding="utf-8",
         )
         (self.checkout / "harness/README.md").write_text("# Harness\n", encoding="utf-8")
-        invalid = self.python("-m", "harness", "lint")
+        invalid = self.python("-m", "harness", "lint", use_locked_dependencies=True)
         self.assertEqual(invalid.returncode, 1, invalid.stderr)
         self.assertIn("markdown-links: guide: missing file 'docs/missing.md'", invalid.stderr)
         self.assertIn(

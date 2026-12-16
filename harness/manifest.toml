@@ -28,7 +28,7 @@ stages = ["commit", "pr", "drift"]
 dispatch = "harness.check_docs"
 guide = "docs/development/harness.md#check-contracts"
 remediation = "harness/README.md#repair-markdown-links"
-prerequisites = "Python 3.12 or newer"
+prerequisites = "Locked Python environment"
 fix = "Repair the local paths or heading anchors in the reported Markdown files."
 blocking = true
 
@@ -39,7 +39,7 @@ stages = ["commit", "pr", "pr-metadata", "drift"]
 dispatch = "harness.repository_policy"
 guide = "docs/development/harness.md#check-contracts"
 remediation = "harness/README.md#repair-repository-policy-violations"
-prerequisites = "Python 3.12 or newer. With --pr-event, set GITHUB_EVENT_PATH to a local GitHub event JSON file."
+prerequisites = "Locked Python environment. With --pr-event, set GITHUB_EVENT_PATH to a local GitHub event JSON file."
 fix = "Address the repository or event rule in the native diagnostic."
 blocking = true
 
@@ -50,7 +50,7 @@ stages = ["commit"]
 dispatch = "manifest-lint"
 guide = "docs/development/harness.md#extending-the-harness"
 remediation = "harness/README.md#repair-manual-stage-failures"
-prerequisites = "Python 3.12 or newer"
+prerequisites = "Locked Python environment"
 fix = "Correct the manifest entry and its referenced paths or headings."
 blocking = true
 
@@ -61,7 +61,7 @@ stages = ["commit"]
 dispatch = "focused-unittest"
 guide = "docs/development/harness.md#manual-stages"
 remediation = "harness/README.md#repair-manual-stage-failures"
-prerequisites = "Python 3.12 or newer"
+prerequisites = "Locked Python environment"
 path = "harness/tests"
 fix = "Resolve the failing behavior or fixture named in the unittest output."
 blocking = true
@@ -179,7 +179,8 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 "drift / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
 "drift / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "drift / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
-"drift / Report dependency and documentation drift" = { kind = "harness", command = "exec python -m harness stage drift", sha256 = "8217f84c92a2c9730a72fc227411694b07e5d9285d42d89a0e4c8155476dc665" }
+"drift / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
+"drift / Report dependency and documentation drift" = { kind = "harness", command = "uv run --locked --offline python -m harness stage drift", sha256 = "2487b48336dbb35202b4582c072c69706a845e471c85c20f5d90cc0ed2d9ee36" }
 
 [inventory.ci.".github/actions/setup-pinned-opentofu/action.yml"]
 "composite / Install OpenTofu 1.13.10" = { kind = "declarative", command = "opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4", sha256 = "88f8169f138ad905c35065ee164002e6833c582c79fda9f586ea5cf98d5cae23" }
@@ -212,7 +213,9 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 [inventory.ci.".github/workflows/pr-metadata.yml"]
 "issue-linked-pr-metadata / Check out the trusted base revision" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "b6115cf160e58528e7af6a3d16c05bfb33759a4514be86de8a766ddc22f43725" }
 "issue-linked-pr-metadata / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
-"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "python -m harness check repository-policy --pr-event", sha256 = "beca0cab2f2380a2efaf2f54090a105a4643a4b08c3cf78006ef500525d81d62" }
+"issue-linked-pr-metadata / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "87ada16693e1d296897433e560fe9d71bceaafc53c3f650d1a94eaa3b78ed65e" }
+"issue-linked-pr-metadata / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
+"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "uv run --locked --offline python -m harness check repository-policy --pr-event", sha256 = "178b0f6b342ec8ad669e9642b77aa92b658c48c2039e9a22fad02ef899db2075" }
 
 [inventory.ci.".github/workflows/validate.yml"]
 "validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }

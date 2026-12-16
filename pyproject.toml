@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 dependencies = ["PyYAML>=6.0.3,<7", "cryptography>=50.0.2,<51"]
 
 [dependency-groups]
-dev = ["ruff>=0.16.4,<0.17", "ty>=0.0.1,<1", "types-PyYAML"]
+dev = ["markdown-it-py>=4.3,<5", "ruff>=0.16.4,<0.17", "ty>=0.0.1,<1", "types-PyYAML"]
 
 [tool.uv]
 package = false

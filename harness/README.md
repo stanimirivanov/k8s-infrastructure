@@ -8,16 +8,17 @@
 - Use the check's native output and the remediation sections below to diagnose
   failures.
 
-Run these commands from the checkout root with Python 3.12 or newer. Discovery,
-manifest lint, Markdown links, and repository policy use the standard library.
+Run these commands from the checkout root. Discovery uses the Python standard
+library. Run manifest lint, Markdown links, and repository policy in the locked
+Python environment after `make bootstrap`.
 
 ```sh
 python -m harness list
 python -m harness explain repository-policy
-python -m harness lint
-python -m harness check markdown-links
-python -m harness check repository-policy
-GITHUB_EVENT_PATH=/absolute/path/to/event.json python -m harness check repository-policy --pr-event
+uv run --locked --offline python -m harness lint
+uv run --locked --offline python -m harness check markdown-links
+uv run --locked --offline python -m harness check repository-policy
+GITHUB_EVENT_PATH=/absolute/path/to/event.json uv run --locked --offline python -m harness check repository-policy --pr-event
 python -m harness check supply-chain
 uv run --locked --offline python -m harness check pr-quality
 python -m harness check workflows-asset
@@ -38,8 +39,8 @@ from the checkout root when verifying the provider alone, including in a
 source archive with the harness removed.
 
 The legacy `python -m scripts.check_docs` and
-`python -m scripts.repository_policy` commands remain available.
-Run `python /absolute/path/to/scripts/check_docs.py` to check the repository
+`python -m scripts.repository_policy` commands remain available in the locked
+environment. Run `python /absolute/path/to/scripts/check_docs.py` to check the repository
 containing the script from any working directory.
 
 ## Repair Markdown links
@@ -47,7 +48,7 @@ containing the script from any working directory.
 Use the path in the diagnostic to find the link. Repair its destination
 relative to the document, or match its fragment to the destination heading.
 Keep local destinations within the checkout. Rerun
-`python -m harness check markdown-links`.
+`uv run --locked --offline python -m harness check markdown-links`.
 
 ## Repair repository policy violations
 

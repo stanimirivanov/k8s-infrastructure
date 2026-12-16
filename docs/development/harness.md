@@ -33,9 +33,9 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `python3 -m harness check kind-plan` | Runs `make kind-plan-check` in the dedicated offline hosted job. See the [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate) for the pinned Just binary and reviewed fixtures. |
 | Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
-| PR metadata | `python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` from the trusted base checkout. Uses only the Python standard library. |
+| PR metadata | `uv run --locked --offline python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` using the trusted base checkout and its locked Python environment. |
 | Supply chain | `python -m harness check supply-chain` | Runs `make supply-chain` in the dedicated hosted job. Requires Make, pinned uv, and current advisory data, which may need network access. |
-| Scheduled drift | `python -m harness stage drift` | Repeats documentation and supply-chain checks with distinct findings and incomplete outcomes. See [scheduled drift](#scheduled-drift). |
+| Scheduled drift | `uv run --locked --offline python -m harness stage drift` | Repeats documentation and supply-chain checks with distinct findings and incomplete outcomes. See [scheduled drift](#scheduled-drift). |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
 | Release assets | `python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires Helm v4.1.4 and HTTPS access to the approved upstream assets. |
@@ -224,10 +224,10 @@ supply-chain checks. Read each check's diagnostics in the run log.
   advisory-service diagnostic and rerun. The stage still reports other
   results, including documentation findings.
 
-Replay from an ordinary checkout with Python 3.12.14, Make, and uv 0.12.5
-using `python -m harness stage drift`. The audit queries OSV when current
-advisory data is missing from the local cache. A checkout or tool-install
-failure appears in the hosted setup step before the stage starts.
+After `make bootstrap`, replay from a checkout with Python 3.12.14, Make, and
+uv 0.12.5 using `uv run --locked --offline python -m harness stage drift`. The
+audit queries OSV when advisory data is missing from the local cache. A checkout
+or tool-install failure appears in the hosted setup step before the stage starts.
 
 To roll back the trigger, disable **Deterministic drift** in Actions or
 remove its schedule and dispatch through a PR. The individual
@@ -296,6 +296,11 @@ local Markdown destinations and anchors, required summaries, issue and pull
 request templates, and ADR numbering and indexing. It does not prescribe a
 GitHub Action reference style, resolve remote links, or infer infrastructure
 health. Regression tests cover accepted and rejected states.
+
+`harness.check_docs.shell_fences` returns the text and line range of each shell
+fence for inventory callers. Pass a document role of example, archived, or
+operation. A fence can override it with an info string such as `bash example`.
+
 The setup-uv action intentionally retains its reviewed commit hash as the owner's
 explicit exception to the general major-version action preference.
 
@@ -305,8 +310,8 @@ branches follow the selected skill without a repository-specific syntax.
 Dependabot is exempt from the issue link requirement.
 
 To replay the job, check out its exact trusted base SHA and set
-`GITHUB_EVENT_PATH` to a local event JSON file. From the checkout root, run the
-command in the `Validate pull request event` step of
+`GITHUB_EVENT_PATH` to a local event JSON file. Follow the setup steps at that
+revision and run the `Validate pull request event` step of
 [`.github/workflows/pr-metadata.yml`](../../.github/workflows/pr-metadata.yml)
 at that SHA. The pre-migration workflow uses
 `python -m scripts.repository_policy --pr-event`, and the migrated workflow uses
