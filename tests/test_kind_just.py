@@ -2180,9 +2180,10 @@ class RegisteredKindTests(RegisteredKindFixture):
             "clusters/local-kind/isolated-network-local/database/releases.json",
             "src/__init__.py",
             "src/k8s_infrastructure_provider/__init__.py",
-            "src/k8s_infrastructure_provider/asset_manifests.py",
-            "src/k8s_infrastructure_provider/asset_transport.py",
-            "src/k8s_infrastructure_provider/workflows_assets.py",
+            "src/k8s_infrastructure_provider/assets/__init__.py",
+            "src/k8s_infrastructure_provider/assets/_manifests.py",
+            "src/k8s_infrastructure_provider/assets/_transport.py",
+            "src/k8s_infrastructure_provider/assets/_workflows.py",
         ):
             destination = self.provider / name
             destination.parent.mkdir(exist_ok=True, parents=True)
@@ -2339,10 +2340,10 @@ exec /usr/bin/cat "$@"
         # Use a local module that performs no Kubernetes operations. The drift is
         # introduced by the dependency launcher after the clean-HEAD check.
         _, arguments = self.applied_delegation_target(
-            """from src.k8s_infrastructure_provider.asset_transport import fetch_assets
+            """from src.k8s_infrastructure_provider.assets import fetch_assets
 
 def registered_main(*args):
-    assert fetch_assets.__code__.co_filename.endswith("/src/k8s_infrastructure_provider/asset_transport.py")
+    assert fetch_assets.__code__.co_filename.endswith("/src/k8s_infrastructure_provider/assets/_transport.py")
     print('{"source":"reviewed"}')
     return 0
 """
@@ -2367,7 +2368,7 @@ exec "$@"
 """,
         )
         attributes = self.provider / ".git/info/attributes"
-        for path in ("src/k8s_infrastructure_provider/asset_transport.py", DELEGATION_CLI):
+        for path in ("src/k8s_infrastructure_provider/assets/_transport.py", DELEGATION_CLI):
             with self.subTest(path=path):
                 attributes.write_text(f"{path} export-ignore\n")
                 refused = self.operation("bash", *arguments)

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.k8s_infrastructure_provider.asset_manifests import (
+from src.k8s_infrastructure_provider.assets import (
     MANIFEST_MAX_BYTES,
     delegated_argo_assets,
     parse_delegated_asset,

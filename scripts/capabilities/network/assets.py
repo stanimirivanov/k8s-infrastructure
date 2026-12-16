@@ -14,10 +14,10 @@ from pathlib import Path
 
 import yaml
 
-from src.k8s_infrastructure_provider.asset_manifests import (
+from src.k8s_infrastructure_provider.assets import (
     GATEWAY_CRDS as GATEWAY_CRDS,
 )
-from src.k8s_infrastructure_provider.asset_manifests import (
+from src.k8s_infrastructure_provider.assets import (
     NETWORK_MAX_BYTES,
     network_assets,
     network_worker_output,

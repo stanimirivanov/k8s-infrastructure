@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from src.k8s_infrastructure_provider.asset_transport import worker_entry
+from src.k8s_infrastructure_provider.assets import worker_entry
 
 from .capabilities.network import assets as _implementation
 from .capabilities.network.assets import (

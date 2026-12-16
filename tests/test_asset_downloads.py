@@ -12,7 +12,7 @@ from scripts.capabilities.argo_workflows import cli as workflows
 from scripts.capabilities.database import assets as database
 from scripts.capabilities.delegated_argo import config as delegated_argo
 from scripts.capabilities.network import assets as network
-from src.k8s_infrastructure_provider import asset_transport
+from src.k8s_infrastructure_provider import assets as asset_transport
 from tests.fixtures import asset_http
 
 

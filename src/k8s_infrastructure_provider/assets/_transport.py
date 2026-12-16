@@ -23,9 +23,10 @@ from urllib.request import HTTPErrorProcessor, Request, build_opener
 SOURCE_PATHS = (
     Path("src/__init__.py"),
     Path("src/k8s_infrastructure_provider/__init__.py"),
-    Path("src/k8s_infrastructure_provider/asset_manifests.py"),
-    Path("src/k8s_infrastructure_provider/asset_transport.py"),
-    Path("src/k8s_infrastructure_provider/workflows_assets.py"),
+    Path("src/k8s_infrastructure_provider/assets/__init__.py"),
+    Path("src/k8s_infrastructure_provider/assets/_manifests.py"),
+    Path("src/k8s_infrastructure_provider/assets/_transport.py"),
+    Path("src/k8s_infrastructure_provider/assets/_workflows.py"),
 )
 
 _WORKER = Path(__file__).resolve()

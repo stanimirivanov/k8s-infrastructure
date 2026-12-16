@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.capabilities.network import assets as network_assets
-from src.k8s_infrastructure_provider import asset_manifests
+from src.k8s_infrastructure_provider.assets import _manifests as asset_manifests
 from tests.fixtures import asset_http
 
 ROOT = Path(__file__).resolve().parents[1]

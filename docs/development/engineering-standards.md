@@ -49,6 +49,14 @@ capability, including work before its scheduled package migration.
    local policy. Compare the old and new operator steps and implementation.
 2. Keep reusable operations in `src/k8s_infrastructure_provider/` and evidence
    checks in `src/k8s_infrastructure_qualification/`. Use typed public APIs.
+   Group related operations in a package such as
+   `k8s_infrastructure_provider.assets`. Name implementation files
+   `_module.py`. Re-export supported names in the owning `__init__.py`
+   and declare them in `__all__`. Keep the implementation in one place.
+   Callers outside the package, including legacy adapters, import from
+   the package. Only package internals and focused tests of private
+   boundaries may import private modules. Exercise public behavior
+   through the exports in both editable and wheel installs.
    Keep tests, engineering checks and declarative assets in their own trees.
    For example, reuse the public Job completion assertion in qualification.
    Keep a provider operation independent of the qualification verdict.

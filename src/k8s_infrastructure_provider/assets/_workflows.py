@@ -8,7 +8,7 @@ from collections import Counter
 
 import yaml
 
-from .asset_transport import fetch_assets
+from ._transport import fetch_assets
 
 CRDS = frozenset(
     f"{name}.argoproj.io"

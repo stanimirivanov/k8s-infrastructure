@@ -420,7 +420,7 @@ class MinimalNetworkTests(unittest.TestCase):
         target = Target("qual-neutral", "local-engine", Path("/tmp"), MINIMAL_PROFILE, 18443)
         receipt = {"artifactDigest": minimal_bootstrap.source_digest()}
 
-        from src.k8s_infrastructure_provider import asset_manifests
+        from src.k8s_infrastructure_provider.assets import _manifests as asset_manifests
 
         def timed_out(command, data, *, timeout, **kwargs):
             self.assertGreater(timeout, 0)

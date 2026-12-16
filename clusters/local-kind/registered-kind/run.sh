@@ -116,15 +116,14 @@ done
 # Check the lock against the dependency-only runtime environment. The staged
 # legacy launcher imports scripts from this reviewed source.
 stage_registered_runtime() {
-  local tree="$RUNTIME/delegation-tree" git_dir asset_transport_entry
-  local asset_transport=src/k8s_infrastructure_provider/asset_transport.py
+  local tree="$RUNTIME/delegation-tree" git_dir source_entry
   local -a files=(
     .python-version pyproject.toml uv.lock scripts
     "$DATABASE_RELEASE_PATH" "$@"
   )
   # Older reviewed revisions keep their transfer implementation in scripts/.
-  asset_transport_entry=$(git_at "$PROVIDER" ls-tree "$PROVIDER_REVISION" -- "$asset_transport")
-  if [[ -n $asset_transport_entry ]]; then
+  source_entry=$(git_at "$PROVIDER" ls-tree "$PROVIDER_REVISION" -- src/__init__.py)
+  if [[ -n $source_entry ]]; then
     files+=(src/__init__.py src/k8s_infrastructure_provider)
   fi
   git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"

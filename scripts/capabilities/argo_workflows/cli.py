@@ -9,22 +9,22 @@ from typing import Any
 
 import yaml
 
-from src.k8s_infrastructure_provider.workflows_assets import (
+from src.k8s_infrastructure_provider.assets import (
     CRDS as CRDS,
 )
-from src.k8s_infrastructure_provider.workflows_assets import (
+from src.k8s_infrastructure_provider.assets import (
     KINDS as KINDS,
 )
-from src.k8s_infrastructure_provider.workflows_assets import (
+from src.k8s_infrastructure_provider.assets import (
     MAX_MANIFEST_BYTES as MAX_MANIFEST_BYTES,
 )
-from src.k8s_infrastructure_provider.workflows_assets import (
+from src.k8s_infrastructure_provider.assets import (
     download_manifest as download_manifest,
 )
-from src.k8s_infrastructure_provider.workflows_assets import (
+from src.k8s_infrastructure_provider.assets import (
     validate_manifest as validate_manifest,
 )
-from src.k8s_infrastructure_provider.workflows_assets import (
+from src.k8s_infrastructure_provider.assets import (
     validate_selection,
 )
 

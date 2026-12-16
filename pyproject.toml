@@ -73,3 +73,9 @@ name = "Installed packages are independent of checkout adapters and engineering 
 type = "forbidden"
 source_modules = ["k8s_infrastructure_provider", "k8s_infrastructure_qualification"]
 forbidden_modules = ["harness", "scripts", "tests"]
+
+[[tool.importlinter.contracts]]
+name = "Enter asset operations through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.assets.*"]
+allowed_importers = ["k8s_infrastructure_provider.assets"]

@@ -47,7 +47,7 @@ class AdmissionTests(unittest.TestCase):
 
         from scripts.capabilities.database.assets import RELEASE_PATH
         from scripts.capabilities.delegated_argo.config import SELECTION_PATH
-        from src.k8s_infrastructure_provider.asset_transport import SOURCE_PATHS
+        from src.k8s_infrastructure_provider.assets import SOURCE_PATHS
         from tests.test_host_admission import request
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo", 18443)

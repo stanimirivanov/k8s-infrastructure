@@ -4,7 +4,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from src.k8s_infrastructure_provider.asset_transport import (
+from src.k8s_infrastructure_provider.assets import (
     AssetWorkerError,
     DownloadError,
     failure_evidence,

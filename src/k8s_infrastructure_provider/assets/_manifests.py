@@ -12,7 +12,7 @@ from typing import Any, TypedDict, cast
 
 import yaml
 
-from .asset_transport import StopWorker, fetch_assets, run_asset_worker
+from ._transport import StopWorker, fetch_assets, run_asset_worker
 
 MANIFEST_MAX_BYTES = 16 * 1024 * 1024
 NETWORK_MAX_BYTES = 32 * 1024 * 1024

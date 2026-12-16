@@ -75,9 +75,10 @@ using a separate environment path, then use
 `uv pip install --offline --no-index --no-deps --python ENV/bin/python WHEEL`.
 Get the wheel with `uv build --offline` once the build backend is staged.
 
-The public APIs are `k8s_infrastructure_provider` for object comparisons and
-`k8s_infrastructure_qualification.assert_job_completed` for a caller-supplied
-batch/v1 Job observation. The assertion checks terminal conditions in the
+Use `k8s_infrastructure_provider` for object comparisons,
+`k8s_infrastructure_provider.assets` for pinned downloads and manifest checks,
+and `k8s_infrastructure_qualification.assert_job_completed` for a
+caller-supplied batch/v1 Job observation. The assertion checks terminal conditions in the
 supplied data. End-to-end qualification still needs the operator inputs and
 evidence described in the selected runbook. The wheel includes the two library
 packages and typing markers. Manifests, overlays, release inventories, and
@@ -118,7 +119,15 @@ structural checks cannot prove semantic reduction.
 
 The package gate stages the source and competing checkout packages, plants
 excluded fixture modules, checks the wheel allowlist and runs Import Linter
-on the unpacked distribution. The provider cannot import qualification.
+on the unpacked distribution. The wheel check rejects implementation files
+without a leading underscore and resolves each public package's `__all__`.
+Import Linter restricts direct imports of asset implementations to the
+assets package. Ruff PLC2701 checks private imports in launchers and
+adapters. For example,
+use `from k8s_infrastructure_provider.assets import fetch_assets` in an
+installed caller. Reviewed checkout adapters use the same export through
+`src.k8s_infrastructure_provider.assets` to preserve the selected revision.
+The provider cannot import qualification.
 Neither package may import `scripts`, `harness` or `tests`. Replay staged
 execution separately when a launcher or worker changes. Run the
 [registered fixture gate](registered-kind-lifecycle.md#run-the-offline-gate)

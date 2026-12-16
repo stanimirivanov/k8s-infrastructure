@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml as yaml
 
-from src.k8s_infrastructure_provider.asset_manifests import (
+from src.k8s_infrastructure_provider.assets import (
     MANIFEST_MAX_BYTES,
     database_assets,
     database_worker_output,

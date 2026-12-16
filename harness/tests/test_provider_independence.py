@@ -199,7 +199,7 @@ class ProviderIndependenceTests(TestCase):
             )
 
     def test_refuses_a_commit_with_provider_python_excluded_from_the_archive(self) -> None:
-        paths = ("scripts/excluded.py", "src/k8s_infrastructure_provider/asset_transport.py")
+        paths = ("scripts/excluded.py", "src/k8s_infrastructure_provider/assets/_transport.py")
         self.write(".gitattributes", "".join(f"{path} export-ignore\n" for path in paths))
         for path in paths:
             self.write(path, "import harness\n")

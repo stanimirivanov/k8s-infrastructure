@@ -6,8 +6,8 @@ import unittest
 from scripts import bootstrap_failure, local_kind
 from scripts.providers.local_kind import runtime
 from scripts.runtime import diagnostics
-from src.k8s_infrastructure_provider.asset_transport import AssetWorkerError, DownloadError
-from src.k8s_infrastructure_provider.asset_transport import Failure as AssetFailure
+from src.k8s_infrastructure_provider.assets import AssetWorkerError, DownloadError
+from src.k8s_infrastructure_provider.assets import Failure as AssetFailure
 
 
 class RuntimeDiagnosticsTests(unittest.TestCase):
