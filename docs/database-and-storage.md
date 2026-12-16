@@ -21,7 +21,15 @@ The [release inventory](../clusters/local-kind/isolated-network-local/database/r
 selects CloudNativePG 1.30.1, Barman Cloud Plugin 0.15.1 and cert-manager 1.21.2.
 These releases support the profile's Kubernetes 1.35; the supported plugin
 installation requires cert-manager. Official manifest bytes are SHA-256 checked
-before parsing. Controller, runtime helper and neutral PostgreSQL images carry
+before parsing. Staging also verifies the pinned CloudNativePG publisher
+signature. Each database manifest must contain at least one resource.
+Every document needs nonempty string values for `apiVersion`, `kind` and
+`metadata.name`. A leading or intermediate `---` can introduce a resource.
+An empty document, including a trailing `---`, rejects the entire stream.
+On `Invalid database resource documents`, check the selected release and
+document boundaries locally before retrying. Worker diagnostics omit YAML.
+
+Controller, runtime helper and neutral PostgreSQL images carry
 immutable digests. The operator's own generated init-container image and Barman's
 sidecar-image configuration use those same selected digests.
 

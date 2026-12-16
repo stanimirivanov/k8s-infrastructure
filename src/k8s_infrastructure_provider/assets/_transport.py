@@ -62,6 +62,7 @@ class Failure(Enum):
     SIGNATURE = "Upstream publisher signature missing or invalid"
     VERIFIER = "Publisher verification requires the locked cryptography dependency (tls extra)"
     PIN = "Unexpected networking pin fields"
+    DATABASE_DOCUMENT = "Invalid database resource documents"
 
 
 class DownloadError(ValueError):
