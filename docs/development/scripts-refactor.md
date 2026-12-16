@@ -81,6 +81,10 @@ as supported ways to run it. Revisit an installable `src/` layout
 if a consumer needs to install and run the tooling independently of
 a checkout.
 
+[#265](https://github.com/stanimirivanov/k8s-infrastructure/issues/265)
+adds an [installable library slice](harness.md#install-the-library-slice) for new
+consumers. The checkout and Git archive remain supported for existing commands.
+
 ## Q6. Keep the compatibility inventory in this plan
 
 **Agreed.** Use one row per import-only adapter to record its canonical

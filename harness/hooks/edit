@@ -6,4 +6,4 @@
 # Author: k8s-infrastructure contributors. Version: this Git revision.
 
 CDPATH= cd -- "$(dirname -- "$0")/../.." || exit
-exec uv run --locked --offline python -m harness stage edit
+exec uv run --locked --offline --no-sync python -m harness stage edit

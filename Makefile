@@ -1,7 +1,7 @@
-UV_RUN := uv run --locked --offline
+UV_RUN := uv run --locked --offline --no-sync
 TOFU ?= tofu
 
-.PHONY: help bootstrap doctor fmt fmt-check docs docs-check check test configuration-check workflows-asset-check delegated-argo-asset-check network-asset-check database-asset-check metrics-check iac-pilot-check kind-baseline-check kind-recovery-qualification-check kind-perfeng-checkout-check kind-baseline-argo-check kind-plan-check pr-event-check verify supply-chain validate
+.PHONY: help bootstrap doctor fmt fmt-check docs docs-check check package-check test configuration-check workflows-asset-check delegated-argo-asset-check network-asset-check database-asset-check metrics-check iac-pilot-check kind-baseline-check kind-recovery-qualification-check kind-perfeng-checkout-check kind-baseline-argo-check kind-plan-check pr-event-check verify supply-chain validate
 
 help:
 	@echo k8s-infrastructure engineering command surface
@@ -11,6 +11,7 @@ help:
 	@echo "  make fmt-check  Verify formatting without changing files"
 	@echo "  make docs-check Validate documentation and repository policy"
 	@echo "  make check      Run formatting, policy, linting and type checks"
+	@echo "  make package-check  Verify offline installs and the packaged Python slice"
 	@echo "  make test       Run the unit-test suite"
 	@echo "  make configuration-check  Validate reviewed local infrastructure selections"
 	@echo "  make workflows-asset-check  Verify official Argo Workflows bytes and namespace RBAC"
@@ -30,7 +31,7 @@ help:
 	@echo "  make validate   Run complete non-live acceptance"
 
 bootstrap:
-	uv sync --locked
+	uv sync --locked --no-install-project
 
 doctor:
 	@git --version
@@ -50,8 +51,14 @@ docs-check:
 docs: docs-check
 
 check: fmt-check docs-check
+	uv sync --check --locked --offline --no-install-project --inexact
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ty check
+
+package-check:
+	$(UV_RUN) ruff check --preview --select E4,E7,E9,F,B904,C901,SLF001,PLC2701,TID251,PLR0915,D1,T201,PLR0912,PLR0913,BLE001,S,FBT,SIM,UP,TID src scripts/kube/_object_helpers
+	$(UV_RUN) flake8 --isolated --select CCR001 --max-cognitive-complexity 15 src scripts/kube/_object_helpers
+	$(UV_RUN) python -m unittest -v harness.tests.installable_package
 
 test:
 	$(UV_RUN) python -m unittest -v harness.tests.suite
@@ -108,7 +115,7 @@ kind-plan-check:
 pr-event-check:
 	$(UV_RUN) python -m scripts.repository_policy --pr-event
 
-verify: check test configuration-check metrics-check
+verify: check test configuration-check metrics-check package-check
 
 supply-chain:
 	uv lock --check

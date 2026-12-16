@@ -2531,7 +2531,7 @@ set -eu
 if [[ $1 == --no-config ]]; then shift; fi
 if [[ $1 == lock ]]; then exit 0; fi
 if [[ $1 == sync ]]; then
-  [[ "$*" == 'sync --check --locked --offline' ]] || exit 99
+  [[ "$*" == 'sync --check --locked --offline --no-install-project' ]] || exit 99
   if [[ -e "$0.stale" ]]; then exit 41; fi
   exit 0
 fi

@@ -15,16 +15,16 @@ Python environment after `make bootstrap`.
 ```sh
 python -m harness list
 python -m harness explain repository-policy
-uv run --locked --offline python -m harness lint
-uv run --locked --offline python -m harness check markdown-links
-uv run --locked --offline python -m harness check repository-policy
-GITHUB_EVENT_PATH=/absolute/path/to/event.json uv run --locked --offline python -m harness check repository-policy --pr-event
+uv run --locked --offline --no-sync python -m harness lint
+uv run --locked --offline --no-sync python -m harness check markdown-links
+uv run --locked --offline --no-sync python -m harness check repository-policy
+GITHUB_EVENT_PATH=/absolute/path/to/event.json uv run --locked --offline --no-sync python -m harness check repository-policy --pr-event
 python -m harness check supply-chain
-uv run --locked --offline python -m harness check pr-quality
+uv run --locked --offline --no-sync python -m harness check pr-quality
 python -m harness check workflows-asset
-uv run --locked --offline python -m harness check script-sprawl
-uv run --locked --offline python -m harness stage edit
-uv run --locked --offline python -m harness stage commit
+uv run --locked --offline --no-sync python -m harness check script-sprawl
+uv run --locked --offline --no-sync python -m harness stage edit
+uv run --locked --offline --no-sync python -m harness stage commit
 ```
 
 Use `list` and `explain` to read check stages, prerequisites, guides, and
@@ -48,7 +48,7 @@ containing the script from any working directory.
 Use the path in the diagnostic to find the link. Repair its destination
 relative to the document, or match its fragment to the destination heading.
 Keep local destinations within the checkout. Rerun
-`uv run --locked --offline python -m harness check markdown-links`.
+`uv run --locked --offline --no-sync python -m harness check markdown-links`.
 
 ## Repair repository policy violations
 

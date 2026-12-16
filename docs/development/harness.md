@@ -51,13 +51,53 @@ Use `python -m harness list` to discover available checks and their stages.
 The [repository checks guide](../../harness/README.md) covers individual
 invocation, manifest lint, and provider-only test discovery.
 
+## Install the library slice
+
+`make bootstrap` prepares the dependency-only environment used by the legacy
+launchers and repository checks. It installs the checked-in lock, including the
+optional TLS and registered-declaration requirements used by checkout commands.
+Run library installations in a separate Python environment. The wheel's core
+dependency set and its optional capability extras are declared in
+`pyproject.toml`. Build tools are locked in the `build` group, and `mutation`
+is opt-in. The mutation workflow is tracked in
+[#269](https://github.com/stanimirivanov/k8s-infrastructure/issues/269).
+
+After bootstrap, `make package-check` builds an sdist and a wheel from temporary
+sources and installs the project both ways using the staged uv cache. It
+runs the public APIs from a separate working directory with isolated Python,
+checks the wheel contents and strict typing, and uninstalls each copy.
+
+For an editable install after staging dependencies, set
+`UV_PROJECT_ENVIRONMENT` to an absolute path for a separate environment and run
+`uv sync --locked --offline`. To install the built wheel, stage its locked
+runtime environment with `uv sync --locked --offline --no-dev --no-install-project`
+using a separate environment path, then use
+`uv pip install --offline --no-index --no-deps --python ENV/bin/python WHEEL`.
+Get the wheel with `uv build --offline` once the build backend is staged.
+
+The public APIs are `k8s_infrastructure_provider` for object comparisons and
+`k8s_infrastructure_qualification.assert_job_completed` for a caller-supplied
+batch/v1 Job observation. The assertion checks terminal conditions in the
+supplied data. End-to-end qualification still needs the operator inputs and
+evidence described in the selected runbook. The wheel includes the two library
+packages and typing markers. Manifests, overlays, release inventories, and
+runbook fixtures remain in the selected checkout. Operations inputs and state
+remain in their existing owner-controlled locations.
+
+The package build maps the same checked-in object implementation used by
+`scripts.kube.objects` into the provider package. That keeps the implementation
+under the existing archive source binding during this slice.
+[#266](https://github.com/stanimirivanov/k8s-infrastructure/issues/266) tracks
+binding the `src/` implementations and package data before archive execution
+switches to the installed route.
+
 ## Manual stages
 
 After bootstrap, run these commands from a Git checkout:
 
 ```sh
-uv run --locked --offline python -m harness stage edit
-uv run --locked --offline python -m harness stage commit
+uv run --locked --offline --no-sync python -m harness stage edit
+uv run --locked --offline --no-sync python -m harness stage commit
 ```
 
 `edit` runs Ruff lint and checks the executable inventory. `commit` also
@@ -245,7 +285,7 @@ before checking the official namespaced Argo Workflows manifest. The native
 checks verify SHA-256 digests, resource inventories, and the existing render
 and namespace authority assertions.
 
-The Make recipes use `uv run --locked --offline` for the locked Python
+The Make recipes use `uv run --locked --offline --no-sync` for the locked Python
 environment. The native asset checks fetch the reviewed upstream releases
 over HTTPS and perform their renders locally without cluster access. The
 harness forwards native diagnostics and preserves Make's exit status. If Make
