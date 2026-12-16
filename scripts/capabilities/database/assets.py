@@ -15,6 +15,7 @@ from src.k8s_infrastructure_provider.assets import (
     database_labels,
     database_worker_output,
     parse_database_asset,
+    read_release_declaration,
     render_database,
     write_database_worker,
 )
@@ -39,7 +40,7 @@ CONTROLLERS = (
 
 def selection(data: bytes | None = None) -> dict:
     """Require versioned upstream assets and immutable helper images."""
-    return release_selection(RELEASE_FILE.read_bytes() if data is None else data)
+    return release_selection(read_release_declaration(RELEASE_FILE if data is None else data))
 
 
 def parse(data: bytes, asset: dict) -> list[dict]:

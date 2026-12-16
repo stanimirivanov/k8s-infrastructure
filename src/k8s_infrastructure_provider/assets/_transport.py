@@ -63,6 +63,8 @@ class Failure(Enum):
     VERIFIER = "Publisher verification requires the locked cryptography dependency (tls extra)"
     PIN = "Unexpected networking pin fields"
     DATABASE_DOCUMENT = "Invalid database resource documents"
+    RELEASE_SIZE = "Asset release declaration exceeds its byte limit"
+    RELEASE_JSON = "Invalid asset release JSON"
 
 
 class DownloadError(ValueError):

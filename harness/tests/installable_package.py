@@ -49,12 +49,26 @@ compatibility = {
     "database_worker_output", "network_worker_output", "write_database_worker",
     "write_network_worker", "worker_entry", "AssetWorkerError", "SOURCE_PATHS",
     "CRDS", "KINDS", "GATEWAY_CRDS", "MANIFEST_MAX_BYTES", "MAX_MANIFEST_BYTES",
-    "NETWORK_MAX_BYTES",
+    "NETWORK_MAX_BYTES", "read_release_declaration",
 }
 expected = operations | compatibility
 assert set(assets.__all__) == expected, set(assets.__all__) ^ expected
 assert len(assets.__all__) == len(expected)
-release = json.loads(Path("database.json").read_text())
+declaration = Path("database.json")
+raw = declaration.read_bytes()
+assert assets.read_release_declaration(declaration) == raw
+boundary = raw.ljust(65536)
+assert assets.read_release_declaration(boundary) == boundary
+oversize = Path("oversize.json")
+oversize.write_bytes(boundary + b" ")
+for source in (oversize, oversize.read_bytes()):
+    try:
+        assets.read_release_declaration(source)
+    except DownloadError as error:
+        assert error.failure is Failure.RELEASE_SIZE
+    else:
+        raise AssertionError("Installed provider accepted an oversized declaration")
+release = json.loads(raw)
 cnpg = release["assets"]["cnpg"]
 assert assets.verify_publisher_pin(cnpg) == "cloudnative-pg/cloudnative-pg"
 assert assets.verify_publisher_pin(release["assets"]["barman"]) is None
@@ -266,6 +280,8 @@ assert Path(legacy.fetch_assets.__code__.co_filename) == (
 assert legacy.fetch_assets([], limit=24) == [b"reviewed revision"]
 assert installed.fetch_assets([], limit=24) == []
 assert assets.network_assets is legacy.network_assets
+assert assets.read_release_declaration is legacy.read_release_declaration
+assert assets.read_release_declaration is not installed.read_release_declaration
 assert assets.validate_network_pins is legacy.validate_network_pins
 assert assets.validate_network_pins is not installed.validate_network_pins
 from unittest.mock import patch

@@ -20,6 +20,7 @@ from src.k8s_infrastructure_provider.assets import (
 from src.k8s_infrastructure_provider.assets import (
     network_assets,
     network_worker_output,
+    read_release_declaration,
     validate_network_pins,
     write_network_worker,
 )
@@ -41,7 +42,7 @@ SELECTION_LABEL = "k8s-infrastructure.io/network-selection"
 
 def selection(data: bytes | None = None) -> dict:
     """Admit only reviewed official release URLs, bounded inventory and image digests."""
-    value = json.loads(RELEASE_FILE.read_bytes() if data is None else data)
+    value = json.loads(read_release_declaration(RELEASE_FILE if data is None else data))
     if set(value) != {"cilium", "gateway", "ciliumCRDs", "probes"}:
         raise ValueError("Unexpected networking release inventory")
     validate_network_pins(value["cilium"], value["gateway"], value["ciliumCRDs"])
