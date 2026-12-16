@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import copy
 import hashlib
 import io
@@ -12,6 +11,8 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 from scripts.capabilities.database import assets, policy, qualification, runtime
 from scripts.capabilities.database.cli import main
@@ -134,61 +135,9 @@ class DatabaseTests(unittest.TestCase):
         )
 
     def sources(self):
-        result: dict = {"cert-manager": [], "cnpg": [], "barman": []}
-        for index in range(18):
-            group = "cert-manager" if index < 6 else "cnpg" if index < 17 else "barman"
-            result[group].append(
-                {"kind": "CustomResourceDefinition", "metadata": {"name": f"schema-{index}"}}
-            )
-        images = assets.selection()["images"]
-        for name, (namespace, _, _, _, _) in assets.CONTROLLERS.items():
-            group = (
-                "cert-manager"
-                if namespace == "cert-manager"
-                else "cnpg"
-                if name.startswith("cnpg")
-                else "barman"
-            )
-            key = "cnpg" if group == "cnpg" else "barman" if group == "barman" else name
-            result[group].append(
-                {
-                    "kind": "Deployment",
-                    "metadata": {"name": name, "namespace": namespace},
-                    "spec": {
-                        "replicas": 1,
-                        "template": {
-                            "spec": {
-                                "securityContext": {"runAsNonRoot": True},
-                                "containers": [
-                                    {
-                                        "name": key,
-                                        "image": images[key].split("@")[0],
-                                        "securityContext": {
-                                            "allowPrivilegeEscalation": False,
-                                            "readOnlyRootFilesystem": True,
-                                            "capabilities": {"drop": ["ALL"]},
-                                        },
-                                    }
-                                ],
-                            }
-                        },
-                    },
-                }
-            )
-        result["barman"].append(
-            {
-                "apiVersion": "v1",
-                "kind": "Secret",
-                "metadata": {"name": "public-image", "namespace": "cnpg-system"},
-                "data": {
-                    "SIDECAR_IMAGE": base64.b64encode(
-                        images["sidecar"].split("@")[0].encode()
-                    ).decode()
-                    + "\n"
-                },
-            }
+        return yaml.safe_load(
+            (Path(__file__).parent / "fixtures/database-controllers.yaml").read_bytes()
         )
-        return result
 
     def test_preview_never_reads_private_state_or_invokes_processes(self):
         with (
@@ -302,7 +251,7 @@ class DatabaseTests(unittest.TestCase):
         for mutation in ("hostPath", "privileged", "secret"):
             source = self.sources()
             if mutation == "secret":
-                source["barman"][-1]["data"]["password"] = "unapproved"
+                source["barman"][1]["data"]["password"] = "unapproved"
             else:
                 pod = source["cnpg"][-1]["spec"]["template"]["spec"]
                 if mutation == "hostPath":

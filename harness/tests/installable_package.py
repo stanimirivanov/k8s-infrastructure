@@ -24,11 +24,24 @@ from k8s_infrastructure_provider import assets, contains, fingerprint, reference
 from k8s_infrastructure_provider.assets import DownloadError, Failure, fetch_assets
 from k8s_infrastructure_qualification import assert_job_completed
 
-assert {"fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
+assert {"render_database", "fetch_assets", "database_assets", "network_assets", "delegated_argo_assets",
         "download_manifest", "DownloadError", "Failure"} <= set(assets.__all__)
 release = json.loads(Path("database.json").read_text())
 pin = {"kind-storage": release["assets"]["kind-storage"]}
 assert len(assets.database_assets(pin, release["images"], quiet=True)["kind-storage"]) == 9
+import yaml
+groups = yaml.safe_load(Path("controllers.yaml").read_text())
+params = dict(release=release, consumer="probe", minimal=True)
+rendered = assets.render_database(groups, **params)
+assert rendered["cnpg"][-1]["metadata"]["labels"]["k8s-infrastructure.io/database-selection"] == assets.database_labels("probe",release)["k8s-infrastructure.io/database-selection"]
+assert rendered["cnpg"][-1]["spec"]["strategy"] == {"type": "Recreate"}
+groups["cnpg"][-1]["spec"]["replicas"] = 2
+try:
+    assets.render_database(groups, **params)
+except ValueError:
+    pass
+else:
+    raise AssertionError("Installed API accepted a changed controller")
 job = json.loads(Path("job.json").read_text())
 assert contains({"status": {"conditions": job["status"]["conditions"]}}, job)
 assert reference(job) == ("Job", "probe", "test")
@@ -57,7 +70,7 @@ else:
 origin = Path(sys.argv[1])
 assert all(
     Path(inspect.getfile(function)).is_relative_to(origin)
-    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets)
+    for function in (contains, fingerprint, reference, assert_job_completed, fetch_assets, assets.render_database)
 )
 assert "scripts" not in sys.modules and "harness" not in sys.modules
 """
@@ -162,6 +175,28 @@ release = json.loads(Path("database.json").read_text())
 pin = {"kind-storage": release["assets"]["kind-storage"]}
 expected = installed.database_assets(pin, release["images"], quiet=True)
 assert legacy.database_assets(pin, release["images"], quiet=True) == expected
+import yaml
+groups = yaml.safe_load(Path("controllers.yaml").read_text())
+params = dict(release=release, consumer="probe", minimal=True)
+assert legacy.render_database(groups, **params) == installed.render_database(groups, **params)
+overlay = checkout / "src/k8s_infrastructure_provider/assets/database/minimal.yaml"
+original = overlay.read_text()
+for change in (original.replace("[base]", "[https://example.invalid/remote]"),
+               original + "generators: [plugin.yaml]"):
+    overlay.write_text(change)
+    try:
+        legacy.render_database(groups, **params)
+    except ValueError as error:
+        assert "local input" in str(error)
+    else:
+        raise AssertionError("Unexpected Kustomize load path accepted")
+overlay.unlink()
+try:
+    legacy.render_database(groups, **params)
+except FileNotFoundError:
+    pass
+else:
+    raise AssertionError("Installed overlay masked missing staged data")
 resource = checkout / "src/k8s_infrastructure_provider/assets/kind-storage.yaml"
 resource.write_bytes(resource.read_bytes() + b"---\\nkind: Deployment\\n")
 for failure in (ValueError, FileNotFoundError):
@@ -224,6 +259,9 @@ class InstallablePackageTests(unittest.TestCase):
         shutil.copyfile(
             ROOT / "clusters/local-kind/isolated-network-local/database/releases.json",
             self.caller / "database.json",
+        )
+        shutil.copyfile(
+            ROOT / "tests/fixtures/database-controllers.yaml", self.caller / "controllers.yaml"
         )
         (self.caller / "job.json").write_text(json.dumps(job), encoding="utf-8")
 
@@ -368,6 +406,10 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/__init__.py",
                     "k8s_infrastructure_provider/assets/__init__.py",
                     "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/assets/_database.py",
+                    "k8s_infrastructure_provider/assets/database/base/kustomization.yaml",
+                    "k8s_infrastructure_provider/assets/database/minimal.yaml",
+                    "k8s_infrastructure_provider/assets/database/checkout.yaml",
                     "k8s_infrastructure_provider/assets/_manifests.py",
                     "k8s_infrastructure_provider/assets/_transport.py",
                     "k8s_infrastructure_provider/assets/_workflows.py",

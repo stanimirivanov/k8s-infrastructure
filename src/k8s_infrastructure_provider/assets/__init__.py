@@ -1,9 +1,11 @@
 """Fetch and validate pinned Kubernetes capability assets."""
 
+from ._database import database_labels, render_database
 from ._manifests import (
     GATEWAY_CRDS,
     MANIFEST_MAX_BYTES,
     NETWORK_MAX_BYTES,
+    DatabaseRelease,
     database_assets,
     database_worker_output,
     delegated_argo_assets,
@@ -35,6 +37,7 @@ from ._workflows import (
 __all__ = [
     "AssetWorkerError",
     "CRDS",
+    "DatabaseRelease",
     "DownloadError",
     "Failure",
     "GATEWAY_CRDS",
@@ -44,6 +47,7 @@ __all__ = [
     "NETWORK_MAX_BYTES",
     "SOURCE_PATHS",
     "database_assets",
+    "database_labels",
     "database_worker_output",
     "delegated_argo_assets",
     "download_manifest",
@@ -53,6 +57,7 @@ __all__ = [
     "network_worker_output",
     "parse_database_asset",
     "parse_delegated_asset",
+    "render_database",
     "validate_manifest",
     "validate_selection",
     "worker_entry",

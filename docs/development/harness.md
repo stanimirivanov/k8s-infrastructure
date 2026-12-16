@@ -14,6 +14,12 @@
 - Report unavailable checks as not run under
   [CONTRIBUTING.md](../../CONTRIBUTING.md#verification-and-constrained-environments).
 
+Database rendering uses kubectl v1.35.0 with Kustomize v5.7.1 on PATH.
+The PR, provider archive and release asset jobs stage the checksum-pinned
+client in a private directory before running checks. See
+[controller overlays](../database-and-storage.md#controller-overlays) for local setup.
+The database preview remains independent of kubectl.
+
 Resource-metrics packaging additionally requires Helm v4.1.4. CI installs that
 version on Linux. `make metrics-check` performs
 strict offline linting/rendering and security assertions; `make verify` includes
@@ -26,19 +32,19 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 | Tier | Command | Evidence and prerequisites |
 |:--|:--|:--|
 | Setup | `make bootstrap` | Resolve `uv.lock`; network may be needed. |
-| Toolchain | `make doctor` | Print Git, uv, Python, and Make versions. |
+| Toolchain | `make doctor` | Print Git, kubectl client, Kustomize, uv, Python and Make versions. |
 | Inner loop | `make verify` | Formatting, repository policy, lint, types, unit tests, and local configuration checks. Uses installed dependencies offline. |
-| PR quality | `uv run --locked --offline python -m harness check pr-quality` | Runs the full `make verify` target in the PR validation job. Requires Make, the locked environment, and Helm v4.1.4. |
+| PR quality | `uv run --locked --offline python -m harness check pr-quality` | Runs the full `make verify` target in the PR validation job. Requires Make, the locked environment, kubectl v1.35.0 and Helm v4.1.4. |
 | Kind substrate | `make kind-baseline-check`, `make kind-recovery-qualification-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
 | Kind baseline Argo CD overlay | `make kind-baseline-argo-check` | Runs in PR validation. Set `KIND_BASELINE_KUBECTL` to the pinned kubectl v1.35.0 binary and `KIND_BASELINE_ARGO_INSTALL` to the staged upstream `install.yaml` at the overlay's pinned commit. The check verifies the manifest digest, renders locally, and checks ownership, seven controllers, and the Redis image and pull policy. |
 | Registered kind lifecycle | `python3 -m harness check kind-plan` | Runs `make kind-plan-check` in the dedicated offline hosted job. See the [registered kind walkthrough](registered-kind-lifecycle.md#run-the-offline-gate) for the pinned Just binary and reviewed fixtures. |
-| Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, and Helm v4.1.4. |
+| Provider independence | `uv run --locked --offline python -m harness check provider-independence` | Compare provider source digests and run native tests from an archive without `harness/`. Requires a Git checkout, the locked Python environment, kubectl v1.35.0 and Helm v4.1.4. |
 | PR metadata | `uv run --locked --offline python -m harness check repository-policy --pr-event` | Run the hosted check against `GITHUB_EVENT_PATH` using the trusted base checkout and its locked Python environment. |
 | Supply chain | `python -m harness check supply-chain` | Runs `make supply-chain` in the dedicated hosted job. Requires Make, pinned uv, and current advisory data, which may need network access. |
 | Scheduled drift | `uv run --locked --offline python -m harness stage drift` | Repeats documentation and supply-chain checks with distinct findings and incomplete outcomes. See [scheduled drift](#scheduled-drift). |
 | Non-live acceptance | `make validate` | Aggregate inner loop and supply-chain checks. |
 | Live operations | See [local kind](../local-kind.md) and [Argo CD](../local-argocd.md) | Explicit `--execute`, selected state root, target checks, and separate authorization. |
-| Release assets | `python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires Helm v4.1.4 and HTTPS access to the approved upstream assets. |
+| Release assets | `python -m harness check workflows-asset` | Runs `make workflows-asset-check` in the dedicated job. Requires kubectl v1.35.0, Helm v4.1.4 and HTTPS access to the approved upstream assets. |
 | Isolated consumer Argo assets | `make delegated-argo-asset-check` | Network-only verification of selected CD/Workflows bytes; also included in the existing asset job. |
 | Isolated network assets | `make network-asset-check` | Network-only integrity checks for Cilium/Gateway CRDs, real Helm v4.1.4 rendering, image/authority/resource checks; included in the existing asset job. |
 | Database capability assets | `make database-asset-check` | Verify official CNPG/Barman/cert-manager and kind storage bytes, actual resource inventory, immutable images and controller bounds; included in the existing asset job. |
