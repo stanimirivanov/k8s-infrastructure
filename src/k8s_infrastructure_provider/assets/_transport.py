@@ -34,6 +34,8 @@ SOURCE_PATHS = (
     Path("src/k8s_infrastructure_provider/assets/database/minimal.yaml"),
     Path("src/k8s_infrastructure_provider/assets/database/checkout.yaml"),
     Path("src/k8s_infrastructure_provider/assets/_manifests.py"),
+    Path("src/k8s_infrastructure_provider/assets/_publisher.py"),
+    Path("src/k8s_infrastructure_provider/assets/cnpg-1.30.1.sig"),
     Path("src/k8s_infrastructure_provider/assets/kind-storage.yaml"),
     Path("src/k8s_infrastructure_provider/assets/_transport.py"),
     Path("src/k8s_infrastructure_provider/assets/_workflows.py"),
@@ -57,6 +59,8 @@ class Failure(Enum):
     SIZE = "Upstream asset exceeds its size limit"
     DIGEST = "Upstream asset SHA-256 mismatch"
     WORKER = "Upstream asset worker failed"
+    SIGNATURE = "Upstream publisher signature missing or invalid"
+    VERIFIER = "Publisher verification requires the locked cryptography dependency (tls extra)"
 
 
 class DownloadError(ValueError):

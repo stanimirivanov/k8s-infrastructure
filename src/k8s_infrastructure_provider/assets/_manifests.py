@@ -13,6 +13,7 @@ from typing import Any, TypedDict, cast
 
 import yaml
 
+from ._publisher import verify_publisher_pin
 from ._transport import StopWorker, fetch_assets, run_asset_worker
 
 MANIFEST_MAX_BYTES = 16 * 1024 * 1024
@@ -47,14 +48,34 @@ def _load_documents(data: bytes | str) -> list[Manifest]:
     return list(yaml.load_all(data, Loader=_SAFE_LOADER))
 
 
-def _verify_manifest(data: bytes, asset: Mapping[str, str], capability: str) -> None:
-    if len(data) > MANIFEST_MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
+def _verify_manifest(
+    data: bytes, asset: Asset, capability: str, limit: int = MANIFEST_MAX_BYTES
+) -> None:
+    if len(data) > limit or hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise ValueError(f"{capability} asset size or SHA-256 mismatch")
+
+
+def verify_network_asset(data: bytes, asset: Asset) -> bytes:
+    """Check staged chart bytes before passing them to Helm."""
+    _verify_manifest(data, asset, "Networking", NETWORK_MAX_BYTES)
+    verify_publisher_pin(asset)
+    return data
+
+
+def _publishers(pins: Sequence[Asset], *, quiet: bool = False) -> None:
+    # fetch_assets already checked the SHA-256 of every returned byte stream.
+    verified = [name for asset in pins if (name := verify_publisher_pin(asset))]
+    if not quiet:
+        sys.stdout.write(
+            f"SHA-256 verified: {len(pins)} assets. Publisher signatures verified: "
+            f"{', '.join(verified) or 'none'}. {len(pins) - len(verified)} digest-only.\n"
+        )
 
 
 def parse_database_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest]:
     """Verify staged database bytes before parsing the YAML documents."""
     _verify_manifest(data, asset, "Database")
+    verify_publisher_pin(asset)
     return _load_documents(data)
 
 
@@ -91,11 +112,11 @@ def database_assets(
     documents = {}
     if "kind-storage" in remote:
         documents["kind-storage"] = _kind_storage(remote.pop("kind-storage"), images)
-    if remote:
-        verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES)
-        documents.update(
-            (name, _load_documents(data)) for name, data in zip(remote, verified, strict=True)
-        )
+    verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES) if remote else []
+    _publishers(list(assets.values()), quiet=quiet)
+    documents.update(
+        (name, _load_documents(data)) for name, data in zip(remote, verified, strict=True)
+    )
     return {name: documents[name] for name in assets}
 
 
@@ -154,6 +175,7 @@ def network_assets(
     sys.stdout.flush()
     assets = [chart, gateway_api, *cilium_crds]
     data = fetch_assets(_sources(assets), limit=NETWORK_MAX_BYTES)
+    _publishers(assets)
     gateway = _load_documents(data[1])
     selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
     cilium = []

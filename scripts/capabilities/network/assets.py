@@ -18,10 +18,12 @@ from src.k8s_infrastructure_provider.assets import (
     GATEWAY_CRDS as GATEWAY_CRDS,
 )
 from src.k8s_infrastructure_provider.assets import (
-    NETWORK_MAX_BYTES,
     network_assets,
     network_worker_output,
     write_network_worker,
+)
+from src.k8s_infrastructure_provider.assets import (
+    verify_network_asset as verified,
 )
 
 from ...local_kind import ROOT
@@ -116,12 +118,6 @@ def values_configuration() -> dict:
     ):
         raise ValueError("Networking exposure, API ownership or host configuration differs")
     return values
-
-
-def verified(data: bytes, asset: dict) -> bytes:
-    if len(data) > NETWORK_MAX_BYTES or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError("Networking asset size or SHA-256 mismatch")
-    return data
 
 
 def download(*, release: dict | None = None) -> tuple[bytes, list[dict]]:
