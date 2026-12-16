@@ -804,6 +804,12 @@ storage. Publish the reviewed provider revision only after qualification.
   inputs, obtain the pinned commit locally, and retry with the same key.
 - If initialization fails, review the private `init.log` and verify the
   OpenTofu version and checksummed provider archive in the selected mirror.
+- If saved plan compatibility or backend evidence fails, restore OpenTofu
+  1.13.10 and the reviewed kind 0.0.4 mirror and lock. Verify the registered
+  paths and current state under the target lock. Follow the
+  [compatibility checks](development/registered-kind-lifecycle.md#saved-plan-compatibility)
+  before upgrading. Keep the original attempt private. Obtain fresh review
+  for a replacement plan only after resolving any pending operation.
 - For a Docker ID mismatch, redirected path, existing state or occupied
   cluster name, have Operations verify the registration and the existing
   infrastructure before retrying.

@@ -289,6 +289,13 @@ write_provider_config() {
   printf 'fixture provider kubeconfig\\n' > "$config"
 }
 case "$1" in
+  version)
+    [[ $# == 2 && $2 == -json ]]
+    version=1.13.10
+    if [[ -f "$0.version" ]]; then version=1.14.0; fi
+    jq -n --arg version "$version" '{terraform_version: $version,
+      provider_selections: {"registry.terraform.io/elioseverojunior/kind": "0.0.4"}}'
+    ;;
   init)
     [[ $# == 6 && $* == *-lockfile=readonly* && $* == *-get=false* && $6 == "-backend-config=path=$state" ]]
     mkdir -p -- "$TF_DATA_DIR"
@@ -336,6 +343,8 @@ PY
       ( $intent == destroy && $3 == "$plan_dir"/.runtime.??????/saved.tfplan ) ) ]]
     if [[ $2 == -json ]]; then
       provider=registry.terraform.io/elioseverojunior/kind
+      format=1.2
+      if [[ -f "$0.format" ]]; then format=2.0; fi
       host='' api_address=127.0.0.1
       if [[ -f "$0.show-provider-host" ]]; then host=unix:///fixture/other.sock; fi
       if [[ -f "$0.show-public-api" ]]; then api_address=0.0.0.0; fi
@@ -343,7 +352,8 @@ PY
         jq -er --arg key "$key_id" 'select(.meta["key_provider.pbkdf2.destroy"] == $key) | .encrypted_data | @base64d' "$3"
       else
         unzip -p "$3" tfplan
-      fi | jq --arg provider "$provider" --arg host "$host" --arg api "$api_address" --arg intent "$intent" '{
+      fi | jq --arg provider "$provider" --arg host "$host" --arg api "$api_address" --arg intent "$intent" --arg format "$format" '{
+        format_version: $format, terraform_version: "1.13.10", errored: false,
         variables: (with_entries(.value |= {value: .})),
         configuration: {
           provider_config: {kind: ({name: "kind", full_name: $provider, version_constraint: "0.0.4"}
@@ -383,6 +393,7 @@ PY
     [[ $3 == "-plan=$plan_dir/saved.tfplan" ||
       ( $intent == destroy && $3 == "-plan=$plan_dir"/.runtime.??????/saved.tfplan ) ]]
     if [[ -f "$0.graph-stale" ]]; then exit 1; fi
+    if [[ -f "$0.graph-missing" ]]; then echo sensitive-sentinel >&2; exit 0; fi
     if [[ -f "$0.graph-state" ]]; then state=$(cat "$0.graph-state"); fi
     if [[ -f "$0.graph-occupy" ]]; then
       printf '%s %s\\n' "$cluster-worker" "$cluster" > "${0%/*}/docker.containers"
