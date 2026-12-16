@@ -18,7 +18,7 @@ dispatch = "harness.sprawl"
 guide = "docs/development/harness.md#extending-the-harness"
 remediation = "harness/README.md#repair-script-sprawl-violations"
 prerequisites = "Git, PyYAML and markdown-it-py in the locked environment, and a Git checkout"
-fix = "Review and register the entry in harness/manifest.toml or remove unneeded logic."
+fix = "Keep host code outside clusters/. Review other entries in harness/manifest.toml or remove unneeded logic."
 blocking = true
 
 [checks.markdown-links]

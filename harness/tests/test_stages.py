@@ -29,6 +29,7 @@ FIXTURE_FILES = (
     "harness/__main__.py",
     "harness/check_docs.py",
     "harness/checks.py",
+    "harness/cluster_tree.py",
     "harness/hosted_fixtures.py",
     "harness/manifest.py",
     "harness/manifest.toml",

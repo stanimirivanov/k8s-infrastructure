@@ -36,6 +36,49 @@ Use SOLID and patterns as reasoning tools, not quotas. Prefer composition,
 precise names, small validators and direct provider configuration over generic
 managers, inheritance hierarchies or speculative frameworks.
 
+## Declarative cluster tree
+
+All providers MUST keep `clusters/` declarative. Store cluster profiles,
+Kubernetes resources, Kustomize overlays, values, schemas, release data,
+OpenTofu configuration and native plan tests, locks and checksums here.
+Container commands in probe Jobs describe workloads running in the cluster.
+Host programs, executable files, symlinks, task recipes, embedded host
+scripts, provisioners and external command data sources MUST stay outside
+the tree. Renaming a script to a data extension violates the same rule.
+
+Use native OpenTofu, kubectl and Kustomize operations first. Put remaining
+host policy in the provider package, qualification verdicts in the
+qualification package and engineering checks in `harness/`. Use the
+[Python migration rules](#python-migration) for installed APIs and source
+binding. Put optional task dispatch outside `clusters/`. Do not recreate
+the removed implementation in `scripts/`, Just or runbook fences.
+
+The [nine frozen paths](../../harness/cluster_tree.py) under
+`clusters/local-kind/registered-kind/` serve existing direct and Just
+callers. Their contents must match the comparison base until retirement.
+The schema remains declarative input.
+
+| Temporary exception | Exit condition in the [#248 queue](https://github.com/stanimirivanov/k8s-infrastructure/issues/248) |
+| --- | --- |
+| `lib/validate_declaration.py` | #266 binds selected sources and #314 replaces the worker with installed validation. |
+| `lib/registration.sh` | #322 migrates registration, locking and identity. Remove remaining helpers as callers migrate. |
+| `lib/plans.sh`, `lib/apply.sh`, `lib/teardown.sh` | #323 and #324 prove exact approvals, encrypted retirement and recovery through the packaged paths. |
+| `lib/argocd.sh` | #325 reuses #278 and proves ownership, rollout, empty diff and UID parity. |
+| `run.sh`, `adapter.just`, `mod.just` | #326 proves direct, alias, recipe and pinned caller parity, moves dispatch out and deletes remaining libraries. #327 removes the exception mechanism before #305. |
+
+In each migration PR remove the replaced path and its inventory and guard
+entries together. If a staged migration such as #266 needs to change a
+surviving file, review that exact transition in the same PR. Bind any
+temporary allowance to the path, reviewed before and after bytes, caller,
+issue and removal condition. Test that another edit fails. Keep new policy
+out of the adapter. Never change the comparison base to hide a change.
+
+Run the [base comparison](harness.md#verify-a-python-migration) and
+[registered gate](registered-kind-lifecycle.md#run-the-offline-gate) for
+registered changes. Preserve locks through final evidence, old plans,
+approvals, immutable revisions and receipt recovery. Report code deleted
+separately from code moved. A consumer pin change needs its owner's approval.
+
 ## Python migration
 
 For [#248](https://github.com/stanimirivanov/k8s-infrastructure/issues/248),

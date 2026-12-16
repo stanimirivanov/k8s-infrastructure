@@ -111,6 +111,19 @@ make package-check
 make verify
 ```
 
+For [cluster inputs](engineering-standards.md#declarative-cluster-tree),
+the same gate checks all tracked and unignored paths, including new providers.
+It allows non-executable regular YAML and JSON mappings or sequences, SHA-256
+lists and native `.tf`, `.tofu`, `.tfvars` and `.hcl` files. It rejects links, executable
+modes in Git or on disk, interpreter headers, task files and changes to
+frozen registered-kind paths. The old launcher retains its executable bit.
+Inventory registration alone grants no exception.
+
+This is a structural check. It looks for common OpenTofu execution hooks
+without interpreting HCL. Review embedded commands, generated inputs and
+the meaning of each change. Keep native format, validation, plan and
+profile tests. The guard never executes the files it inspects.
+
 In Git checkouts, `make verify` runs the sprawl check. It includes untracked, staged and committed changes. It rejects
 new Python files, new function or class names and per-file executable statement
 growth under `scripts/` and `clusters/`. Imports and docstrings are excluded

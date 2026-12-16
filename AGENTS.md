@@ -59,6 +59,13 @@ credentials, release selection, data migration or product acceptance.
   checked after it; budget alerts are not spending caps.
 - Argo CD installation ownership is separate from ownership of Applications.
 
+## Cluster definitions
+
+Before changing `clusters/` or its launchers, read the
+[declarative boundary](docs/development/engineering-standards.md#declarative-cluster-tree).
+Keep host commands and task runners outside `clusters/`. Existing registered
+paths are frozen for migration. Run the base-aware script-sprawl check.
+
 ## Refactoring Python
 
 Read the [migration rules](docs/development/engineering-standards.md#python-migration)
