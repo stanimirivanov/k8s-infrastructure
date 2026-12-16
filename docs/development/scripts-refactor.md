@@ -4,20 +4,92 @@
 
 - For current work follow the [Python migration rules](engineering-standards.md#python-migration).
   The Q1–Q21 sequence below records the earlier checkout-based refactor.
-- Start with one PR that redirects the remaining internal implementation
-  imports to their canonical modules.
-- Preserve existing commands, compatibility imports, worker invocations,
-  and consumer-pinned source paths.
-- Verify the import-only PR with existing offline checks and a targeted
-  archive replay. Migrate ordinary tests in a separate PR.
-- Inventory compatibility routes before retiring adapters. Keep the
-  existing checkout and Git archive execution model.
-- Keep the import-only inventory here. Move local-kind capacity first
-  after the import and test PRs, and verify its archived commands.
+- Use the [operator inventory](#operator-inventory) to compare commands,
+  imported implementations, launchers, aliases and runbook procedures.
+- Preserve pinned entry points and worker contracts until their caller
+  audits and archive replays pass.
 - The [combined qualification](#q21-verify-and-report-the-combined-layout)
-  accounts for all 73 original top-level paths and records the offline
-  consumer replays and the source-binding check.
-- Track implementation in the [approved specification and issues](https://github.com/stanimirivanov/k8s-infrastructure/issues/173).
+  accounts for all 73 original top-level files. See [#173](https://github.com/stanimirivanov/k8s-infrastructure/issues/173)
+  for that sequence and [#248](https://github.com/stanimirivanov/k8s-infrastructure/issues/248)
+  for the active migration.
+
+## Operator inventory
+
+Use the current [script-sprawl check](../../harness/sprawl.py) and the
+[registry](../../harness/manifest.toml) for new changes. Q1–Q21 below
+describe earlier decisions. This local report compares the review at
+`9edb5cd` with the merged transport at `df76700`. The inventory change
+itself adds no operator route or shell fence.
+
+| Measure | Review | After #312 |
+|:--|--:|--:|
+| Registered entry and orchestration files | 39 | 42 |
+| Make targets including one compatibility alias | 25 | 26 |
+| Just recipes / forwarding aliases | 10 / 7 | 11 / 7 |
+| Sourced shell libraries | 5 | 5 |
+| Command and worker adapters in the top level of `scripts/` | 25 | 25 |
+| Import-only adapters there / distinct imported modules | 47 / 48 | 47 / 48 |
+| Distinct implementation modules reached directly by all 72 adapters | 73 | 73 |
+| Generated launcher sources | 1 | 1 |
+| Active shell fences / lines inside them | 100 / 539 | 102 / 467 |
+| Example / archived shell fences | 0 / 23 | 0 / 23 |
+
+Count each existing path in the union of Python, compatibility, executable,
+Make and Just registrations once. The original 30 Python entries, two
+harness adapters, three executable files and four task files total 39.
+The declaration validator, `setup.py` and the asset transfer worker bring
+that to 42. CI and composite steps have their own fingerprint checks.
+Do not add rows together. The 25 commands already occur in the file
+count. The two harness adapters are among them. The 47 import-only
+files expose 48 modules because `scripts/kubernetes.py` forwards to two.
+Deduplicate direct implementation module names from `_implementation`,
+`main` and explicit re-exports. This measures the first imported module,
+not transitive code size. The Docker generator also implements the bounded
+adapter. Its temporary file adds no tracked entry.
+
+The registered-kind guide went from 13 fences and 102 lines to 14 and
+27 as the qualification procedure became two invocations. The harness
+guide added one fence and three lines. Count all lines inside each active
+shell fence, including continuations and comments. The locked Markdown
+parser handles indentation. Untagged shell procedures default to active.
+The [legacy pilot](../local-kind-opentofu.md), [coverage replay](provider-coverage-qualification.md)
+and [mutation replay](mutation-testing-qualification.md) target historical
+revisions and default to archived. Use `sh operation` to override that
+default, `sh archived` for another historical replay and `sh example`
+only for inert illustrations. Review active and archived blocks in order,
+including language and role. Prose edits leave their digest unchanged.
+
+### Reproduce the local report
+
+After `make bootstrap`, run
+`REFACTOR_BASE=origin/main uv run --locked --offline --no-sync python -m harness check script-sprawl`
+at the checkout root. It includes unignored local files. For a committed
+snapshot use `git archive --format=tar 9edb5cd | tar -xf - -C "$snapshot"`
+with an empty private scratch directory. From the current checkout run
+`uv run --locked --offline --no-sync python -c 'from pathlib import Path; from harness.sprawl import archive_summary; import sys; print(archive_summary(Path(sys.argv[1])))' "$snapshot"`.
+Repeat with `df76700` or `HEAD` in another empty directory. This uses
+each archive's registrations and the same current scanner. It reads
+archived sources as data. The report contains counts only.
+
+### Retained families and exit checks
+
+| Owner and family | Caller and standard alternative | Reason to retain and migration check |
+|:--|:--|:--|
+| Harness, Make and hooks | Contributors and CI use Make, uv and native Git hooks | Keep locked offline dispatch and the `docs` alias until stage tests and caller search prove parity. Check `harness.tests.test_stages`. |
+| Packaging and engineering workers | Build backend, CI and unittest use setuptools, JSON Schema and native test discovery | Keep package discovery, reviewed declarations and historical test entry points until wheel, declaration and discovery fixtures cover their replacements. |
+| Registered kind, Just and shell libraries | Operators use Just, Bash, OpenTofu and kubectl | Keep seven root aliases, module recipes and the five sourced libraries for pinned locks, saved plans and identity checks. Replay `make kind-plan-check` before retiring any route. |
+| Provider lifecycle, capacity, recovery and metrics | Consumer archives and operators use kind, Docker, Helm and kubectl | Preserve selected profile, local limits, private state and recovery receipts. Require the [archive replay](provider-consumer-pin-qualification.md) and existing profile fixtures before switching callers. |
+| Capability and qualification commands | Network, database, Argo and storage callers use Helm, Kustomize, Kubernetes Jobs and the packaged asset API | Keep release selection, deadlines, UID checks and failure evidence. Require installed and staged success and refusal tests in [the migration gate](harness.md#verify-a-python-migration). |
+| Import forwarding | Consumers and historical tests can import canonical modules directly | Retain shared module state and documented imports until the [caller audit](#import-only-compatibility-inventory) and archive replay permit retirement under #305. |
+| Minimal-demo Docker generator | kind discovers Docker through PATH. Native Docker has no per-attempt provider policy hook | Keep the private launcher in `scripts/providers/local_kind/minimal_demo/docker.py` until bounded Docker tests prove equivalent limits and cleanup. |
+| Runbook authors | Operators and maintainers use native commands or existing harness checks | Retain local setup, explicit approvals and historical recovery instructions. Compare the same inputs and failure evidence before replacing a procedure. Keep archived pins replayable. |
+
+The scanner reports one generator per non-test Python source containing
+a literal shebang or executable chmod mode. Review its whole source digest.
+Check computed commands, dynamically assembled scripts, unlabelled code
+blocks and task bodies manually. The inventory never evaluates Markdown
+or imports a scanned module. Follow the [repair instructions](../../harness/README.md#repair-script-sprawl-violations)
+when a registration changes.
 
 ## Q1. Use canonical imports in provider implementation
 

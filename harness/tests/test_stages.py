@@ -68,7 +68,7 @@ FIXTURE_DOCUMENTS = {
 }
 
 
-class ManualHarnessTests(TestCase):
+class HarnessCheckout(TestCase):
     def setUp(self) -> None:
         # Keep fixture commits independent of the caller's Git index,
         # worktree, hooks and comparison revision.
@@ -124,6 +124,8 @@ class ManualHarnessTests(TestCase):
             check=False,
         )
 
+
+class ManualHarnessTests(HarnessCheckout):
     def test_migration_requires_a_resolvable_local_base(self) -> None:
         env = dict(environ)
         del env["REFACTOR_BASE"]
@@ -536,5 +538,6 @@ class ManualHarnessTests(TestCase):
 
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("fast-lint: pyproject.toml: incomplete: Ruff is unavailable", result.stderr)
+        self.assertIn("incomplete: markdown-it-py is unavailable", result.stderr)
         self.assertIn("make bootstrap", result.stderr)
         self.assertNotIn("fast-lint: passed", result.stdout)

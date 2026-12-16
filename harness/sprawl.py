@@ -7,6 +7,8 @@ import os
 import re
 import stat
 import subprocess
+import tomllib
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -212,14 +214,13 @@ def _main_guard(test: ast.AST) -> bool:
     return False
 
 
-def _runnable_python(path: Path) -> bool:
+def _runnable_python(path: Path, source: bytes, tree: ast.Module) -> bool:
     if path.name == "__main__.py":
         return True
-    source = path.read_bytes()
     first_line = source.split(b"\n", 1)[0]
     if first_line.startswith(b"#!") and b"python" in first_line:
         return True
-    for node in ast.parse(source, filename=str(path)).body:
+    for node in tree.body:
         if isinstance(node, ast.If) and _main_guard(node.test):
             return True
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
@@ -338,7 +339,9 @@ def _actions_findings(path: Path, approved: dict[str, Any], *, composite: bool) 
     return findings
 
 
-def _task_findings(path: Path, name: str, inventory: dict[str, Any]) -> list[str]:
+def _task_findings(
+    path: Path, name: str, inventory: dict[str, Any], counts: Counter[str]
+) -> list[str]:
     kind = None
     if path.name.lower() in {"gnumakefile", "makefile"} or path.suffix == ".mk":
         kind = "Make"
@@ -351,32 +354,193 @@ def _task_findings(path: Path, name: str, inventory: dict[str, Any]) -> list[str
         source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
         return [f"cannot inspect {kind} targets: {error}"]
+    approved = inventory[kind.lower()].get(name, {})
+    findings = []
     if kind == "Make":
-        targets = {target for rule in _MAKE_RULE.findall(source) for target in rule.split()}
+        rules = list(_MAKE_RULE.finditer(source))
+        targets = {target for rule in rules for target in rule[1].split()}
         targets.discard(".PHONY")
+        counts["make_targets"] += len(targets)
+        for target in sorted(targets):
+            role = approved.get(target, "")
+            if role == "compatibility" or role.startswith("alias "):
+                counts["make_aliases"] += 1
+            if role.startswith("alias "):
+                # Require the reviewed dependency-only rule up to the next target.
+                bodies = [
+                    source[
+                        rule.end() : rules[i + 1].start() if i + 1 < len(rules) else None
+                    ].strip()
+                    for i, rule in enumerate(rules)
+                    if target in rule[1].split()
+                ]
+                if bodies != [role.removeprefix("alias ")]:
+                    findings.append(f"unregistered or changed Make alias {target!r}")
     else:
         targets = {alias or recipe for alias, recipe in _JUST_RULE.findall(source)}
-    approved = inventory.get(kind.lower(), {}).get(name, {})
-    return [
+        aliases = dict(re.findall(r"^alias\s+([\w-]+)\s*:=\s*([^\s#]+)", source, re.MULTILINE))
+        counts["just_aliases"] += len(aliases)
+        counts["just_recipes"] += len(targets - aliases.keys())
+        for target in sorted(targets):
+            expected = approved.get(target, "")
+            if target in aliases or expected.startswith("alias "):
+                if target not in aliases or expected != f"alias {aliases[target]}":
+                    findings.append(f"unregistered or changed Just alias {target!r}")
+    return findings + [
         f"unregistered {kind} target {target!r}" for target in sorted(targets - approved.keys())
     ]
 
 
+def archive_summary(root: Path) -> str:
+    """Measure an extracted Git archive with its own registry and the current scanner."""
+    manifest = tomllib.loads((root / "harness/manifest.toml").read_text(encoding="utf-8"))
+    surface = Surface(manifest["inventory"], manifest["compatibility"])
+    for path in root.rglob("*"):
+        relative = path.relative_to(root)
+        if relative.parts[0] != ".git" and not path.is_symlink() and path.is_file():
+            surface.inspect(path, relative.as_posix())
+    return surface.summary()
+
+
+class Surface:
+    """Count operator routes without importing or executing scanned files."""
+
+    def __init__(self, inventory: dict[str, Any], compatibility: dict[str, Any]) -> None:
+        self.entries = set(compatibility).union(
+            *(inventory[k] for k in ("python", "executable", "make", "just"))
+        )
+        self.routes: dict[str, str] = {}
+        self.inventory = inventory
+        self.findings: list[tuple[str, str]] = []
+        self.counts: Counter[str] = Counter()
+        self.fingerprints: dict[str, str] = {}
+        self.generated: dict[str, str] = {}
+        self.shell: set[str] = set()
+        self.runnable: set[str] = set()
+
+    def inspect(self, path: Path, name: str) -> None:
+        """Record one regular checkout or archived file."""
+        if name in self.entries:
+            self.counts["entries"] += 1
+        self.findings.extend(
+            (name, reason) for reason in _task_findings(path, name, self.inventory, self.counts)
+        )
+        if path.suffix.lower() == ".md":
+            try:
+                from .check_docs import ShellFenceRole, shell_fences
+            except ModuleNotFoundError as error:
+                raise InventoryUnavailable("markdown-it-py is unavailable") from error
+            archived = name in {
+                "docs/local-kind-opentofu.md",
+                "docs/development/provider-coverage-qualification.md",
+                "docs/development/mutation-testing-qualification.md",
+            }
+            default = ShellFenceRole.ARCHIVED if archived else ShellFenceRole.OPERATION
+            fences = shell_fences(path.read_text(encoding="utf-8"), default_role=default)
+            self.counts.update(fence.role.value for fence in fences)
+            self.counts["operation_lines"] += sum(
+                len(f.text.splitlines()) for f in fences if f.role == ShellFenceRole.OPERATION
+            )
+            reviewed = [
+                (f.role, f.language, f.text) for f in fences if f.role != ShellFenceRole.EXAMPLE
+            ]
+            if reviewed or (fences and name in self.inventory.get("runbook", {})):
+                self.fingerprints[name] = hashlib.sha256(json.dumps(reviewed).encode()).hexdigest()
+
+        elif path.suffix == ".py":
+            source = path.read_bytes()
+            tree = ast.parse(source, filename=name)
+            if _runnable_python(path, source, tree):
+                self.runnable.add(name)
+            if not name.startswith(("tests/", "harness/tests/")):
+                self._workers(tree, name, source)
+            if Path(name).parent == Path("scripts") and path.name != "__init__.py":
+                targets = _route_targets(tree)
+                if targets or name in self.inventory.get("routes", {}):
+                    self.routes[name] = targets
+        elif path.suffix in {".sh", ".bash", ".zsh"}:
+            self.shell.add(name)
+        elif not path.suffix:
+            with path.open("rb") as stream:
+                if stream.read(2) == b"#!":
+                    self.shell.add(name)
+
+    def _workers(self, tree: ast.Module, name: str, source: bytes) -> None:
+        """Fingerprint generated scripts without evaluating their expressions."""
+        for node in ast.walk(tree):
+            match node:
+                case ast.Constant(value=str() | bytes() as value):
+                    if len(value) > 2 and value[:2] in ("#!", b"#!"):
+                        break
+                case ast.JoinedStr(values=[ast.Constant(value="#!"), *_]):
+                    break
+                case ast.Call(
+                    func=ast.Attribute(attr="chmod"), args=[*_, ast.Constant(value=int() as mode)]
+                ) if mode & 0o111:
+                    break
+        else:
+            return
+        self.generated[name] = hashlib.sha256(source).hexdigest()
+
+    def summary(self) -> str:
+        """Return counts only, without host paths or command text."""
+        imports = self.routes.keys() - self.runnable
+        counts = {
+            key: self.counts[key]
+            for key in (
+                "entries",
+                "make_targets",
+                "make_aliases",
+                "just_recipes",
+                "just_aliases",
+                "operation",
+                "operation_lines",
+                "example",
+                "archived",
+            )
+        }
+        counts.update(
+            shell_libraries=len(self.shell - self.inventory["executable"].keys()),
+            generated=len(self.generated),
+            imports=len(imports),
+            import_targets=len({t for n in imports for t in self.routes[n].split()}),
+            commands=len(self.routes) - len(imports),
+            implementations=len({t for targets in self.routes.values() for t in targets.split()}),
+        )
+        return " ".join(f"{key}={value}" for key, value in counts.items())
+
+
+def _route_targets(tree: ast.Module) -> str:
+    """Resolve the checkout adapters' explicit module aliases and re-exports."""
+    aliases = set()
+    exports = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or not node.module:
+            continue
+        module = ("scripts." if node.level else "") + node.module
+        for item in node.names:
+            if item.asname == "_implementation":
+                aliases.add(f"{module}.{item.name}")
+            elif item.name == "main" or item.name == item.asname:
+                exports.add(module)
+    return " ".join(sorted(aliases or exports))
+
+
 def inventory_findings(
     root: Path, inventory: dict[str, Any], compatibility: dict[str, Any]
-) -> list[tuple[str, str]]:
+) -> tuple[list[tuple[str, str]], str]:
     """Compare the manifest with the tracked and unignored work tree.
 
-    Return (path, reason) diagnostics for policy violations. An empty
-    list means scanning completed and found no violations.
+    Return path/reason diagnostics and a path-free inventory summary.
 
     Raises:
-        InventoryUnavailable: Git or PyYAML failed or was unavailable.
+        InventoryUnavailable: Git failed or a parser was unavailable.
             Treat this outcome as incomplete evidence.
     """
     modules = set(inventory.get("python", {})) | set(compatibility)
     executables = set(inventory.get("executable", {}))
-    findings = []
+    surface = Surface(inventory, compatibility)
+    findings = surface.findings
     for name, indexed_executable in sorted(_working_tree(root).items()):
         path = root / name
         try:
@@ -388,9 +552,13 @@ def inventory_findings(
             continue
         if not stat.S_ISREG(mode):
             continue
+        try:
+            surface.inspect(path, name)
+        except (OSError, ValueError, SyntaxError) as error:
+            findings.append((name, f"cannot measure operator surface: {error}"))
+            continue
         if (indexed_executable or mode & 0o111) and name not in executables:
             findings.append((name, "unregistered executable file"))
-        findings.extend((name, reason) for reason in _task_findings(path, name, inventory))
         workflow = path.parent == root / ".github/workflows" and path.suffix in {".yaml", ".yml"}
         action = path.is_relative_to(root / ".github/actions") and path.name in {
             "action.yaml",
@@ -401,17 +569,22 @@ def inventory_findings(
             findings.extend(
                 (name, reason) for reason in _actions_findings(path, approved, composite=action)
             )
-        if path.suffix != ".py":
-            continue
-        try:
-            runnable = _runnable_python(path)
-        except (OSError, SyntaxError) as error:
-            findings.append((name, f"cannot inspect Python entry point: {error}"))
-            continue
-        if runnable and name not in modules:
+        if name in surface.runnable and name not in modules:
             findings.append((name, "unregistered runnable Python module"))
+    for name, targets in surface.routes.items():
+        if not targets or inventory["routes"].get(name) != targets:
+            findings.append((name, "unregistered or changed import route"))
+    for name in sorted(surface.shell - executables - inventory["shell"].keys()):
+        findings.append((name, "unregistered shell wrapper or library"))
+    for section, label, observed in (
+        ("generated", "generated launcher", surface.generated),
+        ("runbook", "shell procedure", surface.fingerprints),
+    ):
+        for name, digest in observed.items():
+            if inventory[section].get(name) != digest:
+                findings.append((name, f"unregistered or changed {label}. Current sha256 {digest}"))
     try:
         findings.extend(_migration_findings(root))
     except (OSError, SyntaxError, ValueError) as error:
         raise InventoryUnavailable(f"cannot compare legacy Python: {error}") from error
-    return findings
+    return findings, surface.summary()

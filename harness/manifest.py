@@ -122,6 +122,16 @@ def inventory_errors(inventory: object) -> list[str]:
     if not isinstance(inventory, dict):
         return ["inventory: expected a table"]
     errors = []
+    for section in ("routes", "shell", "runbook", "generated"):
+        records = inventory.get(section)
+        if not isinstance(records, dict):
+            errors.append(f"inventory.{section}: expected a table")
+            continue
+        for path, value in records.items():
+            if not _nonempty(value):
+                errors.append(f"inventory.{section}: {path}: expected a nonempty string")
+            elif section in {"runbook", "generated"} and not re.fullmatch(r"[a-f0-9]{64}", value):
+                errors.append(f"inventory.{section}: {path}: expected a SHA-256 fingerprint")
     for section in ("python", "executable", "make", "just", "ci"):
         entries = inventory.get(section)
         if not isinstance(entries, dict):
