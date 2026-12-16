@@ -1,20 +1,47 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "k8s-infrastructure"
 version = "0.1.0"
 description = "Reusable Kubernetes substrate provisioning and qualification"
 requires-python = ">=3.12"
-dependencies = [
-    "PyYAML>=6.0.3,<7",
-    "cryptography>=50.0.2,<51",
-    "jsonschema>=4.26,<5",
-    "referencing>=0.37,<1",
-]
+dependencies = ["PyYAML>=6.0.3,<7"]
+
+[project.optional-dependencies]
+tls = ["cryptography>=50.0.2,<51"]
+registered-declarations = ["jsonschema>=4.26,<5", "referencing>=0.37,<1"]
 
 [dependency-groups]
-dev = ["markdown-it-py>=4.3,<5", "ruff>=0.16.4,<0.17", "ty>=0.0.1,<1", "types-PyYAML"]
+dev = [
+    { include-group = "build" },
+    "k8s-infrastructure[tls,registered-declarations]",
+    "flake8>=7.5,<8",
+    "flake8-cognitive-complexity>=0.1,<1",
+    "markdown-it-py>=4.3,<5",
+    "mypy>=2.4,<3",
+    "ruff>=0.16.4,<0.17",
+    "ty>=0.0.1,<1",
+    "types-PyYAML",
+]
+build = ["setuptools==84.2.1"]
+mutation = ["mutmut>=3.10,<4"]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-data]
+k8s_infrastructure_provider = ["py.typed"]
+k8s_infrastructure_qualification = ["py.typed"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-statements = 30
 
 [tool.uv]
-package = false
 required-version = "==0.12.5"
 
 [tool.ruff]

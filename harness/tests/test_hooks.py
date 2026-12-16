@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 ROOT = Path(__file__).resolve().parents[2]
-UV_COMMAND = b"run --locked --offline python -m harness stage"
+UV_COMMAND = b"run --locked --offline --no-sync python -m harness stage"
 
 
 class LocalHookTests(TestCase):

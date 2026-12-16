@@ -369,9 +369,7 @@ class HarnessCommandTests(TestCase):
         ):
             with self.subTest(missing=missing):
                 tools, env = self.isolated_make_environment()
-                commands = (
-                    "uv run --locked --offline python -m scripts.delegated_argo asset-check\n"
-                )
+                commands = "uv run --locked --offline --no-sync python -m scripts.delegated_argo asset-check\n"
                 if missing == "uv":
                     (tools / "helm").symlink_to(sys.executable)
                 else:
@@ -379,14 +377,14 @@ class HarnessCommandTests(TestCase):
                     source = (
                         "import shutil\n"
                         "import sys\n"
-                        "assert sys.argv[1:5] == ['run', '--locked', '--offline', 'python']\n"
-                        "if sys.argv[5:] == ['-m', 'scripts.delegated_argo', 'asset-check']:\n"
+                        "assert sys.argv[1:6] == ['run', '--locked', '--offline', '--no-sync', 'python']\n"
+                        "if sys.argv[6:] == ['-m', 'scripts.delegated_argo', 'asset-check']:\n"
                         "    print('native delegated Argo evidence')\n"
-                        "elif sys.argv[5:] == ['-m', 'scripts.network', 'asset-check']:\n"
+                        "elif sys.argv[6:] == ['-m', 'scripts.network', 'asset-check']:\n"
                         "    assert shutil.which('helm') is None\n"
                         "    sys.exit('native Helm render failure')\n"
                         "else:\n"
-                        "    sys.exit('unexpected asset check: ' + repr(sys.argv[5:]))\n"
+                        "    sys.exit('unexpected asset check: ' + repr(sys.argv[6:]))\n"
                     )
                     uv.write_text(
                         f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -S -X utf8 "
@@ -396,7 +394,7 @@ class HarnessCommandTests(TestCase):
                     uv.chmod(0o755)
                     commands += (
                         "native delegated Argo evidence\n"
-                        "uv run --locked --offline python -m scripts.network asset-check\n"
+                        "uv run --locked --offline --no-sync python -m scripts.network asset-check\n"
                     )
 
                 native = subprocess.run(

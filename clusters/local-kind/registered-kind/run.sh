@@ -111,7 +111,8 @@ for library in registration plans apply argocd teardown; do
 done
 
 # Stage the reviewed provider modules and selected registered project data.
-# The dependency environment is reused separately from these project inputs.
+# Check the lock against the dependency-only runtime environment. The staged
+# legacy launcher imports scripts from this reviewed source.
 stage_registered_runtime() {
   local tree="$RUNTIME/delegation-tree" git_dir
   local -a files=(
@@ -161,7 +162,7 @@ qualification_runtime() {
     timeout --kill-after=5s "$watchdog" env -i PATH="$PATH" HOME="$RUNTIME" TMPDIR="$RUNTIME/tmp" \
       UV_CACHE_DIR="$RUNTIME/uv" UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
       KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
-        uv --no-config sync --check --locked --offline || exit
+        uv --no-config sync --check --locked --offline --no-install-project || exit
         exec uv --no-config run --locked --offline --no-sync \
           "$UV_PROJECT_ENVIRONMENT/bin/python" -I -B -c "
 import os
@@ -263,7 +264,7 @@ run_delegation() {
     timeout --kill-after=5s "$watchdog" env -i PATH="$PATH" UV_CACHE_DIR="$RUNTIME/uv" \
       UV_PROJECT_ENVIRONMENT="$PROVIDER/.venv" UV_PYTHON_DOWNLOADS=never \
       KUBECACHEDIR="$RUNTIME/kubectl" bash -c '
-        uv --no-config sync --check --locked --offline || exit
+        uv --no-config sync --check --locked --offline --no-install-project || exit
         exec uv --no-config run --locked --offline --no-sync \
           "$UV_PROJECT_ENVIRONMENT/bin/python" -I -B -c "
 import os
