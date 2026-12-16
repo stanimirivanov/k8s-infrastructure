@@ -42,6 +42,21 @@ The kubelet still reports host-derived raw capacity. The handoff labels that
 field `rawMachineCapacity` and reports `schedulerEnvelope` separately. It never
 patches Node status or asserts that raw capacity represents a dedicated machine.
 
+The [quantity comparison](development/dependency-policy.md#kubernetes-quantity-decision)
+explains the accepted resource units. The [offline accounting tests](../tests/test_resource_quantities.py)
+recompute every role in the six isolated profiles, including the minimal
+demo. They check the following distinct caps and reject observations off
+by one millicore or byte. Live qualification remains separate.
+
+| Docker CPUs | Docker memory | Pod CPU | Pod memory |
+| ---: | ---: | ---: | ---: |
+| 1 | 2 GiB | 750m | 1436 MiB |
+| 2 | 4 GiB | 1750m | 3484 MiB |
+| 2 | 5 GiB | 1750m | 4508 MiB |
+| 2 | 8 GiB | 1750m | 7580 MiB |
+| 4 | 6 GiB | 3750m | 5532 MiB |
+| 4 | 14 GiB | 3750m | 13724 MiB |
+
 Budgets, requested resources and node-role placement are separate gates. This
 fix does not guarantee that limits cannot contend, that disk requests are physical
 quotas, or that a shared-host benchmark is isolated.
