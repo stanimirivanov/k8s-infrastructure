@@ -1,11 +1,14 @@
 """Refuse foreign plans, private state redirects and unverified laptop identities."""
 
+import hashlib
+import io
 import json
 import os
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import iac_pilot_runtime as pilot
 from scripts import iac_pilot_state as state
@@ -157,3 +160,82 @@ class PilotBoundaries(unittest.TestCase):
             options["isolated_environment"]["KUBECONFIG"],
             str(self.target.directory / "provider.kubeconfig"),
         )
+
+    def test_preflight_reports_capacity_and_only_visible_inotify_descriptors(self):
+        proc = self.home / "proc"
+        descriptors = proc / "123/fd"
+        descriptors.mkdir(parents=True)
+        (descriptors / "1").symlink_to("anon_inode:inotify")
+        (descriptors / "2").symlink_to("socket:[1]")
+        other = Mock()
+        other.stat.return_value.st_uid = os.geteuid() + 1
+        inaccessible = Mock()
+        inaccessible.stat.side_effect = PermissionError()
+        vanished = Mock()
+        vanished.stat.side_effect = ProcessLookupError()
+        info = {"NCPU": 4, "DockerRootDir": str(self.home), "CgroupVersion": "2"}
+        with (
+            patch.object(
+                Path, "glob", return_value=[descriptors.parent, other, inaccessible, vanished]
+            ),
+            patch.object(Path, "read_text", side_effect=["256", "8192", "MemAvailable: 8192 kB"]),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.runtime.preflight(info)
+        self.assertIn("4 CPUs, 8 MiB RAM available", output.getvalue())
+        self.assertIn("256 instances, 8192 watches", output.getvalue())
+        self.assertIn(
+            f"UID {os.geteuid()}: 1 visible inotify FDs, 1 processes inaccessible",
+            output.getvalue(),
+        )
+        with self.assertRaisesRegex(ValueError, "cgroup v2"):
+            self.runtime.preflight({"CgroupVersion": 1})
+        self.native.assert_not_called()
+
+    def test_wrong_platform_or_missing_daemon_identity_prevents_discovery(self):
+        with (
+            patch("platform.machine", return_value="other"),
+            self.assertRaisesRegex(ValueError, "Linux AMD64"),
+        ):
+            self.runtime.docker_info()
+        self.native.assert_not_called()
+        self.native.side_effect = [json.dumps(state.DOCKER_ENDPOINT), "{}"]
+        with self.assertRaisesRegex(ValueError, "default local Docker daemon"):
+            self.runtime.docker_info()
+        self.assertEqual(self.native.call_count, 2)
+
+    def test_initialize_never_runs_unapproved_provider_or_extra_configuration(self):
+        package = self.target.directory / "mirror" / pilot.PROVIDER / pilot.PACKAGE
+        package.parent.mkdir(parents=True)
+        package.write_bytes(b"fixture")
+        package.chmod(0o400)
+        with self.assertRaisesRegex(ValueError, "mirror archive"):
+            self.runtime.initialize()
+        extra = self.runtime.work / "extra.auto.tfvars.json"
+        extra.write_text("{}")
+        with patch.object(pilot.Runtime, "package_digest", hashlib.sha256(b"fixture").hexdigest()):
+            with self.assertRaisesRegex(ValueError, "Unexpected OpenTofu configuration"):
+                self.runtime.initialize()
+            self.native.assert_not_called()
+            extra.unlink()
+            self.native.return_value = '{"terraform_version":"1.0.0"}'
+            with self.assertRaisesRegex(ValueError, "OpenTofu 1.13.10"):
+                self.runtime.initialize()
+            self.native.assert_called_once()
+            self.assertEqual(self.native.call_args.args[0][2:], ["version", "-json"])
+
+    def test_wrong_record_shape_and_uid_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            state.mapping(b"[]")
+        with self.assertRaisesRegex(ValueError, "canonical Kubernetes UID"):
+            state.uid("A" * 32)
+        with self.assertRaisesRegex(ValueError, "canonical #74 path"):
+            state.check_path(
+                Path("relative"), directory=False, owner=os.geteuid(), prohibited=0o077
+            )
+
+    def test_empty_argo_render_cannot_be_applied(self):
+        self.native.return_value = "\n"
+        with self.assertRaisesRegex(ValueError, "empty manifest"):
+            self.runtime.render_argo()
+        self.native.assert_called_once()

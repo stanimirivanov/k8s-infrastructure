@@ -431,6 +431,27 @@ class PilotLifecycleTests(unittest.TestCase):
         self.assertIn("unapproved action", self.output)
         self.assertEqual(self.apply_payloads, [])
 
+    def test_preflight_reports_vacancy_without_mutating(self):
+        self.invoke("preflight")
+        self.assertIn('"stateOwnsTarget":false', self.output)
+        self.assertFalse(self.apply_payloads)
+        self.assertFalse(self.target.state.exists())
+
+    def test_dedicated_config_drift_cannot_be_overwritten_or_used(self):
+        self.create()
+        self.target.kubeconfig.write_text("foreign: true")
+        self.invoke("plan-destroy", success=False)
+        self.assertIn("drifted", self.output)
+        saved = self.read_record("last-operation")
+        pending = self.target.directory / "pending.json"
+        pending.write_text(json.dumps(saved))
+        pending.chmod(0o600)
+        self.invoke("recover", success=False)
+        self.assertIn("Refusing to overwrite", self.output)
+        self.assertEqual(self.target.kubeconfig.read_text(), "foreign: true")
+        self.assertEqual(self.read_record("pending"), saved)
+        self.assertEqual(len(self.apply_payloads), 1)
+
     def test_wrong_uid_cannot_bootstrap_or_destroy(self):
         self.create()
         self.plan_action = "delete"
