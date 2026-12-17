@@ -6,9 +6,8 @@ import hashlib
 import re
 from collections import Counter
 
-import yaml
-
-from ._transport import fetch_assets
+from ._manifests import Manifest, _load_documents
+from ._transport import DownloadError, Failure, fetch_assets
 
 CRDS = frozenset(
     f"{name}.argoproj.io"
@@ -57,28 +56,39 @@ def validate_selection(selection: object) -> dict[str, str]:
 
 def validate_manifest(data: bytes, selection: dict[str, str]) -> None:
     """Check the pinned asset's topology after its byte identity is proven."""
+    if len(data) > MAX_MANIFEST_BYTES:
+        raise DownloadError(Failure.SIZE)
     if hashlib.sha256(data).hexdigest() != selection["sha256"]:
-        raise ValueError("Argo Workflows manifest SHA-256 mismatch")
+        raise DownloadError(Failure.DIGEST, message="Argo Workflows manifest SHA-256 mismatch")
     _validate_topology(data, selection)
 
 
 def _validate_topology(data: bytes, selection: dict[str, str]) -> None:
-    documents = list(yaml.safe_load_all(data))
+    documents = _load_documents(data)
+    try:
+        _check_inventory(documents, selection)
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise DownloadError(Failure.DOCUMENT) from None
+
+
+def _check_inventory(documents: list[Manifest], selection: dict[str, str]) -> None:
     if Counter(document.get("kind") for document in documents) != KINDS:
-        raise ValueError("Argo Workflows manifest resource inventory changed")
+        raise DownloadError(
+            Failure.INVENTORY, message="Argo Workflows manifest resource inventory changed"
+        )
     resources = {(item["kind"], item["metadata"]["name"]): item for item in documents}
     if {name for kind, name in resources if kind == "CustomResourceDefinition"} != CRDS:
-        raise ValueError("Argo Workflows CRD inventory changed")
+        raise DownloadError(Failure.INVENTORY, message="Argo Workflows CRD inventory changed")
     if {name for kind, name in resources if kind == "Role"} != {
         "argo-role",
         "argo-server-role",
     }:
-        raise ValueError("Argo Workflows namespaced roles changed")
+        raise DownloadError(Failure.INVENTORY, message="Argo Workflows namespaced roles changed")
     if {name for kind, name in resources if kind == "RoleBinding"} != {
         "argo-binding",
         "argo-server-binding",
     }:
-        raise ValueError("Argo Workflows namespaced bindings changed")
+        raise DownloadError(Failure.INVENTORY, message="Argo Workflows namespaced bindings changed")
     for binding, role, account in (
         ("argo-binding", "argo-role", "argo"),
         ("argo-server-binding", "argo-server-role", "argo-server"),
@@ -89,10 +99,12 @@ def _validate_topology(data: bytes, selection: dict[str, str]) -> None:
             "kind": "Role",
             "name": role,
         } or item["subjects"] != [{"kind": "ServiceAccount", "name": account}]:
-            raise ValueError("Argo Workflows binding is not namespace-scoped")
+            raise DownloadError(
+                Failure.INVENTORY, message="Argo Workflows binding is not namespace-scoped"
+            )
     service = resources["Service", "argo-server"]
     if service["spec"].get("type", "ClusterIP") != "ClusterIP" or "externalIPs" in service["spec"]:
-        raise ValueError("Argo Workflows server must remain internal")
+        raise DownloadError(Failure.INVENTORY, message="Argo Workflows server must remain internal")
     for name, account, image, args in (
         ("argo-server", "argo-server", "quay.io/argoproj/argocli", ["server", "--namespaced"]),
         (
@@ -110,7 +122,9 @@ def _validate_topology(data: bytes, selection: dict[str, str]) -> None:
             or container["image"] != f"{image}:{selection['version']}"
             or pod["serviceAccountName"] != account
         ):
-            raise ValueError(f"Argo Workflows {name} is not pinned and namespaced")
+            raise DownloadError(
+                Failure.INVENTORY, message=f"Argo Workflows {name} is not pinned and namespaced"
+            )
 
 
 def download_manifest(selection: dict[str, str]) -> bytes:

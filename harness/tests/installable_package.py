@@ -565,6 +565,8 @@ class InstallablePackageTests(unittest.TestCase):
                 "unittest",
                 "tests.test_asset_downloads.AssetDownloadTests.test_legacy_asset_commands_refuse_changed_bytes_from_an_unrelated_directory",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_original_worker_uses_stdin_and_emits_only_asset_json",
+                "tests.test_database_entrypoints.DatabaseWorkerTests.test_reported_timeout_survives_supervision",
+                "tests.test_database_entrypoints.DatabaseWorkerTests.test_noisy_report_remains_generic",
                 "tests.test_network_entrypoints.NetworkWorkerTests.test_original_worker_reads_supplied_bytes_and_returns_private_files",
                 cwd=reviewed,
                 environment=environment,

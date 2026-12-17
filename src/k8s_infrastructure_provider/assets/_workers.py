@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess  # noqa: S404  Only fixed checkout worker modules run here.
 import sys
 import tempfile
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, TypedDict, cast
 
 from ._manifests import Asset, DatabaseRelease, Manifest, database_assets, network_assets
-from ._transport import AssetWorkerError, DownloadError, Failure
+from ._transport import AssetWorkerError, DownloadError, Failure, worker_report
 
 _RELEASE_MAX_BYTES = 64 * 1024
 
@@ -48,6 +49,7 @@ def run_asset_worker(
     with subprocess.Popen(  # noqa: S603
         command,
         cwd=root,
+        env={**os.environ, "K8S_ASSET_REPORT": "v1"},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -55,13 +57,16 @@ def run_asset_worker(
     ) as process:
         try:
             stdout, stderr = process.communicate(data, timeout=timeout)
-        except BaseException:
+        except BaseException as error:
             terminate(process)
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise error from DownloadError(Failure.TIMEOUT)
             raise
-        if stderr == f"{Failure.TIMEOUT.value}\n".encode() and process.returncode:
-            raise TimeoutError(Failure.TIMEOUT.value)
         if process.returncode:
-            raise AssetWorkerError(process.returncode, command, stdout, stderr)
+            failure = AssetWorkerError(process.returncode, command, stdout, stderr)
+            if failure.failure is Failure.TIMEOUT:
+                raise TimeoutError(Failure.TIMEOUT.value) from DownloadError(Failure.TIMEOUT)
+            raise failure
     return stdout
 
 
@@ -70,6 +75,9 @@ def worker_entry(action: Callable[[], None]) -> None:
     try:
         action()
     except DownloadError as error:
+        if os.environ.get("K8S_ASSET_REPORT") == "v1":
+            sys.stderr.buffer.write(worker_report(error.failure))
+            sys.exit(1)
         sys.exit(str(error))
 
 

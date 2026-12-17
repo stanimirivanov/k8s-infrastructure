@@ -24,6 +24,27 @@ class Response(FixtureResponse):
 
 
 class AssetTransportTests(unittest.TestCase):
+    def test_transfer_exit_codes_are_fixed_and_unknown_status_is_generic(self):
+        for status, expected in (
+            (10, "url"),
+            (11, "redirect"),
+            (12, "network"),
+            (13, "timeout"),
+            (14, "size"),
+            (15, "digest"),
+            (16, "worker"),
+            (17, "worker"),
+            (-9, "worker"),
+        ):
+            with (
+                self.subTest(status=status),
+                patch.object(asset_transport.subprocess, "run") as worker,
+            ):
+                worker.return_value.returncode = status
+                with self.assertRaises(asset_transport.DownloadError) as failed:
+                    asset_transport.fetch_assets([(URL, DIGEST)], limit=3)
+                self.assertEqual(failed.exception.failure.name.lower(), expected)
+
     def test_invalid_bounds_are_refused_before_starting_any_worker(self):
         for limit, transfer, operation, reason in (
             (-2, 1, 1, asset_transport.Failure.SIZE),

@@ -453,13 +453,22 @@ Existing caller deadlines can stop the networking and database workers
 earlier, including their outstanding transfers. Networking worker output
 still uses the caller's private temporary directory.
 
-Network failures, timeouts, refused redirects, size limits and digest
-mismatches have distinct diagnostics. Qualification receipts record recognized
-download failures in `assetFailure` and retain the timeout category for
-expired deadlines. Unrecognized worker output stays out of receipts. To diagnose a failure, check
-connectivity to the approved HTTPS hosts or compare the upstream release with
-the reviewed selection. The diagnostics omit response bodies and signed
-redirect URLs. Preview, configuration validation and `make verify` use local
+The transfer process uses fixed exit codes. Supervised launchers send one
+`asset-v1:<reason>` line on stderr and keep stdout and chart files for data.
+Standalone launchers still print human diagnostics. Older launchers can
+report an exact known diagnostic. Extra or unknown output yields only a
+generic dependency failure and exit code.
+
+Check `failure.assetFailure` in the CLI result or private qualification
+receipt. For `network` or `timeout`, check connectivity and the caller's
+deadline. Both worker and supervisor timeouts retain `timedOut`. For `size`
+or `digest`, compare the bytes with the reviewed limit and SHA-256. For
+`verifier`, check the locked TLS extra. For `signature`, check publisher
+evidence. For `document`, `database_document` or `inventory`, inspect the
+reviewed manifest format or resource set. Never bypass verification.
+Receipts omit commands, URLs, payloads and process output.
+
+Preview, configuration validation and `make verify` use local
 checks and fixtures and never fetch these assets.
 
 The transport adds no binary or Python package prerequisite. Python's

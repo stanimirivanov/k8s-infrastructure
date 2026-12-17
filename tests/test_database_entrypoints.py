@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 
 from scripts.capabilities.database import assets as database_assets
+from scripts.runtime import diagnostics
+from src.k8s_infrastructure_provider.assets import DownloadError, Failure
 from tests.fixtures import asset_http
 
 
@@ -42,6 +44,40 @@ class DatabaseWorkerTests(unittest.TestCase):
         self.assertEqual(failed.exception.stderr, b"Upstream asset SHA-256 mismatch\n")
         self.assertEqual(str(failed.exception), "Upstream asset SHA-256 mismatch")
 
+    def test_reported_timeout_survives_supervision(self):
+        os.environ["ASSET_HTTP_MODE"] = "timeout"
+        request = json.dumps(self.selection).encode()
+        result = subprocess.run(
+            [sys.executable, "-m", "scripts.database_assets"],
+            cwd=self.fixture,
+            input=request,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (1, b"", b"Upstream asset download timed out\n"),
+        )
+        with self.assertRaises(TimeoutError) as failed:
+            database_assets.download_bounded(request, timeout=10)
+        self.assertEqual(
+            diagnostics.evidence(failed.exception, "assets"),
+            diagnostics.evidence(DownloadError(Failure.TIMEOUT), "assets"),
+        )
+
+    def test_noisy_report_remains_generic(self):
+        os.environ["ASSET_HTTP_MODE"] = "timeout"
+        with (self.fixture / "sitecustomize.py").open("a") as hook:
+            hook.write("import sys\nprint('https://private.invalid', file=sys.stderr)\n")
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            database_assets.download_bounded(json.dumps(self.selection).encode(), timeout=10)
+        self.assertIn(b"private.invalid", failed.exception.stderr)
+        self.assertEqual(str(failed.exception), "Upstream asset worker failed")
+        self.assertEqual(
+            diagnostics.evidence(failed.exception, "assets"),
+            {"category": "dependency-failure", "phase": "assets", "exitCode": 1},
+        )
+
     def test_missing_http_fixture_stops_before_the_worker_runs(self):
         # Shadow any installed tests package as well as the checkout.
         (self.fixture / "tests.py").touch()
@@ -66,3 +102,6 @@ class DatabaseWorkerTests(unittest.TestCase):
         self.assertEqual(failed.exception.cmd, [sys.executable, "-m", "scripts.database_assets"])
         self.assertEqual(failed.exception.timeout, 2)
         self.assertTrue(any(self.fixture.glob("started-*")))
+        self.assertEqual(
+            diagnostics.evidence(failed.exception, "assets")["assetFailure"], "timeout"
+        )
