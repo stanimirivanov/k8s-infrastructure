@@ -338,7 +338,7 @@ The `validate` job sets up the locked Python environment, installs Helm
 v4.1.4 and runs `make doctor`. It passes the pull request base SHA to
 `uv run --locked --offline python -m harness check pr-quality`. This runs
 `make verify`, including the blocking `script-sprawl` comparison, from the
-checkout root. The harness forwards output and preserves Make's exit status. The check
+checkout root. The [package coverage gate](provider-coverage-qualification.md#offline-package-gate) runs through `make test`. The harness forwards output and preserves Make's exit status. The check
 reports a missing Make executable or a ten-minute timeout as incomplete.
 If Make fails and Helm is absent from `PATH`, the harness reports incomplete
 Helm evidence alongside the native diagnostics. SIGTERM stops the Make process
@@ -563,7 +563,7 @@ local Git objects or read legacy source, set `KIND_TEST_PRE_EXTRACTION_CHECKOUT`
 `KIND_TEST_QUALIFIED_CHECKOUT`, and `KIND_TEST_LEGACY_JUSTFILE`, because the
 archive has no Git history. The existing dedicated CI jobs still stage their
 pinned inputs. The [provider coverage qualification](provider-coverage-qualification.md)
-records the advisory baseline and the effect of staging those fixtures.
+describes the blocking package gate and the separate historical fixture baseline.
 
 The [Perfeng pinned-source replay](provider-consumer-pin-qualification.md)
 records the consumer reader and archive command contract.

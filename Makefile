@@ -12,7 +12,7 @@ help:
 	@echo "  make docs-check Validate documentation and repository policy"
 	@echo "  make check      Run formatting, policy, linting and type checks"
 	@echo "  make package-check  Verify offline installs and the packaged Python slice"
-	@echo "  make test       Run the unit-test suite"
+	@echo "  make test       Run offline pytest and check package coverage"
 	@echo "  make configuration-check  Validate reviewed local infrastructure selections"
 	@echo "  make workflows-asset-check  Verify official Argo Workflows bytes and namespace RBAC"
 	@echo "  make delegated-argo-asset-check  Verify isolated consumer Argo asset bytes"
@@ -62,8 +62,14 @@ package-check: fmt-check
 	$(UV_RUN) flake8 --isolated --disable-noqa --select CCR001 --max-cognitive-complexity 15 src
 	$(UV_RUN) python -m unittest -v harness.tests.installable_package
 
+test: export COVERAGE_FILE := $(CURDIR)/.local/coverage/.coverage
 test:
-	$(UV_RUN) python -m unittest -v harness.tests.suite
+	$(UV_RUN) coverage erase
+	$(UV_RUN) coverage run --context=unit -m pytest -q -rs --disable-socket -m "not integration"
+	$(UV_RUN) coverage run --context=integration -m pytest -q -rs -m integration
+	$(UV_RUN) coverage combine -q
+	$(UV_RUN) coverage json --show-contexts -o .local/coverage/report.json
+	$(UV_RUN) python -m harness.coverage_gate
 
 configuration-check:
 	$(UV_RUN) python -m scripts.configuration_check

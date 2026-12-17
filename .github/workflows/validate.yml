@@ -36,7 +36,8 @@ jobs:
           python3 -m harness hosted-stage kubectl "$tools"
           echo "$tools" >> "$GITHUB_PATH"
       - run: make doctor
-      - run: uv run --locked --offline python -m harness check pr-quality
+      - name: Verify offline tests and package coverage
+        run: uv run --locked --offline python -m harness check pr-quality
         env:
           REFACTOR_BASE: ${{ github.event.pull_request.base.sha }}
       - name: Set up pinned OpenTofu

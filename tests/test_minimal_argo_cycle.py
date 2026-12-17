@@ -307,6 +307,9 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         self.enterContext(patch.object(cycle_process, "launch", side_effect=provider.launch))
         self.enterContext(patch.object(cycle, "time", provider))
         self.enterContext(patch.object(cycle_window, "time", provider))
+        # Supply a real descriptor for the CLI without borrowing the test runner's stdin.
+        approval_input = self.enterContext(Path(os.devnull).open())
+        self.enterContext(patch.object(sys, "stdin", approval_input))
         self.enterContext(patch.object(cycle, "approve", side_effect=provider.approve))
         preparation_check = self.enterContext(
             patch.object(cycle.resource_peaks, "preparation_account")

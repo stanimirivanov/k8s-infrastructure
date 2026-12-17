@@ -26,6 +26,10 @@ dev = [
     "ty>=0.0.1,<1",
     "types-PyYAML",
     "types-jsonschema>=4.26,<5",
+    "pytest>=9,<10",
+    "pytest-socket>=0.7,<1",
+    "hypothesis>=6,<7",
+    "coverage[toml]>=7.10,<8",
 ]
 build = ["setuptools==84.2.1"]
 mutation = ["mutmut>=3.10,<4"]
@@ -161,3 +165,19 @@ type = "protected"
 protected_modules = ["k8s_infrastructure_provider.assets._workers"]
 allowed_importers = ["k8s_infrastructure_provider.assets._compat"]
 as_packages = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests", "harness/tests", "harness/check_docs.py", "src"]
+markers = ["integration: uses loopback sockets or local programs"]
+addopts = "-p harness.tests.suite --strict-markers --doctest-modules"
+
+[tool.coverage.run]
+branch = true
+source_dirs = ["src/k8s_infrastructure_provider", "src/k8s_infrastructure_qualification"]
+patch = ["subprocess"]
+relative_files = true
+
+[tool.coverage.report]
+exclude_lines = []
+partial_branches = []

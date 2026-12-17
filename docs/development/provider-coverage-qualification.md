@@ -2,14 +2,57 @@
 
 ## TL;DR
 
-- The provider-only baseline reached 70.50% of executable statements and
-  56.90% of branch exits on the measured revision.
-- The staged profile passed 70 additional registered-kind and Argo CD overlay
-  tests. The measured Python statements and branch exits stayed the same.
-- Keep coverage advisory. The measurement covers offline provider Python
-  execution, with separate evidence from the native fixture gates.
+- Run `make test` after `make bootstrap`. The same check runs in
+  `make verify` and the PR quality job.
+- Each maintained package needs 90% executed statements and 90% covered
+  branch exits. The gate uses integer counts for each ratio.
+- The [historical measurement](#historical-measurement-boundary) for
+  #121 covered a different source tree and remains advisory.
 
-## Measurement boundary
+## Offline package gate
+
+Run `uv run --locked --offline --no-sync python -m pytest -q -m "not integration" --disable-socket`
+for unit tests, Hypothesis properties and doctests, or
+`uv run --locked --offline --no-sync python -m pytest -q -rs -m integration`
+for local programs and loopback fixtures. The latter requires the
+[verification tools](harness.md#pr-quality-verification).
+Neither selection alone qualifies coverage. Keep network asset checks,
+pinned Just and Argo overlay qualifications and live operations separate.
+
+Use `@pytest.mark.integration` for new local process or loopback cases.
+The [suite plugin](../../harness/tests/suite.py) marks mixed legacy
+modules together so native unittest discovery still works. Other cases
+run with sockets disabled. The socket guard applies to the pytest process.
+External commands need their own offline fixture boundaries.
+
+`make test` erases old coverage data, measures the two selections with
+distinct contexts and combines Python child data. The
+[gate](../../harness/coverage_gate.py) compares the JSON inventory to all
+Python files under `src/k8s_infrastructure_provider` and
+`src/k8s_infrastructure_qualification`. It requires measured branches,
+both contexts and a child executing the public Job assertion. No lines
+are excluded. Inspect `.local/coverage/report.json` for missing lines and
+branch exits. Children that clear their environment or skip interpreter
+startup can still escape measurement. The install gate checks editable
+and wheel behavior separately. The archive gate uses native discovery.
+
+## Collection and baseline
+
+At `dab845a`, native `python -m unittest harness.tests.suite` collected
+827 cases including the registered doctest. With the default local tools
+717 passed and 110 skipped (96 Just, 13 Linux UID and one staged Argo
+case). Pytest retained every one of those case IDs and collected 40 new
+cases for 867 total. Use `python -m pytest --collect-only -q` for the
+inventory. Pytest lists unittest subtests separately from collected cases.
+Keep the native count visible when changing discovery.
+
+The initial coverage trial on the legacy cases reached 887/978 statements
+and 272/338 branch exits with Coverage.py's default exclusions. It missed
+the qualification package entirely. The gate now counts type-checking
+lines too. Compare current results using the same two-package scope and
+zero exclusions.
+
+## Historical measurement boundary
 
 The qualification uses provider discovery with
 `python -m unittest discover -s tests -v`. The scope is the exact checkout's

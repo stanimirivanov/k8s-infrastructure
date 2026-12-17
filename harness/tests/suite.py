@@ -21,3 +21,36 @@ def load_tests(loader: TestLoader, tests: TestSuite, pattern: str | None) -> Tes
     tests.addTests(loader.discover(harness_tests, pattern, top_level_dir=str(root)))
     tests.addTests(DocTestSuite(check_docs))
     return tests
+
+
+# Keep unittest-only consumers independent of pytest. Mixed legacy modules
+# run in the integration lane if any case needs a socket or local program.
+_INTEGRATION = frozenset(
+    """
+    test_resource_peaks test_asset_evidence test_minimal_argo_assets
+    test_argo_overlays test_argocd test_asset_downloads test_asset_worker_input
+    test_bounded_bootstrap test_checkout_metadata_audit test_consumer_kind
+    test_database test_database_documents test_database_entrypoints test_database_overlays
+    test_delegated_argo test_delegation_refresh test_host_admission test_kind_baseline_argocd
+    test_kind_just test_kind_just_baseline_qualification test_kind_just_declaration_preflight
+    test_kind_just_declarations test_kind_just_plan_contract test_kind_storage
+    test_kubernetes test_local_kind test_minimal_argo_cycle test_minimal_bootstrap
+    test_minimal_database test_minimal_delegation test_minimal_delegation_storage
+    test_minimal_network test_minimal_preparation test_minimal_staging test_network
+    test_network_entrypoints test_network_pins test_network_tls test_node_capacity
+    test_process_tree test_profile_transition_shell test_publisher test_resource_metrics
+    test_runtime_diagnostics test_workflows
+    test_cli test_cluster_tree test_doctor test_hooks test_hosted_fixtures
+    test_inventory test_package_quality test_provider_independence test_repository_policy
+    test_stages
+""".split()
+)
+
+
+def pytest_collection_modifyitems(items: list) -> None:
+    """Classify existing fixture modules without changing native discovery."""
+    for item in items:
+        if item.path.stem in _INTEGRATION:
+            item.add_marker("integration")
+        if item.get_closest_marker("integration") is None:
+            item.add_marker("disable_socket")
