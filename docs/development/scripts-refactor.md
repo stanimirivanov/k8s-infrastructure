@@ -417,6 +417,12 @@ diagnostics share one `CommandFailure` class. See the
 executable with its literal `NAMESPACE`, `OWNER`, and `ACTIONS`, and
 preserve the `scripts.argocd_status` import.
 
+The status adapter gathers controller and Pod JSON. The installed
+`k8s_infrastructure_provider.rollout.workload_summary` formats those
+objects without cluster access. Keep the legacy status helper names under
+`rollout.compat` for `scripts.argocd_status` until the pinned callers migrate
+and their archive replay passes (#278, #305).
+
 Preserve namespace ownership checks, the pinned release and Redis
 selection, bounded rollouts, and redacted diagnostics. See the
 [Perfeng Argo CD contract](provider-consumer-pin-qualification.md#argo-cd-source-and-command).

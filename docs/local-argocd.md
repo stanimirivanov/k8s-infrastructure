@@ -92,9 +92,14 @@ Offline validation rejects:
 The reviewed non-HA installation contains six Deployments and the
 `argocd-application-controller` StatefulSet. Every planned readiness command
 has a 300-second Kubernetes rollout timeout. A failed live check reports
-the exact controller, desired and ready replica counts, and bounded Pod phase,
-container readiness, restart count and waiting reason. Diagnostic text removes
-embedded URL credentials and GitHub-shaped tokens.
+the exact controller and replica counts, followed by at most ten Pod
+summaries in API order and a count of omitted summaries. Each summary
+keeps readiness and restart totals. Pod names, phases and combined reasons
+are limited to 80, 32 and 160 characters respectively. The formatter
+normalizes whitespace, removes control characters and redacts HTTP(S) URL
+credentials and GitHub-shaped tokens before truncation. These limits apply
+to printed diagnostics. A missing or malformed response never turns a failed
+rollout into success.
 
 This change is limited to `local-kind/perfeng-local`. Isolated/delegated
 consumer assets retain their independent selections. No new credential, cache

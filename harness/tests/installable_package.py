@@ -132,6 +132,17 @@ for error, remedy in ((FileNotFoundError(), "Install kubectl"), (ValueError("pri
         runner.assert_called_once_with(client)
     else:
         raise AssertionError("Creation accepted an unavailable kubectl")
+from k8s_infrastructure_provider import rollout
+check_exports(rollout, {"workload_summary", "compat"})
+check_exports(rollout.compat, {"compact_message", "mapping", "pod_summary", "TOKEN", "URL_CREDENTIALS"})
+reason = "Waiting\\nhttps://operator:private@host/ " + "ghp_" + "x" * 50
+pod = {"status": {"containerStatuses": [{"state": {"waiting": {"reason": reason}}}]}}
+lines = rollout.workload_summary("deployment", "argocd-server", {}, {"items": [pod] * 12})
+assert len(lines) == 12 and lines[-1] == "Omitted 2 Pod summaries"
+assert "Waiting https://[redacted]@host/ [redacted]" in lines[1]
+assert rollout.workload_summary("deployment", "argocd-server", None, None) == [
+    "Deployment argocd-server: status unavailable", "Pods for argocd-server: status unavailable"
+]
 from k8s_infrastructure_provider import runtime
 check_exports(runtime, {"CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
@@ -435,6 +446,10 @@ from src.k8s_infrastructure_provider import runtime, quantity
 from k8s_infrastructure_provider import runtime as other_runtime
 from scripts.providers.local_kind import perfeng
 from k8s_infrastructure_provider import LocalKind
+from scripts import argocd_status
+from k8s_infrastructure_provider import rollout
+assert argocd_status.workload_summary is not rollout.workload_summary
+assert Path(argocd_status.workload_summary.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/rollout/_summary.py"
 assert perfeng.LocalKind is not LocalKind
 assert Path(perfeng.LocalKind.clusters.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/_local_kind.py"
 assert quantity is quantities.quantity
@@ -582,7 +597,10 @@ assert fetch_assets([], limit=24) == []
 sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
-for module in ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification"):
+modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if ".rollout." in sys.argv[2]:
+    modules = ("scripts.argocd", "scripts.argocd_status")
+for module in modules:
     try:
         import_module(module)
     except ModuleNotFoundError as error:
@@ -708,6 +726,9 @@ class InstallablePackageTests(unittest.TestCase):
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
             "perfeng-local/cluster-config.yaml",
+            "perfeng-local/addons/argocd/kustomization.yaml",
+            "perfeng-local/addons/argocd/namespace.yaml",
+            "perfeng-local/addons/argocd/redis-pull-policy.yaml",
             "perfeng-local/addons/argo-workflows/release.json",
             "perfeng-local/addons/argo-workflows/namespace.yaml",
         ):
@@ -717,6 +738,7 @@ class InstallablePackageTests(unittest.TestCase):
         for name in (
             "fixtures/asset_http.py",
             "test_perfeng_discovery.py",
+            "test_argocd_diagnostics.py",
             "test_asset_downloads.py",
             "test_database_entrypoints.py",
             "test_network_entrypoints.py",
@@ -734,6 +756,7 @@ class InstallablePackageTests(unittest.TestCase):
                 "-m",
                 "unittest",
                 "tests.test_perfeng_discovery",
+                "tests.test_argocd_diagnostics",
                 "tests.test_asset_downloads.AssetDownloadTests.test_legacy_asset_commands_refuse_changed_bytes_from_an_unrelated_directory",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_original_worker_uses_stdin_and_emits_only_asset_json",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_reported_timeout_survives_supervision",
@@ -772,6 +795,7 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/rollout/_summary.py",
             reviewed / "src/k8s_infrastructure_provider/_local_kind.py",
             reviewed / "src/k8s_infrastructure_provider/_objects.py",
             reviewed / "src/k8s_infrastructure_provider/_kubectl.py",
@@ -863,6 +887,9 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/rollout/__init__.py",
+                    "k8s_infrastructure_provider/rollout/_summary.py",
+                    "k8s_infrastructure_provider/rollout/_compat.py",
                     "k8s_infrastructure_provider/_local_kind.py",
                     "k8s_infrastructure_provider/_kubectl.py",
                     "k8s_infrastructure_provider/_quantities.py",
