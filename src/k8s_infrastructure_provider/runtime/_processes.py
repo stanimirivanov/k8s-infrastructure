@@ -6,53 +6,86 @@ import os
 import selectors
 import signal
 import subprocess  # noqa: S404  Only explicit argument vectors, never shell commands.
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from time import monotonic
+from typing import NotRequired, TypedDict, Unpack
 
 
-def checked_output(
-    command: list[str], cwd: Path, *, env: dict[str, str], timeout: int, limit: int
-) -> bytes:
-    """Return bounded stdout from a successful command, withholding stderr."""
+class _Options(TypedDict):
+    env: dict[str, str]
+    timeout: int
+    limit: int
+    trace: NotRequired[bool]
+    log: NotRequired[Path | None]
+    umask: NotRequired[int]
+
+
+def checked_output(command: list[str], cwd: Path, **options: Unpack[_Options]) -> bytes:
+    """Bound stdout or a private stderr trace. Redirect diagnostics only to a caller-checked log."""
+    timeout, limit = options["timeout"], options["limit"]
+    trace, log = options.get("trace", False), options.get("log")
     if limit < 0:
         raise ValueError("Command output limit must be nonnegative")
     if timeout <= 0:
         raise subprocess.TimeoutExpired(command, timeout)
     deadline = monotonic() + timeout
-    output = bytearray()
     with (
+        log.open("ab") if log else nullcontext() as diagnostics,
         selectors.DefaultSelector() as selector,
         subprocess.Popen(  # noqa: S603  The provider supplies argv, cwd and a scoped environment.
             command,
             cwd=cwd,
-            env=env,
+            env=options["env"],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL if trace else subprocess.PIPE,
+            stderr=_stderr(trace=trace, log=log),
             start_new_session=True,
+            umask=options.get("umask", -1),
         ) as process,
     ):
         try:
-            if process.stdout is None:
+            pipe = process.stderr if trace else process.stdout
+            if pipe is None:
                 raise RuntimeError("Missing command output pipe")
-            selector.register(process.stdout, selectors.EVENT_READ)
-            while True:
-                remaining = deadline - monotonic()
-                if remaining <= 0 or not selector.select(remaining):
-                    raise subprocess.TimeoutExpired(command, timeout)
-                chunk = os.read(process.stdout.fileno(), min(65536, limit + 1 - len(output)))
-                if not chunk:
-                    break
-                output.extend(chunk)
-                if len(output) > limit:
-                    raise ValueError("Command output exceeded its limit")
+            output = _read(selector, pipe.fileno(), deadline, options, command)
             status = process.wait(timeout=max(0, deadline - monotonic()))
+            if diagnostics:
+                diagnostics.write(output)
         except BaseException:
             terminate(process)
             raise
     if status:
         raise subprocess.CalledProcessError(status, command)
+    return output
+
+
+def _stderr(*, trace: bool, log: Path | None) -> int:
+    if trace:
+        return subprocess.PIPE
+    return subprocess.STDOUT if log else subprocess.DEVNULL
+
+
+def _read(
+    selector: selectors.BaseSelector,
+    fd: int,
+    deadline: float,
+    options: _Options,
+    command: list[str],
+) -> bytes:
+    output = bytearray()
+    timeout, limit = options["timeout"], options["limit"]
+    selector.register(fd, selectors.EVENT_READ)
+    while True:
+        remaining = deadline - monotonic()
+        if remaining <= 0 or not selector.select(remaining):
+            raise subprocess.TimeoutExpired(command, timeout)
+        chunk = os.read(fd, min(65536, limit + 1 - len(output)))
+        if not chunk:
+            break
+        output.extend(chunk)
+        if len(output) > limit:
+            raise ValueError("Command output exceeded its limit")
     return bytes(output)
 
 

@@ -4,7 +4,7 @@
 # Infrastructure checkout and the Operations registry.
 # Dependencies: Bash, Git, Docker, jq, flock, awk, grep, sed, GNU coreutils,
 # cmp, and the locked provider Python environment for declaration validation.
-# Planning and reconciliation use OpenTofu, kubectl, kind, and unzip
+# Planning and reconciliation use OpenTofu, kubectl, kind, and Python
 # as required by the selected command.
 # Author: k8s-infrastructure contributors
 # Version: Git revision of this checkout
@@ -66,7 +66,7 @@ case "${1:-}" in
 esac
 
 umask 077
-unset RUNTIME EXPORTED_CONFIG TRACE_PLAN_BACKEND
+unset RUNTIME TRACE_PLAN_BACKEND
 
 # Prevent Git redirection or replacement objects from overriding the selected commit.
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_NAMESPACE \
@@ -103,12 +103,11 @@ raise SystemExit(main(sys.argv[2:]))
 fi
 
 DATABASE_RELEASE_PATH=clusters/local-kind/isolated-network-local/database/releases.json
-DATABASE_PINS_PATH=scripts/capabilities/database/pins.py
 NETWORK_RELEASE_PATH=clusters/local-kind/isolated-network-local/releases.json
 PROBES_PATH=clusters/local-kind/iac-pilot/rehearsal/probes.yaml
 
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
-for library in registration plans apply argocd teardown; do
+for library in registration plans argocd teardown; do
   source "$launcher_dir/lib/$library.sh"
 done
 
@@ -363,19 +362,17 @@ OWNER=${TARGET%/*}
 REGISTRATION="$REGISTRY/$TARGET.json"
 case "$OPERATION:$#" in
   register:4) registered register "$TARGET" "$3" "$4"; exit ;;
-  plan:3|apply:6|verify:3|bootstrap:3|qualify-baseline:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
+  plan:3|apply:6|verify:3) registered "$@"; exit ;;
+  bootstrap:3|qualify-baseline:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
   *) refuse "$USAGE" ;;
 esac
 
 select_target_inputs
-PROFILE_FILES=(main.tf .terraform.lock.hcl)
-PROVIDER_ADDRESS=registry.terraform.io/elioseverojunior/kind
 PLAN_ROOT="$REGISTRY/.plans/$TARGET"
 PENDING="$PLAN_ROOT/active-apply.json"
 DESTROY_PENDING="$PLAN_ROOT/active-destroy.json"
 case "$OPERATION" in
-  apply|destroy) load_saved_plan "$3" "$4" "$5" "$6" ;;
-  verify) load_saved_plan "$3" ;;
+  destroy) load_saved_plan "$3" "$4" "$5" "$6" ;;
   qualify-baseline)
     [[ "$3" == */verified.json ]] || refuse 'Select the absolute path to the verified create receipt.'
     load_saved_plan "${3%/*}/saved.tfplan"
@@ -393,13 +390,9 @@ case "$OPERATION" in
   qualify-baseline) qualify_baseline ;;
   collect-audit) collect_registered_audit ;;
   delegation) run_delegation "${@:4}" ;;
-  apply|verify)
-    prepare_saved_operation
-    apply_or_verify_saved_plan
-    ;;
   destroy)
     prepare_saved_operation
     apply_destroy_plan
     ;;
-  plan|plan-destroy) save_plan ;;
+  plan-destroy) save_plan ;;
 esac

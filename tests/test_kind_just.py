@@ -366,7 +366,8 @@ PY
             networking: {api_server_address: $api},
             node: [{role: "control-plane", labels: null}, {role: "worker", labels: null}]}}
         }]
-      } | if .variables.https_port and (.variables.audit_policy_path | not) then
+      } | if .variables.https_port and (.variables.consumer | not) then
+        .variables.audit_policy_path.value as $audit |
         .variables.https_port.value as $https
         | .resource_changes[0].change.after |= (
           .networking += {disable_default_cni: true, kube_proxy_mode: "none"}
@@ -377,7 +378,19 @@ PY
             {role: "worker", labels: {workload: "sut", "perfeng.io/node-type": "sut"},
               extra_port_mappings: [{container_port:$https, host_port:$https, listen_address:"127.0.0.1", protocol:"TCP"}]}
           ]
-          | .node |= map(.labels += {"k8s-infrastructure.io/consumer": "perfeng-checkout", "k8s-infrastructure.io/role": .role}))
+          | .node |= map(.labels += {"k8s-infrastructure.io/consumer": "perfeng-checkout", "k8s-infrastructure.io/role": .role})
+          | if $audit then
+              "/etc/kubernetes/qualification-audit-policy.json" as $policy |
+              "/var/log/qualification-audit" as $logs |
+              .node[0] += {
+                extra_mounts:[{host_path:$audit, container_path:$policy, read_only:true}],
+                kubeadm_config_patches:[({apiServer:{
+                  extraArgs:{"audit-log-mode":"blocking-strict","audit-log-format":"json",
+                    "audit-policy-file":$policy,"audit-log-path":($logs+"/audit.log")},
+                  extraVolumes:[{hostPath:$policy,mountPath:$policy,pathType:"File",readOnly:true},
+                    {hostPath:$logs,mountPath:$logs,pathType:"DirectoryOrCreate"}]}} | tojson)]
+              }
+            else . end)
       else . end' | if [[ -f "$0.checkout-invalid" ]]; then
         jq '.resource_changes[0].change.after.node[2].extra_port_mappings[0].listen_address = "0.0.0.0"'
       else cat; fi | if [[ $intent == destroy ]]; then

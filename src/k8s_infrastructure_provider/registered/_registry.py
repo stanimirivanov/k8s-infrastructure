@@ -194,6 +194,8 @@ def locked_target(provider: Path, target: str) -> Iterator[dict[str, Any]]:
     root = _location(target)
     file = root / f"{target}.json"
     private(root, directory=True)
+    if not occupied(file):
+        raise Refusal("No registration exists for this target.")
     private(file.parent, directory=True)
     original = read_receipt(file)
     _validate(original, target)

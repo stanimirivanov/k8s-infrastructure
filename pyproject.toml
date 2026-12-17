@@ -175,6 +175,7 @@ source_modules = [
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.registered._policy",
+    "k8s_infrastructure_provider.registered._plan_policy",
     "k8s_infrastructure_provider.registered._files",
     "k8s_infrastructure_provider.declarations",
     "k8s_infrastructure_provider.cli",

@@ -60,6 +60,7 @@ class PackageQualityTests(unittest.TestCase):
         for module, dependency in (
             ("_objects", "subprocess"),
             ("registered/_policy", "subprocess"),
+            ("registered/_plan_policy", "subprocess"),
             ("assets/_workers", f"{PROVIDER}.registered._registry"),
             ("_kubectl", "subprocess"),
             ("_quantities", "socket"),

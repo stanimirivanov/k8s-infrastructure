@@ -301,10 +301,14 @@ class RegistryTests(fixture.RegisteredKindFixture):
         with self.assertRaisesRegex(Refusal, "^Could not read the live kube-system UID.$"):
             observe("")
 
-    def test_checkout_adapter_round_trips_records_and_rejects_bad_inputs(self):
+    def worker(self):
         import io
         import runpy
+        import signal
         from contextlib import redirect_stderr, redirect_stdout
+
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.addCleanup(os.umask, os.umask(0o077))
 
         def invoke(*args, source=b"", status=0):
             output = io.BytesIO()
@@ -321,6 +325,69 @@ class RegistryTests(fixture.RegisteredKindFixture):
             self.assertNotIn("sensitive-sentinel", errors.getvalue())
             return stream.buffer.getvalue()
 
+        return invoke
+
+    def test_shared_destroy_snapshot_and_approval_match_registered_state(self):
+        import hashlib
+
+        invoke = self.worker()
+        self.reserve()
+        revision = invoke("revision", self.checkout).decode().strip()
+        create = Path(invoke("plan", self.target, self.checkout).decode().strip()).with_name(
+            "saved.tfplan"
+        )
+        sha = hashlib.sha256(create.read_bytes()).hexdigest()
+        invoke("apply", self.target, create, sha, "operator", "2026-03-01T10:11:12Z")
+        data = self.record.read_bytes()
+        state = Path(json.loads(data)["state"])
+        prior = hashlib.sha256(state.read_bytes()).hexdigest()
+        folder = create.parent.parent / "destroy.fixture"
+        folder.mkdir(mode=0o700)
+        invoke("stage", folder, revision, prior, "destroy", source=data)
+        saved = folder / "saved.tfplan"
+        saved.write_bytes(b"fixture ciphertext")
+        digest = hashlib.sha256(saved.read_bytes()).hexdigest()
+        review = invoke("publish", folder, revision, "", "destroy", source=data)
+        self.assertEqual(Path(review.decode().strip()), folder / "REVIEW.md")
+        binding = json.loads(invoke("load-plan", saved, digest, "destroy", source=data))
+        self.assertEqual(binding["priorStateSha256"], prior)
+        operation = json.loads(
+            invoke("operation", folder, revision, digest, "destroy", source=data)
+        )
+        self.assertEqual(operation["planSha256"], digest)
+        self.assertEqual(operation["state"], str(state))
+        self.assertFalse(invoke("load-plan", saved, digest, "create", source=data, status=1))
+
+    def test_database_bootstrap_requires_matching_completed_evidence(self):
+        import hashlib
+
+        invoke = self.worker()
+        path = self.checkout / "targets/sandbox.json"
+        self.write_json(
+            path,
+            json.loads(path.read_bytes())
+            | {"profile": "kind-perfeng-checkout", "databaseCapability": True, "httpsPort": 18455},
+        )
+        self.commit(self.checkout)
+        self.reserve()
+        revision = invoke("revision", self.checkout).decode().strip()
+        plan = Path(invoke("plan", self.target, self.checkout).decode().strip()).with_name(
+            "saved.tfplan"
+        )
+        sha = hashlib.sha256(plan.read_bytes()).hexdigest()
+        invoke("apply", self.target, plan, sha, "operator", "2026-03-01T10:11:12Z")
+        data = self.record.read_bytes()
+        self.assertFalse(invoke("database", revision, source=data))
+        observed = plan.with_name("identity-observed.json")
+        self.write_json(observed, json.loads(observed.read_bytes()) | {"kubeSystemUid": "other"})
+        self.assertFalse(invoke("database", revision, source=data, status=1))
+        observed.unlink()
+        self.assertFalse(invoke("database", revision, source=data, status=1))
+
+    def test_checkout_adapter_round_trips_records_and_rejects_bad_inputs(self):
+        import hashlib
+
+        invoke = self.worker()
         self.assertEqual(
             invoke("register", self.target, self.checkout, self.candidate),
             bytes(self.record) + b"\n",
@@ -330,7 +397,36 @@ class RegistryTests(fixture.RegisteredKindFixture):
         self.assertEqual(
             invoke("load", self.registrations, self.checkout, self.record, self.target), data
         )
-        self.assertEqual(len(invoke("paths", source=data).splitlines()), 5)
+        row = json.loads(data)
+        state = Path(row["state"])
+        for reserved in (
+            state,
+            Path(row["kubeconfig"]),
+            Path(str(state) + ".backup"),
+            state.with_name("." + state.name + ".lock.info"),
+        ):
+            reserved.touch(mode=0o600)
+            self.assertFalse(invoke("plan", self.target, self.checkout, status=1))
+            reserved.unlink()
+        review = Path(invoke("plan", self.target, self.checkout).decode().strip())
+        plan = review.with_name("saved.tfplan")
+        sha = hashlib.sha256(plan.read_bytes()).hexdigest()
+        self.assertFalse(invoke("verify", self.target, plan, status=1))
+        self.assertFalse(invoke("approval", "operator", "2026-03-01T10:11:12Z"))
+        marker = self.bin / "tofu.repeat-exit"
+        marker.write_text("2")
+        self.assertFalse(
+            invoke("apply", self.target, plan, sha, "operator", "2026-03-01T10:11:12Z", status=2)
+        )
+        marker.unlink()
+        self.assertIn(b"zero changes", invoke("verify", self.target, plan))
+        binding = invoke("load-plan", plan, "", "create", source=self.record.read_bytes())
+        self.assertEqual(
+            json.loads(binding), json.loads(review.with_name("binding.json").read_bytes())
+        )
+        self.assertFalse(invoke("backend", state, source=b"sensitive-sentinel", status=1))
+        self.assertFalse(invoke("version", source=b"{}", status=1))
+        self.assertFalse(invoke("shape", review.parent, "destroy", source=b"{}", status=1))
         revision = invoke("revision", self.checkout).decode().strip()
         self.assertEqual(
             json.loads(
@@ -342,10 +438,10 @@ class RegistryTests(fixture.RegisteredKindFixture):
         receipt = self.candidate.parent / "receipt"
         invoke("write", receipt, source=data)
         self.assertEqual(receipt.read_bytes(), data)
-        self.assertEqual(
-            invoke("uid", receipt, "kind-fleet", self.home, ""), b"fixture-kube-system-uid\n"
-        )
-        self.assertFalse(invoke("config", "context", source=b"sensitive-sentinel", status=1))
+        self.assertFalse(invoke("absent", "kind-baseline", "occupied", source=data))
+        self.assertFalse(invoke("managed", self.home, source=data, status=1))
+        self.assertFalse(invoke("managed", self.home, source=self.record.read_bytes()))
+        self.assertFalse(invoke("managed", self.home, source=b"sensitive-sentinel", status=1))
         self.assertFalse(invoke("not-an-operation", status=1))
 
     def test_rejects_replaced_lock_and_redirected_state_parent(self):

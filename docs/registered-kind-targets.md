@@ -144,6 +144,11 @@ credentials. Verification runs a repeat plan without writing a saved plan.
 bash "$REGISTERED_KIND" plan stargazer/sandbox "$ENVIRONMENT"
 ```
 
+The installed equivalent is
+`k8s-infrastructure plan --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$ENVIRONMENT"`.
+Use `preview` for offline rehearsal. The registered plan reads Docker and
+runs OpenTofu against the dedicated local backend.
+
 The operation prints the private `REVIEW.md` path in
 `$KIND_REGISTRATIONS/.plans/<owner>/<target>/plan.*`. Read `plan.txt` and the
 review record together. The reviewed inputs are saved alongside
@@ -167,8 +172,15 @@ The approver reviews `REVIEW.md` and `plan.txt` and approves the absolute
 `saved.tfplan` path and its SHA-256. Capture the approver name and UTC time
 from the approval record. Set `PLAN`, `PLAN_SHA256`, `APPROVER`, and
 `APPROVAL_UTC` to those values. Use the pinned kind and kubectl tools from the
-[rehearsal setup](kind-iac-rehearsal.md#setup) and install `unzip` for inspecting
-the saved plan archive.
+[rehearsal setup](kind-iac-rehearsal.md#setup). The provider uses Python's
+ZIP reader to check the embedded module and dependency lock.
+
+With the installed CLI, use
+`k8s-infrastructure apply --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$PLAN" "$PLAN_SHA256" "$APPROVER" "$APPROVAL_UTC"`.
+After a confirmed apply, use
+`k8s-infrastructure verify --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$PLAN"`.
+Choose one route per operation. An interrupted apply without `applied.json`
+needs explicit Operations recovery.
 
 ```bash
 bash "$REGISTERED_KIND" apply stargazer/sandbox "$PLAN" "$PLAN_SHA256" "$APPROVER" "$APPROVAL_UTC"

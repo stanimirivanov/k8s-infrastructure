@@ -5,8 +5,8 @@
 - Review the [operator runbook](../registered-kind-targets.md) for arguments,
   approvals, evidence, and recovery.
 - Follow the public launcher into the private modules when changing a check.
-  The Bash process keeps the target lock through final evidence and cleanup.
-- Use `make kind-plan-check` to exercise both public entry points and the
+  The operation owner keeps the target lock through final evidence and cleanup.
+- Use `make kind-plan-check` to exercise direct, Just and installed commands and the
   original plan and receipt formats with local fixtures. The hosted job
   invokes the same check through the harness.
 
@@ -19,15 +19,14 @@ caller’s working directory. Root aliases and `just kind` use the same
 The adapter restores the effective root Just working directory after Bash
 startup, then sources the launcher with the operation arguments in that shell.
 
-The installed `register --provider CHECKOUT` command enters the same
-launcher. The [provider operation](../../src/k8s_infrastructure_provider/registered/_registry.py)
-rechecks the candidate and reviewed environment under the registry lock and
-holds the registry-wide lock from the collision scan through publication.
-For other commands, `lock_target` uses the registration to find the target
-lock, then reads the registration again under that lock. A change while
-waiting causes a refusal. The target lock stays held through evidence
-writes and the EXIT trap. UID recording and retirement briefly take the
-registry lock in a subshell while the parent holds the target lock. See
+The installed `register`, `plan`, `apply` and `verify` commands select the
+same launcher with `--provider CHECKOUT`. The [registered package](../../src/k8s_infrastructure_provider/registered/__init__.py)
+reserves targets under the registry lock. For create operations the launcher
+replaces itself with the selected checkout's Python worker. `locked_target`
+rereads the binding under the target lock. The worker holds that lock until
+native process groups have stopped, evidence is durable and the temporary
+runtime has closed. UID publication briefly takes the registry lock too.
+Remaining Bash operations use the compatible FD 9 lock in
 [registration and identity checks](../../clusters/local-kind/registered-kind/lib/registration.sh).
 
 ## Follow an operation
@@ -52,34 +51,34 @@ and exact permissions. Neither path authorizes the other's state.
 | Operation | Code and evidence | Offline example |
 |:--|:--|:--|
 | `register` | `registered.register` reserves the daemon, cluster name, and paths, then prints the private registration path. [Registration](../../clusters/local-kind/registered-kind/lib/registration.sh) | `test_concurrent_reservations_for_one_daemon_and_name_publish_one_record` |
-| `plan`, `plan-destroy` | `save_plan` stages the reviewed snapshots, writes `binding.json`, and prints `REVIEW.md` after recording the saved plan's SHA-256. [Plans](../../clusters/local-kind/registered-kind/lib/plans.sh) | `test_both_entry_points_save_independently_bound_plans_from_two_owners` |
-| `apply`, `verify` | `apply_or_resume` checks the attempt and confirmed receipt, then runs `record_identity` and `verify_plan`. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../clusters/local-kind/registered-kind/lib/apply.sh) | `test_resumes_exact_qualified_plan_and_original_receipts_across_versions` |
+| `plan`, `plan-destroy` | The shared `Plan` stages the reviewed snapshots, writes `binding.json`, and prints `REVIEW.md` after recording the saved plan's SHA-256. [Plans](../../src/k8s_infrastructure_provider/registered/_plans.py) | `test_both_entry_points_save_independently_bound_plans_from_two_owners` |
+| `apply`, `verify` | `saved_operation` checks the attempt and confirmed receipt before recording identity. Cilium targets stop after identity until explicit verification follows bootstrap. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../src/k8s_infrastructure_provider/registered/_create.py) | `test_resumes_exact_qualified_plan_and_original_receipts_across_versions` |
 | `qualify-baseline` | The launcher checks the approved create attempt, unchanged state, registered UID and disposable declaration. The shared storage driver records the fixture UIDs and both Job outcomes, and the launcher publishes final evidence after rechecking the target. | [Baseline qualification tests](../../tests/test_kind_just_baseline_qualification.py) |
 | `bootstrap` | `bootstrap_argocd` stages the overlay from the pinned provider commit, checks rendered resource ownership, and writes `bootstrapped.json` after rollout, empty diff, and final UID checks. [Argo CD](../../clusters/local-kind/registered-kind/lib/argocd.sh) | `test_bootstrap_refuses_an_unowned_rendered_cluster_resource_before_apply` |
 | `destroy` | `apply_destroy_plan` checks a private copy of the approved ciphertext. `destroy_or_resume` checks the recorded outcome, empty state, and Docker node absence before archiving the registration. [Teardown](../../clusters/local-kind/registered-kind/lib/teardown.sh) | `test_cross_interface_destroy_retires_registration_only_after_verified_removal` |
 
 ## Trace a refusal and a retry
 
-For a wrong digest, follow `apply` from the launcher to `lock_target` and
-`load_saved_plan`. `load_saved_plan` checks that the absolute path belongs to
-the selected attempt, then `check_digest` compares the approved SHA-256 with
+For a wrong digest, follow `apply` from the launcher to `locked_target` and
+`load`. The loader checks that the absolute path belongs to
+the selected attempt, then `Plan.checksum` compares the approved SHA-256 with
 both `saved.tfplan` bytes and `SHA256SUMS`. A mismatch exits with code 1 and
 prints a diagnostic to stderr before an apply journal exists. Both entry
 points exercise this in `test_refuses_wrong_approval_or_backend_before_apply`.
 
-For an interrupted `apply`, follow `apply_or_verify_saved_plan` to
-`apply_or_resume`.
+For an interrupted `apply`, follow `saved_operation` to
+`_execute`.
 Before OpenTofu starts, it writes `active-apply.json` and
 `apply-attempted.json` with the exact approval. OpenTofu success and a readable
 private state file let it record `applied.json` with the state digest. If
 identity recording or readiness then stops, `verify` reads the original
-approved digest from that receipt. `apply_or_resume` matches the attempt,
+approved digest from that receipt. `_confirmed` matches the attempt,
 receipt, and current state before continuing identity and readiness checks.
 The cross-version test forces a kubeconfig mismatch after OpenTofu success.
 It preserves the original receipt and asserts one apply in each direction.
 
-If OpenTofu's outcome is ambiguous, `load_saved_plan` refuses `verify`
-without `applied.json`. `apply_or_resume` refuses another apply while the
+If OpenTofu's outcome is ambiguous, `load` refuses `verify`
+without `applied.json`. `_execute` refuses another apply while the
 active journal remains, including a different saved plan. See
 `test_refuses_to_replay_an_ambiguous_apply_even_with_another_saved_plan`.
 
