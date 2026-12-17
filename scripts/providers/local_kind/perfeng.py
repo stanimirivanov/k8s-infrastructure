@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from src.k8s_infrastructure_provider.runtime import CommandFailure as CommandFailure
+
 from ...local_kind import ACTIONS, COMMAND_TIMEOUT, NAME, NODE_IMAGE
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,23 +54,6 @@ def load_profile(path: Path = PROFILE) -> dict[str, Any]:
     if value != expected:
         raise ValueError("Local kind profile differs from the reviewed compatibility identity")
     return value
-
-
-class CommandFailure(ValueError):
-    """Carry allowlisted command failure details as a ValueError."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        exit_code: int | None = None,
-        timed_out: bool = False,
-        denial: tuple[str, str] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.exit_code = exit_code
-        self.timed_out = timed_out
-        self.denial = denial
 
 
 def kubectl_denial(stderr: bytes) -> tuple[str, str] | None:
