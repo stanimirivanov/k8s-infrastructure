@@ -212,6 +212,8 @@ class HarnessCommandTests(TestCase):
         self,
         *,
         lock_status: int = 0,
+        export_status: int = 0,
+        hash_status: int = 0,
         audit_status: int = 0,
         audit_diagnostic: str = "",
         uv_available: bool = True,
@@ -224,6 +226,15 @@ class HarnessCommandTests(TestCase):
                 "    case ['lock', '--check']:\n"
                 "        print('native lock result', file=sys.stderr)\n"
                 f"        sys.exit({lock_status})\n"
+                "    case ['export', '--locked', '--offline', '--all-groups', '--all-extras',\n"
+                "          '--no-emit-project', '--no-header', '--quiet']:\n"
+                "        print('reviewed pins')\n"
+                f"        sys.exit({export_status})\n"
+                "    case ['run', '--locked', '--isolated', '--only-group', 'audit', 'pip-audit',\n"
+                "          '--dry-run', '--require-hashes', '--disable-pip', '-r', '/dev/stdin']:\n"
+                "        assert sys.stdin.read() == 'reviewed pins\\n'\n"
+                f"        if {hash_status}: sys.exit('requirement does not contain a hash')\n"
+                "        print('No known vulnerabilities found', file=sys.stderr)\n"
                 "    case ['audit', '--locked']:\n"
                 "        print('native audit evidence')\n"
                 f"        print({audit_diagnostic!r}, file=sys.stderr)\n"
@@ -256,12 +267,25 @@ class HarnessCommandTests(TestCase):
 
         self.assertEqual(native.returncode, 0, native.stderr)
         self.assertEqual(
-            native.stdout, "uv lock --check\nuv audit --locked\nnative audit evidence\n"
+            native.stdout,
+            "uv lock --check\nLocked export hash preflight passed\nuv audit --locked\nnative audit evidence\n",
         )
         self.assertEqual(native.stderr, "native lock result\nNo known vulnerabilities\n")
         self.assertEqual(harness.returncode, native.returncode, harness.stderr)
         self.assertEqual(harness.stdout, native.stdout)
         self.assertEqual(harness.stderr, native.stderr)
+
+    def test_partial_export_or_missing_hash_stops_before_advisory_access(self) -> None:
+        for export_status, hash_status in ((1, 0), (0, 1)):
+            with self.subTest(export_status=export_status, hash_status=hash_status):
+                native, harness = self.run_supply_chain(
+                    export_status=export_status, hash_status=hash_status
+                )
+                self.assertEqual(native.returncode, 2, native.stderr)
+                self.assertEqual(harness.returncode, 2, harness.stderr)
+                self.assertNotIn("native audit evidence", harness.stdout)
+                if hash_status:
+                    self.assertIn("does not contain a hash", harness.stderr)
 
     def test_supply_chain_reports_missing_uv_with_native_failure(self) -> None:
         native, harness = self.run_supply_chain(uv_available=False)

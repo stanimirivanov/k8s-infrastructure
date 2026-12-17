@@ -102,15 +102,15 @@ fix = "Remove provider dependencies on the harness or its adapters. Use the nati
 blocking = true
 
 [checks.supply-chain]
-description = "Verify the Python lock and audit locked dependencies for known vulnerabilities."
+description = "Check the full hashed Python export and audit the lock for vulnerabilities and adverse project statuses."
 category = "computational"
 stages = ["pr", "drift"]
 dispatch = "make-supply-chain"
 guide = "docs/development/harness.md#supply-chain-verification"
 remediation = "harness/README.md#repair-supply-chain-failures"
-prerequisites = "Python 3.12 or newer, Make, uv 0.12.5, and access to current OSV advisory data"
+prerequisites = "Python 3.12 or newer, Make, uv 0.12.5, cached or downloadable audit tools, and current OSV advisory data"
 path = "Makefile"
-fix = "Address the native lock or audit diagnostic and rerun make supply-chain with advisory data available."
+fix = "Address the lock, hashed export or advisory diagnostic and rerun make supply-chain with advisory data available."
 blocking = true
 
 [checks.workflows-asset]
