@@ -14,11 +14,13 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from src.k8s_infrastructure_provider.cli import rehearsal
+
 from ..transition.model import digest as digest
 from ..transition.model import encoded as encoded
 from ..transition.state import sync_directory
 
-NAME = "perfeng-iac-pilot-74"
+NAME = rehearsal.PROFILES["pilot"][0]
 DOCKER_ENDPOINT = "unix:///var/run/docker.sock"
 PACKAGE_DIGEST = "7c9d7a8817d0a3293e4a358d9ab88f16c69ef13c6479130e5a790c0b2d1a4e46"
 

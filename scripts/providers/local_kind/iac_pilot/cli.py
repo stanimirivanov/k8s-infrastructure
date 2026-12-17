@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from src.k8s_infrastructure_provider.cli import rehearsal as pilot
 
 from .... import argocd
 from ....local_kind import CommandFailure
@@ -25,30 +26,9 @@ from .state import (
     uid,
 )
 
-ACTIONS = (
-    "preflight",
-    "observe",
-    "plan-create",
-    "apply-create",
-    "plan-repeat",
-    "bootstrap",
-    "plan-destroy",
-    "apply-destroy",
-    "recover",
-)
-PROFILES = {
-    "pilot": (NAME, "kind-74"),
-    "retained-434": ("perfeng-retained-434", "kind-434"),
-}
-RETAINED_ACTIONS = {
-    "preflight",
-    "observe",
-    "plan-create",
-    "apply-create",
-    "plan-repeat",
-    "recover",
-    "bootstrap",
-}
+ACTIONS = pilot.ACTIONS
+PROFILES = pilot.PROFILES
+RETAINED_ACTIONS = pilot.RETAINED_ACTIONS
 
 
 def require(condition: bool, message: str) -> None:
@@ -315,20 +295,10 @@ class Rehearsal:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=ACTIONS)
-    parser.add_argument("--profile", choices=PROFILES, default="pilot")
-    parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--plan-sha256")
-    parser.add_argument("--expected-cluster-uid", help="Recorded kube-system UID for bootstrap")
-    args = parser.parse_args(argv)
+    args = pilot.parse_legacy(argv)
+    if isinstance(args, int):
+        return args
     name, directory = PROFILES[args.profile]
-    if args.profile == "retained-434" and args.action not in RETAINED_ACTIONS:
-        print("Retirement of this retained profile requires a separate workflow.")
-        return 1
-    if not args.execute:
-        print(f"Offline preview {args.action} on {name} using the laptop's default Docker daemon.")
-        return 0
     try:
         expected_uid = args.expected_cluster_uid
         if expected_uid is not None:
