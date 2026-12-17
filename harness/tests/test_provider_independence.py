@@ -210,6 +210,20 @@ class ProviderIndependenceTests(TestCase):
         for path in paths:
             self.assertIn(f"{path}: committed Python source missing from archive", stderr)
 
+    def test_rejects_qualification_imports_and_rewritten_package_data(self) -> None:
+        path = "src/k8s_infrastructure_qualification/nested/rule.py"
+        self.write(path, "import harness\n")
+        status, _, stderr = self.check_archive()
+        self.assertEqual(status, 1)
+        self.assertIn(path, stderr)
+        self.write(path, "pass\n")
+        data = "src/k8s_infrastructure_qualification/nested/input.json"
+        self.write(data, '"$Format:%H$"')
+        self.write(".gitattributes", f"{data} export-subst\n")
+        status, _, stderr = self.check_archive()
+        self.assertEqual(status, 1)
+        self.assertIn(data, stderr)
+
     def test_refuses_omitted_provider_package_data(self) -> None:
         path = "src/k8s_infrastructure_provider/assets/kind-storage.yaml"
         self.write(".gitattributes", f"{path} export-ignore\n")

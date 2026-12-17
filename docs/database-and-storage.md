@@ -88,7 +88,7 @@ and the public Barman setting stay outside Kustomize.
 
 For a new profile, reuse the base when placement and bounds agree. Otherwise
 add a local overlay with targeted inline patches and an explicit provider
-selection. Include it in `SOURCE_PATHS`, package data and the wheel inventory.
+selection. Include it in package data and the wheel inventory. The workload digest discovers it under `src/`.
 Review the complete diff against the prior release before changing the
 [provider checks](../src/k8s_infrastructure_provider/assets/_database.py).
 Keep the [fixture](../tests/fixtures/database-controllers.yaml) in upstream

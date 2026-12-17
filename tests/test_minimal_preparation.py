@@ -306,6 +306,21 @@ class PreparationTests(unittest.TestCase):
             ],
         )
 
+    def test_pinned_archive_must_include_nested_package_data_before_running_python(self):
+        pin = self.selection["providerRevision"]
+        path = "src/k8s_infrastructure_qualification/nested/rules.json"
+        data = self.checkout / path
+        data.parent.mkdir(parents=True)
+        data.write_text("{}")
+        (self.checkout / ".gitattributes").write_text(f"{path} export-ignore\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Excluded data")
+        candidate = self.selection | {"providerRevision": self.git("rev-parse", "HEAD")}
+        with self.assertRaisesRegex(ValueError, "rules.json.*missing from archive"):
+            preparation.verify_artifact(self.checkout, candidate)
+        self.assertEqual(self.selection["providerRevision"], pin)
+        preparation.verify_artifact(self.checkout, self.selection)
+
     def test_refuses_oversized_artifact_probe_output(self):
         self.mock_host()
         (self.checkout / "scripts" / "minimal_bootstrap.py").write_text(

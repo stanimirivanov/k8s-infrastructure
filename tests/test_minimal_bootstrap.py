@@ -47,16 +47,18 @@ class AdmissionTests(unittest.TestCase):
 
         from scripts.capabilities.database.assets import RELEASE_PATH
         from scripts.capabilities.delegated_argo.config import SELECTION_PATH
-        from src.k8s_infrastructure_provider.assets import SOURCE_PATHS
+        from src.k8s_infrastructure_provider.sources import source_paths
         from tests.test_host_admission import request
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo", 18443)
         selections = (bootstrap.NETWORK_RELEASE_PATH, RELEASE_PATH, SELECTION_PATH)
         nested = Path("scripts/capabilities/delegated_argo/config.py")
-        for changed in (*selections, *SOURCE_PATHS, nested):
+        checkout = Path(__file__).resolve().parents[1]
+        packages = tuple(path for path in source_paths(checkout) if path.parts[0] == "src")
+        for changed in (*selections, *packages, nested):
             with self.subTest(changed=changed), TemporaryDirectory() as root:
                 with patch.object(bootstrap, "ROOT", Path(root)):
-                    for relative in (*selections, *SOURCE_PATHS):
+                    for relative in (*selections, *packages):
                         inventory = Path(root) / relative
                         inventory.parent.mkdir(parents=True, exist_ok=True)
                         inventory.write_bytes(
@@ -77,6 +79,33 @@ class AdmissionTests(unittest.TestCase):
                     ):
                         bootstrap.network_bootstrap(target, value, "boot")
                     load.assert_not_called()
+                    if changed in packages:
+                        inventory.unlink()
+                        self.assertNotEqual(value["artifactDigest"], bootstrap.source_digest())
+
+    def test_new_package_inputs_change_the_request_and_removal_restores_it(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as directory, patch.object(bootstrap, "ROOT", Path(directory)):
+            root = Path(directory)
+            for relative in (
+                "uv.lock",
+                bootstrap.NETWORK_RELEASE_PATH,
+                "clusters/local-kind/isolated-network-local/database/releases.json",
+                "clusters/local-kind/isolated-local/addons/argo/releases.json",
+            ):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            original = bootstrap.source_digest()
+            for filename in ("_policy.py", "rules.json"):
+                extra = root / "src/k8s_infrastructure_qualification/future" / filename
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                extra.touch()
+                self.assertNotEqual(bootstrap.source_digest(), original)
+                extra.unlink()
+                self.assertEqual(bootstrap.source_digest(), original)
 
     def test_reservation_needs_full_35gib_plus_filesystem_floor(self):
         from scripts.capabilities.host_admission import policy as host_admission

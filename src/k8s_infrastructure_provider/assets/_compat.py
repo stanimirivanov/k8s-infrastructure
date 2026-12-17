@@ -14,10 +14,19 @@ from ._workers import (
 )
 from ._workflows import CRDS, KINDS, MAX_MANIFEST_BYTES
 
+# Historical staging tuple for callers pinned to the assets interface.
+# Runtime discovery belongs to sources.source_paths.
 SOURCE_PATHS: tuple[Path, ...] = (
     Path("src/__init__.py"),
     Path("src/k8s_infrastructure_provider/__init__.py"),
     Path("src/k8s_infrastructure_provider/_readiness.py"),
+    Path("src/k8s_infrastructure_provider/_objects.py"),
+    Path("src/k8s_infrastructure_provider/sources/__init__.py"),
+    Path("src/k8s_infrastructure_provider/sources/_archive.py"),
+    Path("src/k8s_infrastructure_provider/py.typed"),
+    Path("src/k8s_infrastructure_qualification/__init__.py"),
+    Path("src/k8s_infrastructure_qualification/_jobs.py"),
+    Path("src/k8s_infrastructure_qualification/py.typed"),
     Path("src/k8s_infrastructure_provider/assets/__init__.py"),
     Path("src/k8s_infrastructure_provider/assets/_compat.py"),
     Path("src/k8s_infrastructure_provider/assets/_workers.py"),

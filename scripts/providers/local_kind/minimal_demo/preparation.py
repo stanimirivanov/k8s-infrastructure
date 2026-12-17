@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import re
@@ -11,13 +10,14 @@ import shlex
 import stat
 import sys
 import sysconfig
-import tarfile
 import tempfile
 import time
 from contextlib import ExitStack, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+
+from src.k8s_infrastructure_provider.sources import extract_reviewed_archive
 
 from ....capabilities.host_admission import observation as host
 from ....capabilities.host_admission import policy as admission
@@ -155,8 +155,24 @@ def verify_artifact(checkout: Path, selection: dict) -> None:
     )
     with tempfile.TemporaryDirectory(prefix="reviewed-provider-", dir="/tmp") as directory:
         source = Path(directory)
-        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tracked:
-            tracked.extractall(source, filter="data")
+        extract_reviewed_archive(
+            archive,
+            source,
+            git_output(
+                checkout,
+                [
+                    "ls-tree",
+                    "-rz",
+                    selection["providerRevision"],
+                    "--",
+                    "scripts",
+                    "src",
+                    "clusters/local-kind",
+                    "uv.lock",
+                ],
+                limit=1024**2,
+            ),
+        )
         load_profile(source / "clusters/local-kind/minimal-demo/profile.yaml", name=MINIMAL_PROFILE)
         # Skip startup hooks while retaining the current locked dependencies.
         runner = (

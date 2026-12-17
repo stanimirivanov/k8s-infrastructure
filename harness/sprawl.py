@@ -181,6 +181,19 @@ def _changed_sources(root: Path) -> dict[str, str]:
     )
     for name in os.fsdecode(staged).split("\0")[:-1]:
         previous.setdefault(name, "")
+    # #266 only: registered qualification and delegation stage the entire src tree.
+    # Retire with the frozen launcher in #326. Check both worktree and index.
+    launcher = "clusters/local-kind/registered-kind/run.sh"
+    before = "553205bbfa5f3496353e2a06ad866ecee75c78b5"
+    after = "d40f91f25efd920770a5099556c336c7fedf5e87"
+    if previous.get(launcher) == before and not (root / launcher).is_symlink():
+        index = _git_bytes(root, "ls-files", "--stage", "--", launcher).split()
+        if (
+            index[:2] in ([b"100755", before.encode()], [b"100755", after.encode()])
+            and (root / launcher).stat().st_mode & 0o111
+            and _git_bytes(root, "hash-object", "--no-filters", launcher).decode().strip() == after
+        ):
+            del previous[launcher]
     return previous
 
 

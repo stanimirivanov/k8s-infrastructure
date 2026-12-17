@@ -12,6 +12,8 @@ from importlib.util import resolve_name
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from src.k8s_infrastructure_provider.sources import archive_errors
+
 from .native import run_tool, write_diagnostics
 
 _PYTHON = (sys.executable, "-E", "-s", "-B")
@@ -24,7 +26,7 @@ _FIXTURE_VARIABLES = (
     "KIND_TEST_QUALIFIED_CHECKOUT",
 )
 _SOURCE_LIST_LIMIT = 1024 * 1024
-_ASSET_SOURCES = ("src/__init__.py", "src/k8s_infrastructure_provider")
+_SOURCE_ROOTS = ("scripts", "src", "tests")
 
 
 def _git_environment(home: Path) -> dict[str, str]:
@@ -118,12 +120,7 @@ def _check_imports(root: Path, adapters: Set[str]) -> bool:
     adapter_modules = {path.removesuffix(".py").replace("/", ".") for path in adapters}
     forbidden = {"harness", *adapter_modules}
     failed = False
-    sources = [
-        source for directory in ("scripts", "tests") for source in (root / directory).rglob("*.py")
-    ]
-    for name in _ASSET_SOURCES:
-        path = root / name
-        sources.extend(path.rglob("*.py") if path.is_dir() else [path] if path.is_file() else [])
+    sources = [source for directory in _SOURCE_ROOTS for source in (root / directory).rglob("*.py")]
     for source in sorted(sources):
         relative = source.relative_to(root)
         if relative.as_posix() in adapters:
@@ -230,12 +227,9 @@ def _check_committed_sources(
             "git",
             "ls-tree",
             "-rz",
-            "--name-only",
             revision,
             "--",
-            "scripts",
-            "tests",
-            *_ASSET_SOURCES,
+            *_SOURCE_ROOTS,
         ],
         root,
         timeout=30,
@@ -246,16 +240,10 @@ def _check_committed_sources(
         write_diagnostics(tree.stderr, sys.stderr)
         print("incomplete: could not enumerate committed provider and test paths", file=sys.stderr)
         return 2
-    missing = [
-        os.fsdecode(path)
-        for path in tree.stdout.split(b"\0")
-        if (path.endswith(b".py") or path.startswith(b"src/"))
-        and not (source / os.fsdecode(path)).is_file()
-    ]
-    for path in missing:
-        kind = "Python source" if path.endswith(".py") else "provider data"
-        print(f"{path}: committed {kind} missing from archive", file=sys.stderr)
-    return int(bool(missing))
+    errors = archive_errors(source, tree.stdout)
+    for error in errors:
+        print(error, file=sys.stderr)
+    return int(bool(errors))
 
 
 def verify(root: Path, adapters: Set[str]) -> int:
@@ -298,6 +286,6 @@ def verify(root: Path, adapters: Set[str]) -> int:
                 source_archive.extractall(source, filter="data")
             status = _check_committed_sources(root, source, commit, git_env)
             return status or _verify_archive(source, adapters, git_env)
-    except (OSError, subprocess.TimeoutExpired, tarfile.TarError) as error:
+    except (OSError, ValueError, subprocess.TimeoutExpired, tarfile.TarError) as error:
         print(f"incomplete: {error}", file=sys.stderr)
         return 2

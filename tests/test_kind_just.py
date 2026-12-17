@@ -2177,7 +2177,7 @@ class RegisteredKindTests(RegisteredKindFixture):
     def applied_delegation_target(
         self, source: str | None = None, *, environment_name: str | None = None
     ):
-        from src.k8s_infrastructure_provider.assets import SOURCE_PATHS
+        from src.k8s_infrastructure_provider.sources import source_paths
 
         shutil.copytree(
             REPO / "scripts",
@@ -2191,7 +2191,7 @@ class RegisteredKindTests(RegisteredKindFixture):
             "pyproject.toml",
             "uv.lock",
             "clusters/local-kind/isolated-network-local/database/releases.json",
-            *SOURCE_PATHS,
+            *(path for path in source_paths(REPO) if path.parts[0] == "src"),
         ):
             destination = self.provider / name
             destination.parent.mkdir(exist_ok=True, parents=True)
@@ -2350,11 +2350,15 @@ exec /usr/bin/cat "$@"
         _, arguments = self.applied_delegation_target(
             """from scripts.capabilities.database.assets import selection
 from src.k8s_infrastructure_provider.assets import database_assets, fetch_assets
+from src.k8s_infrastructure_qualification import assert_job_completed
+from scripts.kube.objects import contains
 
 def registered_main(*args):
     release = selection()
     pin = release["assets"]["kind-storage"]
     assert len(database_assets({"kind-storage": pin}, release["images"], quiet=True)["kind-storage"]) == 9
+    assert contains.__code__.co_filename.endswith("/src/k8s_infrastructure_provider/_objects.py")
+    assert assert_job_completed.__code__.co_filename.endswith("/src/k8s_infrastructure_qualification/_jobs.py")
     assert fetch_assets.__code__.co_filename.endswith("/src/k8s_infrastructure_provider/assets/_transport.py")
     print('{"source":"reviewed"}')
     return 0
@@ -2381,6 +2385,8 @@ exec "$@"
         )
         attributes = self.provider / ".git/info/attributes"
         for path in (
+            "src/k8s_infrastructure_qualification/_jobs.py",
+            "src/k8s_infrastructure_provider/_objects.py",
             "src/k8s_infrastructure_provider/assets/_transport.py",
             "src/k8s_infrastructure_provider/assets/kind-storage.yaml",
             DELEGATION_CLI,

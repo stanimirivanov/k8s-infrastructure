@@ -122,9 +122,9 @@ stage_registered_runtime() {
     "$DATABASE_RELEASE_PATH" "$@"
   )
   # Older reviewed revisions keep their transfer implementation in scripts/.
-  source_entry=$(git_at "$PROVIDER" ls-tree "$PROVIDER_REVISION" -- src/__init__.py)
+  source_entry=$(git_at "$PROVIDER" ls-tree "$PROVIDER_REVISION" -- src)
   if [[ -n $source_entry ]]; then
-    files+=(src/__init__.py src/k8s_infrastructure_provider)
+    files+=(src)
   fi
   git_at "$PROVIDER" ls-tree -r "$PROVIDER_REVISION" -- "${files[@]}" > "$tree"
   awk '$1 !~ /^100(644|755)$/ || $2 != "blob" {exit 1} END {if (!NR) exit 1}' "$tree" ||
