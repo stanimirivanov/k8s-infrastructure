@@ -32,8 +32,13 @@ from scripts.local_kind import (
 )
 from scripts.providers.local_kind import perfeng
 
+LOCAL_SOCKET = '"unix:///var/run/docker.sock"'
+
 
 class ClusterTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"DOCKER_HOST": ""}))
+
     def test_pinned_imports_share_the_provider_lifecycle_and_failure_type(self):
         from scripts import local_kind
         from scripts.providers.local_kind import runtime
@@ -224,16 +229,15 @@ time.sleep(0.2)
             def fake_run(command):
                 if command == ["kind", "version"]:
                     return "kind v0.31.0"
+                if command[:3] == ["docker", "context", "inspect"]:
+                    return LOCAL_SOCKET
                 if command == ["kind", "get", "clusters"]:
                     return ""
                 if command[:3] == ["kind", "create", "cluster"]:
                     raise ValueError("creation failed")
                 return ""
 
-            with (
-                patch.object(perfeng, "verify_local_docker"),
-                patch.object(perfeng, "run", side_effect=fake_run) as run,
-            ):
+            with patch.object(perfeng, "run", side_effect=fake_run) as run:
                 with self.assertRaises(ValueError):
                     execute("up", root)
                 self.assertFalse(any("delete" in call.args[0] for call in run.call_args_list))
@@ -249,11 +253,10 @@ time.sleep(0.2)
             sentinel.write_text("keep")
             with (
                 patch.object(perfeng, "verify_context") as verify,
-                patch.object(perfeng, "verify_local_docker"),
                 patch.object(
                     perfeng,
                     "run",
-                    side_effect=["kind v0.31.0", NAME, ""],
+                    side_effect=["kind v0.31.0", LOCAL_SOCKET, NAME, ""],
                 ) as run,
             ):
                 with patch("builtins.print"):
@@ -285,10 +288,10 @@ time.sleep(0.2)
             run.assert_not_called()
 
     def test_up_never_recreates_existing_cluster(self):
-        with patch.object(perfeng, "run", side_effect=["kind v0.31.0", NAME]) as run:
+        with patch.object(perfeng, "run", side_effect=["kind v0.31.0", LOCAL_SOCKET, NAME]) as run:
             with self.assertRaises(ValueError):
                 execute("up")
-            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_count, 3)
 
     def test_ensure_reuses_only_a_healthy_owned_cluster(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -296,7 +299,7 @@ time.sleep(0.2)
             (root / ".local").mkdir()
             (root / ".local/perfeng-local.kubeconfig").write_text("owned")
             with (
-                patch.object(perfeng, "run", return_value=NAME),
+                patch.object(perfeng, "run", side_effect=[LOCAL_SOCKET, NAME]),
                 patch.object(perfeng, "execute") as execute,
             ):
                 ensure(root)
@@ -306,7 +309,7 @@ time.sleep(0.2)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             with (
-                patch.object(perfeng, "run", return_value=""),
+                patch.object(perfeng, "run", side_effect=[LOCAL_SOCKET, ""]),
                 patch.object(perfeng, "execute") as execute,
             ):
                 ensure(root)
@@ -318,11 +321,11 @@ time.sleep(0.2)
             (root / ".local").mkdir()
             config = root / ".local/perfeng-local.kubeconfig"
             config.write_text("orphaned")
-            with patch.object(perfeng, "run", return_value=""):
+            with patch.object(perfeng, "run", side_effect=[LOCAL_SOCKET, ""]):
                 with self.assertRaisesRegex(ValueError, "without the named local cluster"):
                     ensure(root)
             config.unlink()
-            with patch.object(perfeng, "run", return_value=NAME):
+            with patch.object(perfeng, "run", side_effect=[LOCAL_SOCKET, NAME]):
                 with self.assertRaisesRegex(ValueError, "without its dedicated kubeconfig"):
                     ensure(root)
 

@@ -85,7 +85,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert registered.read_receipt(path) == {"approved":False}
 check_exports(cli, {"main", "rehearsal"})
 check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
-check_exports(provider, {"contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl"})
+check_exports(provider, {"contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl", "LocalKind"})
+from unittest.mock import Mock, patch
+import os
+with patch.dict(os.environ, {"DOCKER_HOST": ""}):
+    for host in ("ssh://remote", "tcp://remote:2376", None):
+        inspect_host = Mock(return_value=json.dumps(host))
+        try:
+            provider.LocalKind(inspect_host).clusters()
+        except ValueError:
+            inspect_host.assert_called_once_with(["docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"])
+        else:
+            raise AssertionError("Unsafe inventory accepted")
+    responses = iter(['"unix:///var/run/docker.sock"', 'one\\ntwo\\n'])
+    assert provider.LocalKind(lambda args: next(responses)).clusters() == ["one", "two"]
 from k8s_infrastructure_provider import runtime
 check_exports(runtime, {"CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
@@ -387,6 +400,10 @@ from scripts.kube import objects, quantities
 from scripts import local_kind, bootstrap_failure, process_tree
 from src.k8s_infrastructure_provider import runtime, quantity
 from k8s_infrastructure_provider import runtime as other_runtime
+from scripts.providers.local_kind import perfeng
+from k8s_infrastructure_provider import LocalKind
+assert perfeng.LocalKind is not LocalKind
+assert Path(perfeng.LocalKind.clusters.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/_local_kind.py"
 assert quantity is quantities.quantity
 assert local_kind.CommandFailure is runtime.CommandFailure is bootstrap_failure.CommandFailure
 assert runtime.CommandFailure is not other_runtime.CommandFailure
@@ -657,6 +674,7 @@ class InstallablePackageTests(unittest.TestCase):
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
+            "perfeng-local/cluster-config.yaml",
             "perfeng-local/addons/argo-workflows/release.json",
             "perfeng-local/addons/argo-workflows/namespace.yaml",
         ):
@@ -665,6 +683,7 @@ class InstallablePackageTests(unittest.TestCase):
             shutil.copyfile(ROOT / path, reviewed / path)
         for name in (
             "fixtures/asset_http.py",
+            "test_perfeng_discovery.py",
             "test_asset_downloads.py",
             "test_database_entrypoints.py",
             "test_network_entrypoints.py",
@@ -681,6 +700,7 @@ class InstallablePackageTests(unittest.TestCase):
                 "-B",
                 "-m",
                 "unittest",
+                "tests.test_perfeng_discovery",
                 "tests.test_asset_downloads.AssetDownloadTests.test_legacy_asset_commands_refuse_changed_bytes_from_an_unrelated_directory",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_original_worker_uses_stdin_and_emits_only_asset_json",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_reported_timeout_survives_supervision",
@@ -719,6 +739,7 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/_local_kind.py",
             reviewed / "src/k8s_infrastructure_provider/_objects.py",
             reviewed / "src/k8s_infrastructure_provider/_kubectl.py",
             reviewed / "src/k8s_infrastructure_provider/_quantities.py",
@@ -809,6 +830,7 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/_local_kind.py",
                     "k8s_infrastructure_provider/_kubectl.py",
                     "k8s_infrastructure_provider/_quantities.py",
                     "k8s_infrastructure_provider/registered/__init__.py",
