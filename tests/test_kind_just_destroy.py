@@ -192,7 +192,7 @@ class InterruptedDestroyTests(fixture.RegisteredKindFixture):
         self.write_tool(
             tool,
             script.replace(
-                anchor, '    echo "$$" > "$0.waiting"\n    exec /bin/sleep 30\n' + anchor
+                anchor, '    echo "$$ $PPID" > "$0.waiting"\n    exec /bin/sleep 30\n' + anchor
             ),
         )
         with subprocess.Popen(
@@ -212,12 +212,18 @@ class InterruptedDestroyTests(fixture.RegisteredKindFixture):
                 self.assertTrue(marker.exists())
                 lock = str(candidate.with_name("operation.lock"))
                 self.assertNotEqual(self.command("flock", "-n", lock, "true").returncode, 0)
-                os.killpg(process.pid, signal.SIGTERM)
-                process.communicate(timeout=10)
+                # Just can place the recipe in its own process group. Interrupt the
+                # actual worker supervising this isolated command in every route.
+                child, worker = map(int, marker.read_text().split())
+                self.assertGreater(worker, 1)
+                self.assertNotEqual(worker, os.getpid())
+                os.kill(worker, signal.SIGTERM)
+                _, errors = process.communicate(timeout=10)
+                self.assertIn(b"Private evidence", errors)
                 self.assertNotEqual(process.returncode, 0)
                 self.assertEqual(self.command("flock", "-w", "5", lock, "true").returncode, 0)
                 with self.assertRaises(ProcessLookupError):
-                    os.kill(int(marker.read_text()), 0)
+                    os.kill(child, 0)
             finally:
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGKILL)
