@@ -334,25 +334,13 @@ def execute(action: str, root: Path = ROOT, confirmation: str | None = None) -> 
         print(
             "Deleted perfeng-local and its dedicated kubeconfig. Cluster-local data is not recoverable."
         )
-    else:
-        print(f"Local cluster action completed: {action}")
 
 
 def ensure(root: Path = ROOT) -> None:
-    """Create the named cluster if absent or validate its health."""
+    """Create the named cluster if absent and verify its health."""
     root = normalize_state_root(root)
     print("Discovering the named local cluster...", flush=True)
-    existing = LocalKind(run).clusters()
-    config = kubeconfig(root)
-    if NAME in existing:
-        if not config.exists():
-            raise ValueError("Named local cluster exists without its dedicated kubeconfig")
-        print("Reusing the existing named local cluster after health validation.", flush=True)
-        execute("health", root)
-        return
-    if config.exists():
-        raise ValueError("Dedicated kubeconfig exists without the named local cluster")
-    execute("up", root)
+    LocalKind(run).ensure(NAME, kubeconfig(root), lambda action: execute(action, root))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -371,10 +359,12 @@ def main(argv: list[str] | None = None) -> int:
                 ensure(state_root)
             else:
                 execute(args.action, state_root, args.confirm_delete)
+            if args.action != "down":
+                print(f"Local cluster action completed: {args.action}")
         else:
             if args.action == "ensure":
                 print(json.dumps(["kind", "get", "clusters"]))
-                print("Execution creates the missing named cluster or validates the existing one.")
+                print("Execution creates the cluster if absent and always checks its health.")
             else:
                 for command in commands(args.action, state_root):
                     print(json.dumps(command))

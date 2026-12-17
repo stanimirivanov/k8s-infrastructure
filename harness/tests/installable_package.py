@@ -99,6 +99,26 @@ with patch.dict(os.environ, {"DOCKER_HOST": ""}):
             raise AssertionError("Unsafe inventory accepted")
     responses = iter(['"unix:///var/run/docker.sock"', 'one\\ntwo\\n'])
     assert provider.LocalKind(lambda args: next(responses)).clusters() == ["one", "two"]
+    with tempfile.TemporaryDirectory() as directory:
+        config = Path(directory) / "dedicated"
+        for present in (False, True):
+            if present:
+                config.touch()
+            actions = [call("health")] if present else [call("up"), call("health")]
+            for healthy in (True, False):
+                responses = iter(['"unix:///var/run/docker.sock"', "sample" if present else ""])
+                local = provider.LocalKind(lambda args: next(responses))
+                def run_action(action):
+                    if action == "health" and not healthy:
+                        raise ValueError("unhealthy")
+                execute = Mock(side_effect=run_action)
+                try:
+                    local.ensure("sample", config, execute)
+                except ValueError as exc:
+                    assert not healthy and str(exc) == "unhealthy"
+                else:
+                    assert healthy
+                assert execute.call_args_list == actions
 client = ["kubectl", "version", "--client"]
 runner = Mock(return_value="")
 provider.LocalKind(runner).check_creation_tools()

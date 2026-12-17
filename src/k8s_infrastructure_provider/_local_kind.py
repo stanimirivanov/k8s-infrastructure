@@ -1,9 +1,11 @@
-"""Guard kind discovery using the same Docker selection as the caller."""
+"""Guard local kind discovery, creation and health verification."""
 
 import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -43,3 +45,16 @@ class LocalKind:
                 "Check that 'kubectl version --client' works before creating a cluster"
             ) from None
         self.run(["docker", "info"])
+
+    def ensure(
+        self, name: str, config: Path, execute: Callable[[Literal["up", "health"]], None]
+    ) -> None:
+        """Create only an absent pair and require health on both paths."""
+        present = name in self.clusters()
+        if present and not config.exists():
+            raise ValueError("Named local cluster exists without its dedicated kubeconfig")
+        if not present:
+            if config.exists():
+                raise ValueError("Dedicated kubeconfig exists without the named local cluster")
+            execute("up")
+        execute("health")
