@@ -9,7 +9,7 @@ import re
 import subprocess  # noqa: S404  This module runs only its own Python worker.
 import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from functools import partial
@@ -19,27 +19,6 @@ from typing import cast
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPErrorProcessor, Request, build_opener
-
-SOURCE_PATHS = (
-    Path("src/__init__.py"),
-    Path("src/k8s_infrastructure_provider/__init__.py"),
-    Path("src/k8s_infrastructure_provider/_readiness.py"),
-    Path("src/k8s_infrastructure_provider/assets/__init__.py"),
-    Path("src/k8s_infrastructure_provider/assets/_argo.py"),
-    Path("src/k8s_infrastructure_provider/assets/_kustomize.py"),
-    Path("src/k8s_infrastructure_provider/assets/argo/base/kustomization.yaml"),
-    Path("src/k8s_infrastructure_provider/assets/argo/minimal.yaml"),
-    Path("src/k8s_infrastructure_provider/assets/_database.py"),
-    Path("src/k8s_infrastructure_provider/assets/database/base/kustomization.yaml"),
-    Path("src/k8s_infrastructure_provider/assets/database/minimal.yaml"),
-    Path("src/k8s_infrastructure_provider/assets/database/checkout.yaml"),
-    Path("src/k8s_infrastructure_provider/assets/_manifests.py"),
-    Path("src/k8s_infrastructure_provider/assets/_publisher.py"),
-    Path("src/k8s_infrastructure_provider/assets/cnpg-1.30.1.sig"),
-    Path("src/k8s_infrastructure_provider/assets/kind-storage.yaml"),
-    Path("src/k8s_infrastructure_provider/assets/_transport.py"),
-    Path("src/k8s_infrastructure_provider/assets/_workflows.py"),
-)
 
 _WORKER = Path(__file__).resolve()
 _ORIGINS = {"github.com", "raw.githubusercontent.com", "helm.cilium.io"}
@@ -238,47 +217,6 @@ def failure_evidence(error: DownloadError | AssetWorkerError, phase: str) -> dic
     if reason is Failure.TIMEOUT:
         fields.update(category="timeout", timedOut=True)
     return fields
-
-
-type StopWorker = Callable[[subprocess.Popen[bytes]], None]
-
-
-def run_asset_worker(
-    command: list[str],
-    data: bytes,
-    *,
-    root: Path,
-    timeout: int,
-    terminate: StopWorker,
-) -> bytes:
-    """Keep the caller's deadline over parsing and terminate all owned transfers."""
-    # Legacy dispatch supplies a fixed Python worker command.
-    with subprocess.Popen(  # noqa: S603
-        command,
-        cwd=root,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    ) as process:
-        try:
-            stdout, stderr = process.communicate(data, timeout=timeout)
-        except BaseException:
-            terminate(process)
-            raise
-        if stderr == f"{Failure.TIMEOUT.value}\n".encode() and process.returncode:
-            raise TimeoutError(Failure.TIMEOUT.value)
-        if process.returncode:
-            raise AssetWorkerError(process.returncode, command, stdout, stderr)
-    return stdout
-
-
-def worker_entry(action: Callable[[], None]) -> None:
-    """Report a sanitized download failure with the worker's existing exit status."""
-    try:
-        action()
-    except DownloadError as error:
-        sys.exit(str(error))
 
 
 def _main() -> int:

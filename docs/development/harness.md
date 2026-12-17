@@ -100,6 +100,54 @@ under the existing archive source binding during this slice.
 binding the `src/` implementations and package data before archive execution
 switches to the installed route.
 
+### Installed asset contract
+
+Import supported operations from `k8s_infrastructure_provider.assets`.
+Its `__all__` defines the installed API. The caller supplies the reviewed
+release inventory. One **pin** describes an expected URL, SHA-256 and,
+where applicable, version. An **artifact** is one chart or manifest file.
+A **release inventory** groups pins with the image and configuration
+selections needed by a capability.
+
+| Operation | Inputs and guarantees |
+| --- | --- |
+| `fetch_assets` | URL and SHA-256 pairs plus a byte limit produce **verified bytes** in request order. This checks transport and digest integrity only. |
+| `verify_publisher_pin` | A reviewed pin yields a publisher name for an authenticated digest or `None` for digest-only inputs. Check the payload digest separately. Required proof or verifier failures stop admission. |
+| `validate_network_pins`, `verify_network_asset`, `network_assets` | Validate declarations offline, check a staged Cilium chart, or fetch the selected chart and Gateway/Cilium CRDs. Staging returns chart bytes and the admitted API inventory. |
+| `parse_database_asset`, `database_assets` | Verify staged bytes against a pin or stage the inventory using pins and image references. Both admit ordered, named resources after applicable publisher checks. |
+| `parse_delegated_asset`, `delegated_argo_assets`, `shared_argo_apis` | Verify and decode a pinned manifest or inventory. Select reviewed shared CRDs and applicable priority class separately from the controller install. |
+| `validate_selection`, `validate_manifest`, `download_manifest` | Check an Argo Workflows selection, check staged bytes and topology, or fetch and validate the namespaced manifest. |
+| `DatabaseRelease`, `database_labels`, `render_database`, `render_argo_controllers` | A database release groups artifact and image pins. Labels bind that release and consumer. Renderers turn **decoded resources** (ordered YAML mappings) and profile choices into **rendered output** (locally customized resources checked against the reviewed inventory). |
+| `DownloadError`, `Failure`, `failure_evidence` | Catch a classified failure and retain its reason and a fixed phase without raw output. Invalid selections, content or render policy can also raise `ValueError`. |
+
+Only fetch and staging operations need upstream access. Rendering uses local
+kubectl v1.35.0 with Kustomize v5.7.1. The wheel supplies overlays, the
+storage reference and the CNPG proof described above. Helm chart rendering
+stays with the checkout. See [publisher policy](dependency-policy.md#addon-publisher-verification)
+for the signed release and the digest-only inventory.
+
+### Checkout compatibility
+
+Use `from src.k8s_infrastructure_provider.assets import compat` in reviewed
+adapters. Existing explicit imports from the assets package still resolve
+to the same objects. Wildcard imports now include only the installed API.
+Keep temporary names out of new provider code. Recheck pinned callers
+before removing old imports in #305.
+
+| Checkout caller | Compatibility names and exit condition |
+| --- | --- |
+| `scripts/capabilities/argo_workflows/cli.py` | Re-exports `CRDS`, `KINDS`, `MAX_MANIFEST_BYTES` until #280 replaces the command. |
+| `scripts/capabilities/network/assets.py`, `scripts/network_assets.py` | `GATEWAY_CRDS`, `NETWORK_MAX_BYTES`, `network_worker_output`, `write_network_worker` cover the old inventory, limit and private-file exchange through #282. The size constant remains for prior imports. |
+| `scripts/capabilities/database/assets.py`, `scripts/database_assets.py` | `database_worker_output` and `write_database_worker` preserve the JSON exchange through #283. Both worker families share `read_release_declaration` and `worker_entry` until both migrate. |
+| Database assets and `scripts/capabilities/delegated_argo/config.py` | `MANIFEST_MAX_BYTES` supplies the existing limit until #283 and #284. |
+| `scripts/runtime/diagnostics.py` | `AssetWorkerError` carries supervised failures until #272 migrates diagnostics. |
+| `scripts/providers/local_kind/minimal_demo/bootstrap.py` | `SOURCE_PATHS` binds implementation and package data until #266 replaces the inventory. |
+
+Both parent worker calls require a reviewed checkout root with its original
+launcher and source packages. A missing launcher raises `FileNotFoundError`
+before process creation. The wheel excludes `scripts/`. Preserve the source
+revision for existing receipts and use a fresh request for a changed digest.
+
 ## Verify a Python migration
 
 After `make bootstrap`, compare with the reviewed base before editing and
@@ -142,10 +190,10 @@ The package gate stages the source and competing checkout packages, plants
 excluded fixture modules, checks the wheel allowlist and runs Import Linter
 on the unpacked distribution. The wheel check rejects implementation files
 without a leading underscore and resolves each public package's `__all__`.
-The assets probe checks the exact reviewed exports, separating operations
-from transitional names. The database and network parent workers still
-require a reviewed checkout with their original launchers. Exercise them
-in staged tests. For new exports, document the caller, data requirements
+The assets probe checks both exact export sets, named alias identities
+and rejection of a leaked worker export. The staged test runs the four
+asset-check commands and both original worker protocols with a conflicting
+installed worker. It also checks missing reviewed sources. For new exports, document the caller, data requirements
 and removal condition for any adapter. Extend the appropriate behavior
 probe before changing the approved set. The minimal wheel checks network
 pin admission and refuses unexpected fields with process creation trapped.

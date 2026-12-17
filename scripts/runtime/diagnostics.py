@@ -4,11 +4,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from src.k8s_infrastructure_provider.assets import (
-    AssetWorkerError,
-    DownloadError,
-    failure_evidence,
-)
+from src.k8s_infrastructure_provider.assets import DownloadError, compat, failure_evidence
 
 from ..local_kind import CommandFailure
 
@@ -32,7 +28,7 @@ def evidence(error: BaseException, phase: str, category: str = "internal-defect"
     result = {"category": category, "phase": phase}
     if isinstance(error, IdentityMismatch):
         result["category"] = "identity-mismatch"
-    elif isinstance(error, (DownloadError, AssetWorkerError)):
+    elif isinstance(error, (DownloadError, compat.AssetWorkerError)):
         return failure_evidence(error, phase)
     elif isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) or (
         isinstance(error, CommandFailure) and error.timed_out

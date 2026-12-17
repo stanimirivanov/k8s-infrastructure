@@ -14,16 +14,8 @@ from pathlib import Path
 
 import yaml
 
-from src.k8s_infrastructure_provider.assets import (
-    GATEWAY_CRDS as GATEWAY_CRDS,
-)
-from src.k8s_infrastructure_provider.assets import (
-    network_assets,
-    network_worker_output,
-    read_release_declaration,
-    validate_network_pins,
-    write_network_worker,
-)
+from src.k8s_infrastructure_provider.assets import GATEWAY_CRDS as GATEWAY_CRDS
+from src.k8s_infrastructure_provider.assets import compat, network_assets, validate_network_pins
 from src.k8s_infrastructure_provider.assets import (
     verify_network_asset as verified,
 )
@@ -42,7 +34,7 @@ SELECTION_LABEL = "k8s-infrastructure.io/network-selection"
 
 def selection(data: bytes | None = None) -> dict:
     """Admit only reviewed official release URLs, bounded inventory and image digests."""
-    value = json.loads(read_release_declaration(RELEASE_FILE if data is None else data))
+    value = json.loads(compat.read_release_declaration(RELEASE_FILE if data is None else data))
     if set(value) != {"cilium", "gateway", "ciliumCRDs", "probes"}:
         raise ValueError("Unexpected networking release inventory")
     validate_network_pins(value["cilium"], value["gateway"], value["ciliumCRDs"])
@@ -107,7 +99,7 @@ def download(*, release: dict | None = None) -> tuple[bytes, list[dict]]:
 
 def download_bounded(data: bytes, *, timeout: int) -> tuple[bytes, list[dict]]:
     """Put a wall-clock bound on the worker, including blocking HTTP reads."""
-    return network_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
+    return compat.network_worker_output(data, root=ROOT, timeout=timeout, terminate=terminate)
 
 
 def labels(target: Target, *, release: dict | None = None) -> dict[str, str]:
@@ -300,4 +292,4 @@ def validate_rendered(documents: list[dict], images: set[str], *, minimal: bool 
 
 def download_worker(path: Path) -> None:
     """Exchange the bounded download through the parent-owned private directory."""
-    write_network_worker(path, selection)
+    compat.write_network_worker(path, selection)
