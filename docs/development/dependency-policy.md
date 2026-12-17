@@ -287,8 +287,54 @@ boundary is [network fixtures](../../scripts/network_fixtures.py), not productio
 application packaging. Public source and exact selections are in the
 [release inventory](../../clusters/local-kind/isolated-network-local/releases.json).
 
-`make supply-chain` checks lock consistency and audits known Python
-vulnerabilities. Findings are assessed for affected version, reachability,
+## Locked Python audit
+
+Run `make supply-chain` separately from offline verification. The existing
+PR and scheduled drift jobs use this same target. `make validate` combines
+both steps. Normal `make verify` exports `UV_OFFLINE=1` to its prerequisites.
+Preview commands do not call the advisory service.
+
+1. `uv lock --check` rejects a missing or stale lock. Pinned uv 0.12.5
+   exports with `--locked --offline --all-groups --all-extras --no-emit-project`.
+   Keep the default hashes. Include runtime, TLS, registered declarations,
+   build, development, audit and mutation dependencies. Omit only this
+   project. An empty or failed export stops the check.
+2. Run locked pip-audit 2.10.1 in an isolated audit environment. The
+   development group includes the tools for offline tests. A cold runner
+   needs registry access to stage them. `--dry-run --require-hashes --disable-pip`
+   checks hash presence before filtering platform markers, without pip
+   resolution or advisory queries. The parser does not download and verify
+   artifact bytes. uv verifies artifacts against the lock at installation.
+   The [export test](../../harness/tests/test_supply_chain.py) compares
+   release pins and SHA-256 hashes with the lock.
+3. `uv audit --locked` is the sole advisory scan. Missing OSV evidence
+   is incomplete. A finding rejects the change. See the
+   [harness diagnostics](harness.md#supply-chain-verification).
+
+### Qualification and rollback
+
+At the #270 review, the old lock had 50 third-party releases. Adding the
+[PyPA pip-audit](https://github.com/pypa/pip-audit) CLI (Apache-2.0) and
+its dependencies brought the export to 71 releases and 1,234 hashes.
+It provides the maintained requirements parser used by Deploy, with
+no addition to the provider wheel. Review its dependency closure with
+`uv tree --locked --only-group audit` when refreshing the lock.
+
+On Linux with CPython 3.12.14, a one-time comparison using
+`pip-audit --strict --require-hashes --disable-pip` and the PyPI service
+reported no known vulnerabilities in 69 releases. Markers skipped
+`colorama` and `pyyaml-ft`. uv checked all 71 releases, including both
+conditional pins, and reported no vulnerabilities or adverse project
+statuses. Keep uv for that broader scope. The pip-audit dry run's
+generic success text is suppressed to avoid presenting a parser check
+as advisory evidence.
+
+To roll back, restore the previous Make target, dependency groups, lock
+and matching harness checks together from `44bd738`. Run `make bootstrap`
+and `make supply-chain` again. This retains the uv advisory scan and
+removes the export preflight. Requalify before changing scanners.
+
+Findings are assessed for affected version, reachability,
 available fix, and operational exposure. Exceptions require an owner, scope,
 reason, review trigger, and expiry. If advisory data cannot be obtained, report
 the command as not run and state the residual risk; do not call it passed.

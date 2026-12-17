@@ -406,8 +406,9 @@ initialization on a disposable runner before any cluster operation.
 
 The `supply-chain` job uses Python from `.python-version` and uv 0.12.5.
 `python -m harness check supply-chain` runs `make supply-chain` from the
-checkout root. Make runs `uv lock --check` before `uv audit --locked` and
-stops after a failed lock check. The harness forwards native diagnostics and
+checkout root. Make checks the lock and the [hashed export](dependency-policy.md#locked-python-audit)
+before `uv audit --locked`. A failed export or pip-audit preflight stops
+the scan. A cold runner may need registry access for the audit group. The harness forwards native diagnostics and
 preserves Make's exit status. If Make fails and uv is absent from `PATH`, the
 harness reports incomplete uv evidence alongside the native diagnostics. An
 OSV cache miss in offline mode, a failed OSV request, an OSV HTTP error, or an
