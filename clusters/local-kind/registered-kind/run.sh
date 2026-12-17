@@ -66,7 +66,7 @@ case "${1:-}" in
 esac
 
 umask 077
-unset RUNTIME TRACE_PLAN_BACKEND
+unset RUNTIME
 
 # Prevent Git redirection or replacement objects from overriding the selected commit.
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_NAMESPACE \
@@ -107,7 +107,7 @@ NETWORK_RELEASE_PATH=clusters/local-kind/isolated-network-local/releases.json
 PROBES_PATH=clusters/local-kind/iac-pilot/rehearsal/probes.yaml
 
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
-for library in registration plans argocd teardown; do
+for library in registration plans argocd; do
   source "$launcher_dir/lib/$library.sh"
 done
 
@@ -352,8 +352,6 @@ USAGE='Select register, plan, apply, verify, bootstrap, qualify-baseline, collec
   refuse 'Select the provider checkout root.'
 OPERATION=$1
 TARGET=$2
-INTENT=create
-if [[ "$OPERATION" == plan-destroy || "$OPERATION" == destroy ]]; then INTENT=destroy; fi
 [[ "$TARGET" =~ ^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$ ]] ||
   refuse 'Select an explicit owner/target key.'
 REGISTRY=${KIND_REGISTRATIONS:?Set KIND_REGISTRATIONS to the Operations registry}
@@ -362,8 +360,8 @@ OWNER=${TARGET%/*}
 REGISTRATION="$REGISTRY/$TARGET.json"
 case "$OPERATION:$#" in
   register:4) registered register "$TARGET" "$3" "$4"; exit ;;
-  plan:3|apply:6|verify:3) registered "$@"; exit ;;
-  bootstrap:3|qualify-baseline:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
+  plan:3|apply:6|verify:3|plan-destroy:3|destroy:6) registered "$@"; exit ;;
+  bootstrap:3|qualify-baseline:3|collect-audit:3|delegation:5|delegation:6) lock_target "$3" ;;
   *) refuse "$USAGE" ;;
 esac
 
@@ -372,7 +370,6 @@ PLAN_ROOT="$REGISTRY/.plans/$TARGET"
 PENDING="$PLAN_ROOT/active-apply.json"
 DESTROY_PENDING="$PLAN_ROOT/active-destroy.json"
 case "$OPERATION" in
-  destroy) load_saved_plan "$3" "$4" "$5" "$6" ;;
   qualify-baseline)
     [[ "$3" == */verified.json ]] || refuse 'Select the absolute path to the verified create receipt.'
     load_saved_plan "${3%/*}/saved.tfplan"
@@ -383,16 +380,11 @@ read_reviewed_inputs
 DAEMON=$(observe_daemon "$DOCKER_HOST")
 
 check_reserved_identity
-if [[ "$OPERATION" != destroy ]]; then check_no_pending_destroy; fi
+check_no_pending_destroy
 
 case "$OPERATION" in
   bootstrap) bootstrap_target ;;
   qualify-baseline) qualify_baseline ;;
   collect-audit) collect_registered_audit ;;
   delegation) run_delegation "${@:4}" ;;
-  destroy)
-    prepare_saved_operation
-    apply_destroy_plan
-    ;;
-  plan-destroy) save_plan ;;
 esac

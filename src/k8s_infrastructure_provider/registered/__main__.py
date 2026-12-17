@@ -12,13 +12,13 @@ from ..declarations import (  # noqa: TID252  Bind to the selected source tree.
     DeclarationError,
     validate_declaration,
 )
-from ._create import RepeatStatus, create_plan, database_precondition, operation, saved_operation
+from ._create import RepeatStatus, create_plan, database_precondition, saved_operation
+from ._destroy import destroy, plan_destroy
 from ._files import Refusal, mapping, read_receipt, write_receipt
-from ._identity import absent, managed
-from ._plan_policy import backend, topology, version
-from ._plans import Plan, approval, load, select
+from ._identity import managed
+from ._plans import Plan, approval, load, operation, prepare_root, select
 from ._policy import encoded
-from ._registry import Registry, register
+from ._registry import Registry, _location, register
 from ._review import clean_revision, observe_daemon, reviewed
 
 
@@ -35,9 +35,6 @@ def _dispatch(provider: Path, action: str, *args: str) -> bytes:
             if not row.get("kubeSystemUid"):
                 raise Refusal("This operation requires a registered live kube-system UID.")
             managed(row, Path(home), row["kubeSystemUid"])
-            return b""
-        case "absent", (profile, reason):
-            absent(mapping(sys.stdin.buffer.read()), profile, reason)
             return b""
         case "daemon", (host,):
             return observe_daemon(host).encode() + b"\n"
@@ -60,6 +57,10 @@ def _records(provider: Path, action: str, *args: str) -> bytes:
             )
         case "plan", (target, environment):
             return bytes(create_plan(provider, target, Path(environment))) + b"\n"
+        case "plan-destroy", (target, environment):
+            return bytes(plan_destroy(provider, target, Path(environment))) + b"\n"
+        case "destroy", (target, file, sha, name, time):
+            return bytes(destroy(provider, target, file, (sha, name, time))) + b"\n"
         case "apply", (target, file, sha, name, time):
             return saved_operation(provider, target, file, (sha, name, time)).encode()
         case "verify", (target, file):
@@ -70,32 +71,18 @@ def _records(provider: Path, action: str, *args: str) -> bytes:
 
 def _bridge(provider: Path, action: str, *args: str) -> bytes:
     match action, args:
+        case "root", (target,):
+            prepare_root(_location(target) / ".plans" / target)
         case "approval", (name, time):
             approval(name, time)
-        case "backend", (state,):
-            backend(sys.stdin.buffer.read(16777217), state)
-        case "version", ():
-            version(mapping(sys.stdin.buffer.read(65536)))
-        case "shape", (folder, intent):
-            topology(
-                mapping(sys.stdin.buffer.read(16777216)),
-                read_receipt(Path(folder) / "target.auto.tfvars.json"),
-                intent,
-            )
-        case "load-plan", (file, sha, intent):
-            plan = load(provider, mapping(sys.stdin.buffer.read()), file, sha or None, intent)
-            return encoded(read_receipt(plan.folder / "binding.json"))
+        case "load-plan", (file,):
+            plan = load(provider, mapping(sys.stdin.buffer.read()), file, None)
+            return plan.selected.revision.encode() + b"\n"
         case "database", (revision,):
             database_precondition(select(provider, mapping(sys.stdin.buffer.read()), revision))
-        case "stage" | "publish" | "operation", (folder, revision, value, intent):
-            plan = Plan(
-                select(provider, mapping(sys.stdin.buffer.read()), revision), Path(folder), intent
-            )
-            if action == "publish":
-                return bytes(plan.publish()) + b"\n"
-            if action == "operation":
-                return encoded(operation(plan, value))
-            plan.stage(value)
+        case "operation", (folder, revision, sha):
+            plan = Plan(select(provider, mapping(sys.stdin.buffer.read()), revision), Path(folder))
+            return encoded(operation(plan, sha))
         case _:
             raise Refusal("Unsupported registered operation.")
     return b""

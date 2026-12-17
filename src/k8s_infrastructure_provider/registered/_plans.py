@@ -5,6 +5,7 @@ import os
 import re
 import subprocess  # noqa: S404  Translate pin validation failures.
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from ..runtime import checked_output  # noqa: TID252  Use the checkout's bounded
 from ._files import Refusal, occupied, private, read_receipt, write_receipt
 from ._plan_policy import PROVIDER, Record, require
 from ._policy import encoded
-from ._review import _blob, _git, observe_daemon, reviewed
+from ._review import _blob, _git, clean_revision, observe_daemon, reviewed
 
 
 def digest(path: Path) -> str:
@@ -347,3 +348,49 @@ def load(provider: Path, row: Record, file: str, sha: str | None, intent: str = 
     plan.checksum(str(sha))
     plan.snapshot()
     return plan
+
+
+def operation(plan: Plan, sha: str) -> Record:
+    """Bind the approval to the plan, target and daemon."""
+    row = plan.selected.row
+    return {
+        "schemaVersion": 1,
+        "target": row["target"],
+        "plan": str(plan.file),
+        "planSha256": sha,
+        "bindingSha256": digest(plan.folder / "binding.json"),
+        "daemonId": row["daemonId"],
+        "state": row["state"],
+    }
+
+
+def planning(provider: Path, row: Record, environment: Path) -> Selection:
+    """Resolve a clean environment and refuse a pending apply before planning."""
+    environment = environment.resolve(strict=True)
+    require(
+        str(environment) == row["environment"],
+        "Use the environment checkout originally selected for this registration.",
+    )
+    selection = select(provider, row, clean_revision(environment))
+    root = selection.root
+    require(
+        not occupied(root / "active-apply.json"),
+        "An apply is pending. Resume verification or use explicit Operations recovery.",
+    )
+
+    return selection
+
+
+def new_attempt(selection: Selection, intent: str) -> Plan:
+    """Create a fresh private attempt after target-specific preconditions."""
+    root = selection.root
+    prepare_root(root)
+    prefix = "destroy." if intent == "destroy" else "plan."
+    return Plan(selection, Path(tempfile.mkdtemp(prefix=prefix, dir=root)), intent)
+
+
+def prepare_root(root: Path) -> None:
+    """Share directory privacy checks with bootstrap, audit and delegation."""
+    for directory in (root.parent.parent, root.parent, root):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        private(directory, directory=True)

@@ -34,6 +34,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "register": ("target", "environment", "candidate"),
         "plan": ("target", "environment"),
         "apply": ("target", "plan", "sha256", "approver", "approval_utc"),
+        "plan-destroy": ("target", "environment"),
+        "destroy": ("target", "plan", "sha256", "approver", "approval_utc"),
         "verify": ("target", "plan"),
     }
     for name, positionals in routes.items():

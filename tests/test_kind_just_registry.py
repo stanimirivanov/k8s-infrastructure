@@ -332,7 +332,6 @@ class RegistryTests(fixture.RegisteredKindFixture):
 
         invoke = self.worker()
         self.reserve()
-        revision = invoke("revision", self.checkout).decode().strip()
         create = Path(invoke("plan", self.target, self.checkout).decode().strip()).with_name(
             "saved.tfplan"
         )
@@ -341,22 +340,21 @@ class RegistryTests(fixture.RegisteredKindFixture):
         data = self.record.read_bytes()
         state = Path(json.loads(data)["state"])
         prior = hashlib.sha256(state.read_bytes()).hexdigest()
-        folder = create.parent.parent / "destroy.fixture"
-        folder.mkdir(mode=0o700)
-        invoke("stage", folder, revision, prior, "destroy", source=data)
-        saved = folder / "saved.tfplan"
-        saved.write_bytes(b"fixture ciphertext")
+        review = Path(invoke("plan-destroy", self.target, self.checkout).decode().strip())
+        saved = review.with_name("saved.tfplan")
         digest = hashlib.sha256(saved.read_bytes()).hexdigest()
-        review = invoke("publish", folder, revision, "", "destroy", source=data)
-        self.assertEqual(Path(review.decode().strip()), folder / "REVIEW.md")
-        binding = json.loads(invoke("load-plan", saved, digest, "destroy", source=data))
+        binding = json.loads(review.with_name("binding.json").read_bytes())
         self.assertEqual(binding["priorStateSha256"], prior)
-        operation = json.loads(
-            invoke("operation", folder, revision, digest, "destroy", source=data)
+        self.assertFalse(invoke("load-plan", saved, source=data, status=1))
+        retired = Path(
+            invoke("destroy", self.target, saved, digest, "operator", "2026-03-01T10:11:12Z")
+            .decode()
+            .strip()
         )
-        self.assertEqual(operation["planSha256"], digest)
-        self.assertEqual(operation["state"], str(state))
-        self.assertFalse(invoke("load-plan", saved, digest, "create", source=data, status=1))
+        self.assertEqual(retired.read_bytes(), data)
+        proof = json.loads(review.with_name("destroy-verified.json").read_bytes())
+        self.assertEqual(proof["planSha256"], digest)
+        self.assertEqual(proof["state"], str(state))
 
     def test_database_bootstrap_requires_matching_completed_evidence(self):
         import hashlib
@@ -420,14 +418,15 @@ class RegistryTests(fixture.RegisteredKindFixture):
         )
         marker.unlink()
         self.assertIn(b"zero changes", invoke("verify", self.target, plan))
-        binding = invoke("load-plan", plan, "", "create", source=self.record.read_bytes())
-        self.assertEqual(
-            json.loads(binding), json.loads(review.with_name("binding.json").read_bytes())
-        )
-        self.assertFalse(invoke("backend", state, source=b"sensitive-sentinel", status=1))
-        self.assertFalse(invoke("version", source=b"{}", status=1))
-        self.assertFalse(invoke("shape", review.parent, "destroy", source=b"{}", status=1))
         revision = invoke("revision", self.checkout).decode().strip()
+        self.assertEqual(
+            invoke("load-plan", plan, source=self.record.read_bytes()).decode().strip(), revision
+        )
+        operation = json.loads(
+            invoke("operation", plan.parent, revision, sha, source=self.record.read_bytes())
+        )
+        self.assertEqual(operation["planSha256"], sha)
+        self.assertEqual(operation["state"], str(state))
         self.assertEqual(
             json.loads(
                 invoke("review", self.checkout, revision, "targets/sandbox.json", self.target)
@@ -438,7 +437,6 @@ class RegistryTests(fixture.RegisteredKindFixture):
         receipt = self.candidate.parent / "receipt"
         invoke("write", receipt, source=data)
         self.assertEqual(receipt.read_bytes(), data)
-        self.assertFalse(invoke("absent", "kind-baseline", "occupied", source=data))
         self.assertFalse(invoke("managed", self.home, source=data, status=1))
         self.assertFalse(invoke("managed", self.home, source=self.record.read_bytes()))
         self.assertFalse(invoke("managed", self.home, source=b"sensitive-sentinel", status=1))

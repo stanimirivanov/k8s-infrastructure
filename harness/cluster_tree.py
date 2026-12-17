@@ -16,7 +16,6 @@ _LEGACY = {
         "lib/argocd.sh",
         "lib/plans.sh",
         "lib/registration.sh",
-        "lib/teardown.sh",
     )
 }
 _FORMATS = {".yaml", ".yml", ".json", ".tf", ".tofu", ".tfvars", ".hcl", ".sha256"}

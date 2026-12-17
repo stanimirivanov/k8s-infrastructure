@@ -3,11 +3,16 @@
 import json
 import os
 import subprocess  # noqa: S404  Translate process status without logging command details.
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from ..runtime import checked_output  # noqa: TID252  Use the selected provider runner.
+from ._encryption import encryption, envelope
 from ._files import Refusal, mapping, occupied, private
 from ._plan_policy import Record, backend, require, topology, version
 from ._plans import Plan
@@ -57,6 +62,12 @@ class Native:
 
     plan: Plan
     home: Path
+    sealed: Path | None = None
+
+    @property
+    def file(self) -> Path:
+        """Always inspect, graph and execute the same saved bytes."""
+        return self.sealed or self.plan.file
 
     @property
     def state(self) -> Path:
@@ -81,6 +92,9 @@ class Native:
             "TF_WORKSPACE": "default",
             "CHECKPOINT_DISABLE": "1",
         }
+        if self.plan.intent == "destroy":
+            env["TF_ENCRYPTION"] = encryption(self.plan.selected)
+            log = ""
         trace = args[0] == "graph"
         if trace:
             env.update(TF_LOG="JSON", TF_LOG_PROVIDER="OFF")
@@ -103,7 +117,7 @@ class Native:
     def initialize(self, *, saved: bool) -> None:
         """Install the locked provider without fetching modules or updating the lock."""
         version(mapping(self.run(15, "version", "-json")))
-        if saved:
+        if saved and self.plan.intent == "create":
             archive(self.plan)
         self.run(
             120,
@@ -117,12 +131,14 @@ class Native:
         )
 
     def inspect(self, *, saved: bool) -> Record:
-        """Read a single create action with the qualified public JSON interface."""
+        """Read a single approved action with the qualified public JSON interface."""
+        if self.plan.intent == "destroy":
+            envelope(self.file)
         try:
             return topology(
-                mapping(self.run(60, "show", "-json", str(self.plan.file))),
+                mapping(self.run(60, "show", "-json", str(self.file))),
                 self.plan.inputs(),
-                "create",
+                self.plan.intent,
             )
         except (ValueError, subprocess.SubprocessError) as error:
             reason = (
@@ -130,14 +146,57 @@ class Native:
                 if saved
                 else "The saved plan differs from the selected profile."
             )
+            if self.plan.intent == "destroy":
+                reason = "OpenTofu did not save the expected bound baseline destroy plan."
             raise Refusal(reason + " Check OpenTofu 1.13.10 show format 1.2.") from error
 
     def freshness(self) -> None:
         """Ask OpenTofu to reject stale state before accepting backend trace evidence."""
         try:
-            trace = self.run(60, "graph", "-no-color", f"-plan={self.plan.file}")
+            trace = self.run(60, "graph", "-no-color", f"-plan={self.file}")
         except subprocess.SubprocessError:
             raise Refusal(
                 "OpenTofu could not validate the saved backend and state. Check for a stale plan."
             ) from None
         backend(trace, str(self.state))
+
+    def save(self) -> None:
+        """Ask OpenTofu to save the selected change without refreshing state."""
+        extra = ["-destroy"] if self.plan.intent == "destroy" else []
+        self.run(
+            180,
+            "plan",
+            *extra,
+            "-no-color",
+            "-input=false",
+            "-refresh=false",
+            "-lock-timeout=30s",
+            f"-out={self.file}",
+            log="plan.log",
+        )
+
+    def apply(self) -> None:
+        """Use only the selected backend paths and the inspected saved plan."""
+        self.run(
+            300,
+            "apply",
+            "-no-color",
+            "-input=false",
+            "-lock-timeout=30s",
+            f"-state={self.state}",
+            f"-state-out={self.state}",
+            f"-backup={self.state}.backup",
+            str(self.file),
+            log="apply.log",
+        )
+
+
+@contextmanager
+def runtime(plan: Plan, *, sealed: bool = False) -> Iterator[Native]:
+    """Hold the target lock through bounded commands and private runtime cleanup."""
+    try:
+        with tempfile.TemporaryDirectory(prefix=".runtime.", dir=plan.folder) as home:
+            yield Native(plan, Path(home), Path(home) / "saved.tfplan" if sealed else None)
+    except BaseException:
+        sys.stderr.write(f"Operation stopped. Private evidence is in {plan.folder}\n")
+        raise

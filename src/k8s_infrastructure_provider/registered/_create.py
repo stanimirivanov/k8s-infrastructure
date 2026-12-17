@@ -2,8 +2,6 @@
 
 import os
 import subprocess  # noqa: S404  Preserve native detailed exit status.
-import sys
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -11,11 +9,11 @@ from pathlib import Path
 from ._files import Refusal, mapping, occupied, private, read_receipt, sync_directory, write_receipt
 from ._identity import identify, kubectl, observe, vacant
 from ._plan_policy import Record, inventory, require
-from ._plans import Plan, Selection, approval, digest, load, select
+from ._plans import Plan, Selection, approval, digest, load, new_attempt, operation, planning
 from ._policy import encoded
 from ._registry import locked_target
 from ._review import clean_revision
-from ._tofu import Native
+from ._tofu import Native, runtime
 
 
 class RepeatStatus(Refusal):
@@ -44,72 +42,26 @@ def _target(provider: Path, target: str, *, resume: bool = False) -> Iterator[Re
         yield row
 
 
-@contextmanager
-def _runtime(plan: Plan) -> Iterator[Native]:
-    try:
-        with tempfile.TemporaryDirectory(prefix=".runtime.", dir=plan.folder) as home:
-            yield Native(plan, Path(home))
-    except BaseException:
-        sys.stderr.write(f"Operation stopped. Private evidence is in {plan.folder}\n")
-        raise
-
-
 def create_plan(provider: Path, target: str, environment: Path) -> Path:
     """Save a native plan for review without applying it."""
     with _target(provider, target) as row:
-        environment = environment.resolve(strict=True)
-        require(
-            str(environment) == row["environment"],
-            "Use the environment checkout originally selected for this registration.",
-        )
-        selection = select(provider, row, clean_revision(environment))
-        root = selection.root
-        require(
-            not occupied(root / "active-apply.json"),
-            "An apply is pending. Resume verification or use explicit Operations recovery.",
-        )
+        selection = planning(provider, row, environment)
         vacant(selection)
-        for directory in (root.parent.parent, root.parent, root):
-            directory.mkdir(mode=0o700, exist_ok=True)
-            private(directory, directory=True)
-        plan = Plan(selection, Path(tempfile.mkdtemp(prefix="plan.", dir=root)))
-        with _runtime(plan) as native:
+        plan = new_attempt(selection, "create")
+        with runtime(plan) as native:
             plan.stage()
             require(
-                clean_revision(environment) == selection.revision,
+                clean_revision(Path(row["environment"])) == selection.revision,
                 "The environment changed while staging its inputs.",
             )
             native.initialize(saved=False)
-            native.run(
-                180,
-                "plan",
-                "-no-color",
-                "-input=false",
-                "-refresh=false",
-                "-lock-timeout=30s",
-                f"-out={plan.file}",
-                log="plan.log",
-            )
+            native.save()
             plan.snapshot()
             native.inspect(saved=False)
             write_receipt(
                 plan.folder / "plan.txt", native.run(60, "show", "-no-color", str(plan.file))
             )
             return plan.publish()
-
-
-def operation(plan: Plan, sha: str) -> Record:
-    """Bind the approval to the plan, target and daemon."""
-    row = plan.selected.row
-    return {
-        "schemaVersion": 1,
-        "target": row["target"],
-        "plan": str(plan.file),
-        "planSha256": sha,
-        "bindingSha256": digest(plan.folder / "binding.json"),
-        "daemonId": row["daemonId"],
-        "state": row["state"],
-    }
 
 
 def _audit(plan: Plan, *, publish: bool = False) -> None:
@@ -145,18 +97,7 @@ def _execute(native: Native, sha: str, approved: Record) -> None:
     write_receipt(attempted, encoded(record))
     plan.checksum(sha)
     try:
-        native.run(
-            300,
-            "apply",
-            "-no-color",
-            "-input=false",
-            "-lock-timeout=30s",
-            f"-state={native.state}",
-            f"-state-out={native.state}",
-            f"-backup={native.state}.backup",
-            str(plan.file),
-            log="apply.log",
-        )
+        native.apply()
     except subprocess.SubprocessError:
         raise Refusal(
             "OpenTofu apply did not confirm success. Use explicit Operations recovery."
@@ -301,7 +242,7 @@ def saved_operation(
     """Verify a confirmed plan, optionally first executing an explicit approval."""
     with _target(provider, target, resume=authorization is None) as row:
         plan = load(provider, row, file, authorization[0] if authorization else None)
-        with _runtime(plan) as native:
+        with runtime(plan) as native:
             native.initialize(saved=True)
             expected = native.inspect(saved=True)
             if authorization:

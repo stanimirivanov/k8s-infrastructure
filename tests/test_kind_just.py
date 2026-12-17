@@ -272,6 +272,7 @@ state=$(jq -er .state "$plan_dir/registration.json")
 cluster=$(jq -er .clusterName "$plan_dir/registration.json")
 intent=$(jq -er .intent "$plan_dir/binding.json")
 if [[ $intent == destroy ]]; then
+  [[ $TF_DATA_DIR == "$plan_dir"/.runtime.* && ${TF_DATA_DIR%/*} == "$plan_dir" ]]
   [[ ${TF_ENCRYPTION:-} == *'method = method.aes_gcm.destroy'* && $TF_ENCRYPTION == *'enforced = true'* ]]
   encoded=$(awk -F '"' '/passphrase.*base64decode/ {print $6}' <<< "$TF_ENCRYPTION")
   key_path=$(printf '%s' "$encoded" | base64 -d)
@@ -340,7 +341,7 @@ PY
     ;;
   show)
     [[ $# == 3 && ( $3 == "$plan_dir/saved.tfplan" ||
-      ( $intent == destroy && $3 == "$plan_dir"/.runtime.??????/saved.tfplan ) ) ]]
+      ( $intent == destroy && $3 == "$TF_DATA_DIR/saved.tfplan" ) ) ]]
     if [[ $2 == -json ]]; then
       provider=registry.terraform.io/elioseverojunior/kind
       format=1.2
@@ -404,7 +405,7 @@ PY
   graph)
     [[ $TF_LOG == JSON && $TF_LOG_PROVIDER == OFF && $# == 3 && $2 == -no-color ]]
     [[ $3 == "-plan=$plan_dir/saved.tfplan" ||
-      ( $intent == destroy && $3 == "-plan=$plan_dir"/.runtime.??????/saved.tfplan ) ]]
+      ( $intent == destroy && $3 == "-plan=$TF_DATA_DIR/saved.tfplan" ) ]]
     if [[ -f "$0.graph-stale" ]]; then exit 1; fi
     if [[ -f "$0.graph-missing" ]]; then echo sensitive-sentinel >&2; exit 0; fi
     if [[ -f "$0.graph-state" ]]; then state=$(cat "$0.graph-state"); fi
@@ -420,8 +421,8 @@ PY
   apply)
     [[ $# == 8 && $2 == -no-color && $3 == -input=false && $4 == -lock-timeout=30s ]]
     [[ $5 == "-state=$state" && $6 == "-state-out=$state" && $7 == "-backup=$state.backup" ]]
-    [[ $8 == "$plan_dir/saved.tfplan" ||
-      ( $intent == destroy && $8 == "$plan_dir"/.runtime.??????/saved.tfplan ) ]]
+    [[ ( $intent == create && $8 == "$plan_dir/saved.tfplan" ) ||
+      ( $intent == destroy && $8 == "$TF_DATA_DIR/saved.tfplan" ) ]]
     printf '%s\\n' "$8" >> "$0.applies"
     if [[ $intent == destroy ]]; then
       if [[ -f "$0.replace-original" ]]; then
@@ -433,6 +434,7 @@ PY
     if [[ -f "$0.apply-error" ]]; then exit 1; fi
     if [[ $intent == destroy ]]; then
       printf '%s\\n' '{"lineage":"fixture-lineage","serial":2,"resources":[],"outputs":{}}' > "$state"
+      if [[ -f "$0.block-retirement" ]]; then mkdir "$plan_dir/retired-registration.json"; fi
       if [[ ! -f "$0.leave-nodes" ]]; then rm -f "${0%/*}/docker.containers"; fi
       printf 'fixture raw native apply contains sensitive-sentinel\\n'
       exit
@@ -1950,14 +1952,6 @@ esac
         self.write_tool("tofu", REGISTERED_TOFU)
         self.write_tool("kind", REGISTERED_KIND)
         self.write_tool("kubectl", REGISTERED_KUBECTL)
-        self.write_tool(
-            "mv",
-            """#!/bin/bash
-set -eu
-if [[ ${4:-} == */retired-registration.json && -f "$0.fail-retirement" ]]; then exit 1; fi
-exec /usr/bin/mv "$@"
-""",
-        )
         self.provider = self.root / "provider checkout"
         self.provider.mkdir()
         self.git(self.provider, "init", "-q")
@@ -2917,7 +2911,7 @@ printf 'invoked\n' >> "$0.called"
         planned = self.operation("just", "plan-destroy", target, str(environment))
         self.assertEqual(planned.returncode, 0, planned.stderr)
         plan = Path(planned.stdout.strip()).with_name("saved.tfplan")
-        failure = self.bin / "mv.fail-retirement"
+        failure = self.bin / "tofu.block-retirement"
         failure.touch()
         blocked = self.destroy("native", target, plan)
         self.assertNotEqual(blocked.returncode, 0)
@@ -2929,6 +2923,7 @@ printf 'invoked\n' >> "$0.called"
         reservation = self.register("native", target, environment, candidate)
         self.assertIn("A destroy is pending", reservation.stderr)
         failure.unlink()
+        plan.with_name("retired-registration.json").rmdir()
         resumed = self.destroy("just", target, plan)
         self.assertEqual(resumed.returncode, 0, resumed.stderr)
         self.assertTrue(Path(resumed.stdout.strip()).exists())

@@ -41,10 +41,10 @@ class ClusterTreeTests(HarnessCheckout):
         self.assertEqual(self.harness("check", "script-sprawl").returncode, 0)
         library.write_text("legacy() { touch private-marker; }\n")
         adapter.write_text("_kind *args:\n    touch private-marker\n")
-        self.write(f"{directory}/lib/teardown.sh", "added() { :; }\n")
+        self.write(f"{directory}/lib/argocd.sh", "added() { :; }\n")
         result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 1, result.stderr)
-        for name in ("plans.sh", "adapter.just", "teardown.sh"):
+        for name in ("plans.sh", "adapter.just", "argocd.sh"):
             self.assertIn(f"{name}: clusters/ is declarative. Frozen", result.stderr)
         self.assertFalse((self.checkout / "private-marker").exists())
         self.assertNotIn("private-marker", result.stdout + result.stderr)
@@ -53,19 +53,24 @@ class ClusterTreeTests(HarnessCheckout):
             "apply.sh: clusters/ is declarative", self.harness("check", "script-sprawl").stderr
         )
         removed.unlink()
+        teardown = self.write(f"{directory}/lib/teardown.sh", "true\n")
+        self.assertIn(
+            "teardown.sh: clusters/ is declarative", self.harness("check", "script-sprawl").stderr
+        )
+        teardown.unlink()
         library.unlink()
         adapter.unlink()
-        (library.parent / "teardown.sh").unlink()
+        (library.parent / "argocd.sh").unlink()
         self.assertEqual(self.harness("check", "script-sprawl").returncode, 0)
 
-    def test_create_migration_freezes_each_compatibility_adapter(self) -> None:
+    def test_destroy_migration_freezes_each_compatibility_adapter(self) -> None:
         # Use a synthetic predecessor so archive tests need no Git history.
         guard = self.checkout / "harness/sprawl.py"
         files = []
         for name, before in (
-            ("run.sh", "64fdfc2f51aa3985f2110bbbb169ea3e9a4c0cbf"),
-            ("lib/registration.sh", "02b3c1a4e8706e7f8a7e80b3de82e4bde2cf33a3"),
-            ("lib/plans.sh", "af37308768692a9bcd1639075eff7b5e2a700575"),
+            ("run.sh", "6bbbfd601d57fef752825a95647b4b8e235ecc5a"),
+            ("lib/registration.sh", "a4435316e271c836906872ccadce9c0fdbde9ee8"),
+            ("lib/plans.sh", "e9a146d9da0fea00822429a6d389aff21b597ea6"),
         ):
             relative = "local-kind/registered-kind/" + name
             path = self.write(relative, "legacy " + name + "\n")
@@ -97,14 +102,14 @@ class ClusterTreeTests(HarnessCheckout):
         )
 
     def test_staged_shell_edit_cannot_hide_behind_restored_working_bytes(self) -> None:
-        library = self.write("local-kind/registered-kind/lib/teardown.sh", "true\n")
+        library = self.write("local-kind/registered-kind/lib/argocd.sh", "true\n")
         self.commit_fixture()
         library.write_text("false\n")
         subprocess.run(["git", "add", "."], cwd=self.checkout, check=True, timeout=5)
         library.write_text("true\n")
         result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("teardown.sh: clusters/ is declarative. Frozen", result.stderr)
+        self.assertIn("argocd.sh: clusters/ is declarative. Frozen", result.stderr)
 
     def test_refuses_redirects_and_executable_data_even_when_registered(self) -> None:
         direct = self.write("future/direct.yaml", "kind: ConfigMap\n")
