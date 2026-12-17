@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout, suppress
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import yaml
 
@@ -313,7 +313,7 @@ time.sleep(0.2)
                 patch.object(perfeng, "execute") as execute,
             ):
                 ensure(root)
-            execute.assert_called_once_with("up", root)
+            self.assertEqual(execute.call_args_list, [call("up", root), call("health", root)])
 
     def test_ensure_rejects_incomplete_local_identity(self):
         with tempfile.TemporaryDirectory() as directory:

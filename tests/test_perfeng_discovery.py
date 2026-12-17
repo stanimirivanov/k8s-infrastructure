@@ -1,5 +1,6 @@
 """Replay Perfeng's selected archive entry point from an unrelated directory."""
 
+import json
 import subprocess
 import sys
 import unittest
@@ -27,7 +28,10 @@ case "$cmd" in
   'kind version') echo 'kind v0.31.0' ;;
   'docker context inspect '*)
     if [ -f switched ]; then echo '"ssh://remote"'; else echo "$ENDPOINT"; fi ;;
-  'kind get clusters') if [ ! -f fresh ]; then echo perfeng-local; : > switched; fi ;;
+  'kind get clusters')
+    if [ ! -f fresh ] || [ -f created ]; then echo perfeng-local; fi
+    if [ -f switch-context ]; then : > switched; fi
+    exit 0 ;;
   'kubectl version --client')
     [ ! -e .local ] || exit 98
     [ ! -f broken ] || exit 1
@@ -35,8 +39,13 @@ case "$cmd" in
   'docker info') exit 0 ;;
   'kind create cluster --name perfeng-local '*)
     [ -f .local/perfeng-local.kubeconfig ] || exit 97
+    : > created
     echo 'clusters: [{name: local}]' > .local/perfeng-local.kubeconfig ;;
   'kubectl --kubeconfig '*' --context kind-perfeng-local wait '*) exit 0 ;;
+  'kubectl --kubeconfig '*' --context kind-perfeng-local get nodes -o json')
+    read -r nodes < nodes && echo "$nodes" ;;
+  'kubectl --kubeconfig '*' --context kind-perfeng-local -n kube-system rollout status deployment/coredns --timeout=60s')
+    [ ! -f dns-failure ] ;;
   'kind get kubeconfig --name perfeng-local') echo 'clusters: [{name: local}]' ;;
   'kind delete cluster --name perfeng-local '*) exit 0 ;;
   *) exit 99 ;;
@@ -107,6 +116,7 @@ esac
 
     def test_ensure_rechecks_before_health_inventory(self) -> None:
         self.config.parent.mkdir()
+        (self.root / "switch-context").touch()
         self.config.write_text("owned")
         self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 1)
         self.assertEqual(
@@ -145,7 +155,28 @@ esac
         self.assertIn("kubectl version --client", self.output)
         self.assertNotIn("inspect the local cluster", self.output)
 
+    def ready_nodes(
+        self, *, role: str = "sut", pressure: str = "False", cordoned: bool = False
+    ) -> None:
+        nodes = [
+            {
+                "metadata": {"labels": {"workload": label}},
+                "spec": {"unschedulable": cordoned},
+                "status": {
+                    "conditions": [
+                        {"type": "Ready", "status": "True"},
+                        {"type": "MemoryPressure", "status": pressure},
+                        {"type": "DiskPressure", "status": "False"},
+                        {"type": "PIDPressure", "status": "False"},
+                    ]
+                },
+            }
+            for label in ("control-plane", "performance-generator", role)
+        ]
+        (self.root / "nodes").write_text(json.dumps({"items": nodes}) + "\n")
+
     def test_fresh_ensure_checks_client_before_reserving_then_waits(self) -> None:
+        self.ready_nodes()
         (self.root / "fresh").touch()
         self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 0, self.output)
         calls = self.log.read_text().splitlines()
@@ -159,3 +190,51 @@ esac
             f"kubectl --kubeconfig {self.config} --context kind-perfeng-local wait ", calls[9]
         )
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+
+        self.assertIn("Local cluster action completed: ensure", self.output)
+        self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 0, self.output)
+        reused = self.log.read_text().splitlines()
+        self.assertEqual(reused[:2], [INSPECT, INVENTORY])
+        self.assertEqual(calls[10:], reused[2:])
+        self.assertIn(" get nodes -o json", reused[-2])
+        self.assertIn(" rollout status deployment/coredns ", reused[-1])
+        self.assertNotIn("kind create", self.log.read_text())
+
+    def assert_unhealthy_on_both_paths(self, reason: str) -> None:
+        (self.root / "fresh").touch()
+        for attempt in ("fresh", "reuse"):
+            with self.subTest(attempt=attempt):
+                self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 1, self.output)
+                self.assertIn(reason, self.output)
+                self.assertNotIn("Local cluster action completed", self.output)
+                self.assertEqual(self.config.read_text(), "clusters: [{name: local}]\n")
+                calls = self.log.read_text()
+                self.assertEqual(calls.count("kind create"), int(attempt == "fresh"))
+                self.assertNotIn("kind delete", calls)
+                self.assertEqual(calls.count(" get nodes -o json"), 1)
+                self.assertEqual(
+                    " rollout status deployment/coredns " in calls,
+                    (self.root / "dns-failure").exists(),
+                )
+
+    def test_ready_with_wrong_placement(self) -> None:
+        self.ready_nodes(role="control-plane")
+        self.assert_unhealthy_on_both_paths("Missing or duplicate node placement labels")
+
+    def test_ready_with_pressure(self) -> None:
+        self.ready_nodes(pressure="True")
+        self.assert_unhealthy_on_both_paths("Node pressure is active or unknown")
+
+    def test_ready_but_cordoned(self) -> None:
+        self.ready_nodes(cordoned=True)
+        self.assert_unhealthy_on_both_paths("Node is not ready or is cordoned")
+
+    def test_failed_dns_rollout_retains_target_for_retry(self) -> None:
+        self.ready_nodes()
+        failure = self.root / "dns-failure"
+        failure.touch()
+        self.assert_unhealthy_on_both_paths("kubectl failed")
+        failure.unlink()
+        self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 0, self.output)
+        self.assertNotIn("kind create", self.log.read_text())
+        self.assertIn("Local cluster action completed: ensure", self.output)

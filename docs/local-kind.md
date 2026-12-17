@@ -104,8 +104,8 @@ uv run --locked python -m scripts.local_kind health --execute \
 The actions are:
 
 - `up` creates only when neither the named cluster nor its kubeconfig exists;
-- `ensure` creates an absent target or health-checks the complete existing
-  identity;
+- `ensure` creates an absent target and runs `health` on both fresh and
+  existing targets;
 - `health` verifies the cluster, kubeconfig, nodes and CoreDNS without changing
   desired state; and
 - `down` additionally requires `--confirm-delete perfeng-local` and permanently
@@ -121,6 +121,13 @@ before creating the state directory, reserving the dedicated kubeconfig or
 starting nodes. If the check fails, install kubectl or correct `PATH`, run
 the same client command locally and retry. This check needs no cluster
 credentials and leaves no reservation to clean up.
+
+A successful `ensure` requires the expected placement labels, Ready and
+schedulable nodes without pressure, and a successful CoreDNS rollout.
+If health fails after creation, the cluster and dedicated kubeconfig remain
+available for diagnosis. Correct the reported problem and retry `ensure`
+with the same state root. It rechecks the existing target without recreating
+it. Standalone `up` still stops after the readiness wait.
 
 Live commands reject redirected state, remote Docker endpoints, the wrong kind
 version, incomplete or foreign identities, unhealthy nodes and timeouts. A
