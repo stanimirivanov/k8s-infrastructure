@@ -74,7 +74,11 @@ def check_exports(module, expected):
     assert len(actual) == len(expected), "duplicate exports"
     assert all(hasattr(module, name) for name in actual)
 
+import k8s_infrastructure_provider as provider
+import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import declarations, sources
+check_exports(provider, {"contains", "fingerprint", "reference", "Readiness"})
+check_exports(qualification, {"assert_job_completed"})
 check_exports(declarations, {"DeclarationError", "validate_declaration"})
 for text, field in json.loads(Path("declarations.json").read_text()):
     source = text.encode()
@@ -793,10 +797,9 @@ class InstallablePackageTests(unittest.TestCase):
             "-B",
             "-m",
             "mypy",
-            "--strict",
+            "--config-file",
+            self.source / "pyproject.toml",
             "--no-incremental",
-            "--python-version",
-            "3.12",
             unpacked / "k8s_infrastructure_provider",
             unpacked / "k8s_infrastructure_qualification",
             cwd=self.caller,

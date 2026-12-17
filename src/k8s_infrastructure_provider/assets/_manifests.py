@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 import yaml
 
-from ._publisher import verify_publisher_pin
+from ._publisher import verify_pin
 from ._transport import DownloadError, Failure, fetch_assets
 
 MANIFEST_MAX_BYTES = 16 * 1024 * 1024
@@ -60,6 +60,16 @@ def _verify_manifest(
         raise DownloadError(Failure.SIZE, message=message)
     if hashlib.sha256(data).hexdigest() != asset["sha256"]:
         raise DownloadError(Failure.DIGEST, message=message)
+
+
+def verify_publisher_pin(asset: Asset) -> str | None:
+    """Map offline publisher checks to the public asset failure categories."""
+    try:
+        return verify_pin(asset)
+    except ImportError:
+        raise DownloadError(Failure.VERIFIER) from None
+    except ValueError:
+        raise DownloadError(Failure.SIGNATURE) from None
 
 
 def verify_network_asset(data: bytes, asset: Asset) -> bytes:

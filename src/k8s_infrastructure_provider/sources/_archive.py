@@ -71,7 +71,7 @@ def extract_reviewed_archive(archive: bytes, root: Path, tree: bytes) -> None:
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tracked:
         if any(not (entry.isfile() or entry.isdir()) for entry in tracked):
             raise ValueError("Reviewed provider archive requires regular files")
-        tracked.extractall(root, filter="data")  # noqa: S202
+        tracked.extractall(root, filter="data")
     errors = archive_errors(root, tree)
     if errors:
         raise ValueError(errors[0])

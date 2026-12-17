@@ -235,9 +235,24 @@ pin admission and refuses unexpected fields with process creation trapped.
 The matching preview and original worker cases live in
 `tests/test_network_pins.py`.
 
-Import Linter restricts direct imports of asset implementations to the
-assets package. Ruff PLC2701 checks private imports in launchers and
-adapters. For example,
+When adding a capability, update the exact wheel inventory and both
+installed export probes in [the package tests](../../harness/tests/installable_package.py).
+Add a protected contract in `pyproject.toml` for the new package's private
+modules. Use `as_packages = false` when only the facade itself may import
+a module. Add pure checks to the offline contract, which follows indirect
+imports too. The asset compatibility module composes workers. The offline
+publisher check knows nothing about transfer errors. The manifest adapter
+maps its failures to the existing public categories.
+
+Extend [the disposable regressions](../../harness/tests/test_package_quality.py)
+with an invalid edge and run `uv run --locked --offline --no-sync python -m unittest harness.tests.test_package_quality`.
+These tests inject violations in temporary directories. The clean wheel
+then proves the positive case in `make package-check`. Mypy reads the
+project configuration explicitly because its working directory is outside
+the checkout. Ruff checks the Deploy rule set on `src/` and rejects blanket
+or unused suppressions. The isolated cognitive check disregards `noqa`.
+
+Ruff PLC2701 checks private imports in launchers and adapters. For example,
 use `from k8s_infrastructure_provider.assets import fetch_assets` in an
 installed caller. Reviewed checkout adapters use the same export through
 `src.k8s_infrastructure_provider.assets` to preserve the selected revision.
