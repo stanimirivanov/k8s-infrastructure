@@ -125,6 +125,12 @@ allowed_importers = ["k8s_infrastructure_provider", "k8s_infrastructure_provider
 as_packages = false
 
 [[tool.importlinter.contracts]]
+name = "Use the public Perfeng lifecycle"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.perfeng.*"]
+allowed_importers = ["k8s_infrastructure_provider.perfeng"]
+
+[[tool.importlinter.contracts]]
 name = "Render rollout diagnostics through the public package"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.rollout.*"]
@@ -183,6 +189,7 @@ source_modules = [
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
+    "k8s_infrastructure_provider.perfeng",
     "k8s_infrastructure_provider.registered._policy",
     "k8s_infrastructure_provider.registered._plan_policy",
     "k8s_infrastructure_provider.registered._files",

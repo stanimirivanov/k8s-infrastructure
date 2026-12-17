@@ -15,6 +15,11 @@ CLIENT = "kubectl version --client"
 
 
 class DiscoveryTests(unittest.TestCase):
+    entry = (
+        "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
+        "runpy.run_module('scripts.local_kind',run_name='__main__')"
+    )
+
     def setUp(self) -> None:
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.log = self.root / "calls"
@@ -61,8 +66,7 @@ esac
                 "-I",
                 "-B",
                 "-c",
-                "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
-                "runpy.run_module('scripts.local_kind',run_name='__main__')",
+                self.entry,
                 str(ROOT),
                 action,
                 "--state-root",
@@ -88,6 +92,16 @@ esac
                 before = [] if action == "ensure" else ["kind version"]
                 self.assertEqual(self.log.read_text().splitlines(), [*before, INSPECT])
                 self.assertFalse(self.config.parent.exists())
+
+    def test_wrong_confirmation_preserves_state_without_running_tools(self) -> None:
+        self.config.parent.mkdir()
+        self.config.write_text("owned")
+        self.assertEqual(
+            self.invoke("down", "--execute", "--confirm-delete", "other", endpoint=LOCAL), 1
+        )
+        self.assertIn("Deletion requires --confirm-delete perfeng-local", self.output)
+        self.assertEqual(self.log.read_text(), "")
+        self.assertEqual(self.config.read_text(), "owned")
 
     def test_local_down_checks_identity_then_deletes(self) -> None:
         self.config.parent.mkdir()
