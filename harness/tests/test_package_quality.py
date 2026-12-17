@@ -59,6 +59,9 @@ class PackageQualityTests(unittest.TestCase):
 
         for module, dependency in (
             ("_objects", "subprocess"),
+            ("_kubectl", "subprocess"),
+            ("_quantities", "socket"),
+            ("assets/_workers", f"{PROVIDER}.runtime._processes"),
             ("declarations/_validation", "urllib.request"),
             ("sources/_archive", "socket"),
             ("_readiness", f"{PROVIDER}.assets._transport"),

@@ -11,11 +11,14 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import partial
 from threading import Event
 from types import FrameType
 from typing import Any
 
 import yaml
+
+from src.k8s_infrastructure_provider import Kubectl
 
 from ...local_kind import COMMAND_TIMEOUT, CommandFailure, run
 from .capacity.policy import verify_allocatable
@@ -120,16 +123,8 @@ def command(target: DelegationTarget, args: list[str], *, input_data: bytes | No
 
 
 def kubectl(target: DelegationTarget, args: list[str]) -> str:
-    return command(
-        target,
-        [
-            "kubectl",
-            "--kubeconfig",
-            str(target.path("kubeconfig")),
-            "--context",
-            target.context,
-            *args,
-        ],
+    return Kubectl(target.path("kubeconfig"), target.context, partial(command, target)).run(
+        args, request_timeout=None
     )
 
 

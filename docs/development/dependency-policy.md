@@ -51,9 +51,9 @@ loop.
 ## Kubernetes quantity decision
 
 For [#257](https://github.com/stanimirivanov/k8s-infrastructure/issues/257),
-keep the [shared Decimal parser](../../scripts/kube/quantities.py) for exact
-integer bytes and millicores. Preserve its contract during
-[#272](https://github.com/stanimirivanov/k8s-infrastructure/issues/272).
+keep the [shared Decimal parser](../../src/k8s_infrastructure_provider/_quantities.py)
+for exact integer bytes and millicores. The installed `quantity` operation
+and the checkout imports use the same conversion rules.
 The [official Python client](https://pypi.org/project/kubernetes/37.0.3/)
 converts a wider quantity language. Adopting it would remove the scale
 factors but still require local type, length, syntax, unit, precision,

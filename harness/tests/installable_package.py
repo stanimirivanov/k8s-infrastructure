@@ -80,7 +80,28 @@ import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources
 check_exports(cli, {"main", "rehearsal"})
 check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
-check_exports(provider, {"contains", "fingerprint", "reference", "Readiness"})
+check_exports(provider, {"contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl"})
+from k8s_infrastructure_provider import runtime
+check_exports(runtime, {"CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
+assert provider.quantity("1.5Ki") == 1536
+assert provider.quantity("1.25", cpu=True) == 1250
+try:
+    provider.quantity("1m")
+except ValueError as exc:
+    assert str(exc) == "Unsupported node resource quantity unit"
+else:
+    raise AssertionError("CPU unit accepted for memory")
+client = provider.Kubectl(Path("/fixture"), "kind-probe", lambda args, **kw: json.dumps(job_record))
+job_record = {"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": "probe", "uid": "a"}}
+assert client.create_identified(job_record) == job_record
+try:
+    with runtime.phase("read", "dependency-failure"):
+        raise runtime.CommandFailure("private", exit_code=3)
+except runtime.Failure as exc:
+    assert exc.evidence == {"category": "dependency-failure", "phase": "read", "exitCode": 3}
+else:
+    raise AssertionError("Missing command failure")
+assert runtime.checked_output([sys.executable, "-c", "print(42)"], Path.cwd(), env={}, timeout=5, limit=3) == b"42\\n"
 check_exports(qualification, {"assert_job_completed"})
 check_exports(declarations, {"DeclarationError", "validate_declaration"})
 for text, field in json.loads(Path("declarations.json").read_text()):
@@ -357,7 +378,14 @@ from k8s_infrastructure_provider import assets as installed
 checkout = Path(sys.argv[1])
 sys.path.insert(0, str(checkout))
 from src.k8s_infrastructure_provider import assets as legacy
-from scripts.kube import objects
+from scripts.kube import objects, quantities
+from scripts import local_kind, bootstrap_failure, process_tree
+from src.k8s_infrastructure_provider import runtime, quantity
+from k8s_infrastructure_provider import runtime as other_runtime
+assert quantity is quantities.quantity
+assert local_kind.CommandFailure is runtime.CommandFailure is bootstrap_failure.CommandFailure
+assert runtime.CommandFailure is not other_runtime.CommandFailure
+assert process_tree.terminate is runtime.terminate
 from k8s_infrastructure_provider import contains as installed_contains
 from k8s_infrastructure_provider.sources import source_paths, archive_errors
 from k8s_infrastructure_qualification import assert_job_completed as installed_assertion
@@ -679,6 +707,10 @@ class InstallablePackageTests(unittest.TestCase):
         )
         for missing in (
             reviewed / "src/k8s_infrastructure_provider/_objects.py",
+            reviewed / "src/k8s_infrastructure_provider/_kubectl.py",
+            reviewed / "src/k8s_infrastructure_provider/_quantities.py",
+            reviewed / "src/k8s_infrastructure_provider/runtime/_diagnostics.py",
+            reviewed / "src/k8s_infrastructure_provider/runtime/_processes.py",
             reviewed / "src/k8s_infrastructure_provider/_readiness.py",
             transport,
             reviewed / "src/k8s_infrastructure_provider/assets/_workers.py",
@@ -764,6 +796,11 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/_kubectl.py",
+                    "k8s_infrastructure_provider/_quantities.py",
+                    "k8s_infrastructure_provider/runtime/__init__.py",
+                    "k8s_infrastructure_provider/runtime/_diagnostics.py",
+                    "k8s_infrastructure_provider/runtime/_processes.py",
                     "k8s_infrastructure_provider/sources/__init__.py",
                     "k8s_infrastructure_provider/sources/_archive.py",
                     "k8s_infrastructure_provider/_readiness.py",

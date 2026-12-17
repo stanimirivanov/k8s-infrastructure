@@ -175,13 +175,49 @@ before removing old imports in #305.
 | `scripts/capabilities/network/assets.py`, `scripts/network_assets.py` | `GATEWAY_CRDS`, `NETWORK_MAX_BYTES`, `network_worker_output`, `write_network_worker` cover the old inventory, limit and private-file exchange through #282. The size constant remains for prior imports. |
 | `scripts/capabilities/database/assets.py`, `scripts/database_assets.py` | `database_worker_output` and `write_database_worker` preserve the JSON exchange through #283. Both worker families share `read_release_declaration` and `worker_entry` until both migrate. |
 | Database assets and `scripts/capabilities/delegated_argo/config.py` | `MANIFEST_MAX_BYTES` supplies the existing limit until #283 and #284. |
-| `scripts/runtime/diagnostics.py` | `AssetWorkerError` carries supervised failures until #272 migrates diagnostics. |
+| Provider `runtime.evidence` | `assets.compat.AssetWorkerError` carries supervised failures until #282 and #283 retire the checkout workers. |
 | `scripts/providers/local_kind/minimal_demo/bootstrap.py` | `sources.source_paths` discovers workload code and package data. The old asset tuple remains for compatibility only. |
 
 Both parent worker calls require a reviewed checkout root with its original
 launcher and source packages. A missing launcher raises `FileNotFoundError`
 before process creation. The wheel excludes `scripts/`. Preserve the source
 revision for existing receipts and use a fresh request for a changed digest.
+
+## Shared Kubernetes and command operations
+
+Import `reference`, `contains`, `fingerprint`, `quantity` and `Kubectl` from
+`k8s_infrastructure_provider`. Object comparison and [exact resource
+accounting](dependency-policy.md#kubernetes-quantity-decision) need no
+command runner. CPU results are whole millicores and memory results are
+whole bytes. Zero requires explicit permission.
+
+Bind `Kubectl` to a dedicated kubeconfig, context and command callback.
+The callback owns the process deadline, inherited lock and cancellation.
+`run` accepts a Kubernetes List of documents or raw stdin. The request
+timeout defaults to 30 seconds. Pass `None` only for existing commands
+that manage their own timing. `create_identified` requires one response
+with matching API version, kind, name and namespace and a nonempty UID.
+On refusal, inspect the target before retrying a create.
+
+Use `k8s_infrastructure_provider.runtime.checked_output` for byte-limited
+reads with explicit argv, directory, environment, timeout and output limit.
+It withholds stderr and never returns partial stdout. `terminate` is for
+processes started in an owned session only. A drain timeout needs manual
+inspection of retained child state. Use `phase` and `evidence` with fixed
+phase labels to classify `CommandFailure`, `IdentityMismatch` and worker
+errors. Keep raw exceptions and command arguments out of receipts.
+`Failure` carries previously classified evidence across nested phases.
+
+The pinned checkout uses `src.k8s_infrastructure_provider` to keep its
+exception identities separate from any other installation. Keep
+`scripts/kube/` imports for capacity and network callers, and
+`scripts/providers/local_kind/kubernetes.py` for the target-bound runner
+until their capability migrations. The Perfeng entry point still owns
+its environment and watchdog through #273. `scripts/runtime/`,
+`scripts/process_tree.py`, `scripts/bootstrap_failure.py` and
+`scripts/kubernetes.py` preserve prior imports for bootstrap, asset and
+qualification callers. Audit remaining pins and imports in #305 before
+removing these adapters. No consumer pin changes automatically.
 
 ## Verify a Python migration
 
@@ -487,8 +523,8 @@ Keep `scripts.network_assets` and `scripts.database_assets` until #282 and
 Retire the delegated Argo configuration alias with its callers in #284 and
 the Workflows command adapter after #280 and #271 provide installed routes.
 Check for remaining callers and reviewed pins before deletion in #305.
-The legacy runtime forwards asset errors to the package until #272 moves
-receipt handling. General source staging belongs to #266.
+The [shared runtime](#shared-kubernetes-and-command-operations) forwards
+asset errors to the asset classifier. General source staging belongs to #266.
 
 Capability release files still select exact upstream URLs and SHA-256 digests.
 The transport permits one HTTPS redirect from GitHub to its approved

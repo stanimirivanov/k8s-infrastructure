@@ -117,9 +117,26 @@ protected_modules = ["k8s_infrastructure_provider.assets.*"]
 allowed_importers = ["k8s_infrastructure_provider.assets"]
 
 [[tool.importlinter.contracts]]
-name = "Only the provider facade exports object and readiness implementations"
+name = "The provider facade and creation checks share object identity"
 type = "protected"
-protected_modules = ["k8s_infrastructure_provider._objects", "k8s_infrastructure_provider._readiness"]
+protected_modules = ["k8s_infrastructure_provider._objects"]
+allowed_importers = ["k8s_infrastructure_provider", "k8s_infrastructure_provider._kubectl"]
+as_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Use public command and diagnostic operations"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.runtime.*"]
+allowed_importers = ["k8s_infrastructure_provider.runtime"]
+
+[[tool.importlinter.contracts]]
+name = "Use public readiness, quantity and target-bound kubectl operations"
+type = "protected"
+protected_modules = [
+    "k8s_infrastructure_provider._readiness",
+    "k8s_infrastructure_provider._quantities",
+    "k8s_infrastructure_provider._kubectl",
+]
 allowed_importers = ["k8s_infrastructure_provider"]
 as_packages = false
 
@@ -146,6 +163,8 @@ as_packages = false
 name = "Offline policy and injected runners cannot acquire process or network adapters"
 type = "forbidden"
 source_modules = [
+    "k8s_infrastructure_provider._kubectl",
+    "k8s_infrastructure_provider._quantities",
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.declarations",
