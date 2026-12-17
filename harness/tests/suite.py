@@ -32,7 +32,7 @@ _INTEGRATION = frozenset(
     test_bounded_bootstrap test_checkout_metadata_audit test_consumer_kind
     test_database test_database_documents test_database_entrypoints test_database_overlays
     test_delegated_argo test_delegation_refresh test_host_admission test_kind_baseline_argocd
-    test_kind_just test_kind_just_baseline_qualification test_kind_just_declaration_preflight
+    test_kind_just test_kind_just_routes test_kind_just_baseline_qualification test_kind_just_declaration_preflight
     test_kind_just_declarations test_kind_just_plan_contract test_kind_storage
     test_kubernetes test_local_kind test_minimal_argo_cycle test_minimal_bootstrap
     test_minimal_database test_minimal_delegation test_minimal_delegation_storage

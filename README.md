@@ -24,6 +24,46 @@ capability qualification.
 - [Delegated Argo](docs/delegated-argo.md) adds opt-in isolated controllers and
   constrained release permissions, with native qualification separate from rollout.
 
+## Operator quickstart
+
+From the checkout on Linux, use the [pinned tools](#local-setup-on-linux-amd64).
+Install the command with uv 0.12.5 and Python 3.12. The first sync may
+need registry access. These examples need no credentials or cluster.
+
+```sh
+uv sync --locked
+.venv/bin/k8s-infrastructure
+.venv/bin/k8s-infrastructure --help
+.venv/bin/k8s-infrastructure preview --help
+.venv/bin/k8s-infrastructure preview preflight
+.venv/bin/k8s-infrastructure preview plan-create --profile retained-434
+```
+
+With no arguments the command lists routes. The offline preview shares
+the [rehearsal](docs/kind-iac-rehearsal.md) parser and output with
+`python -m scripts.iac_pilot` without `--execute`. It names the action
+and profile target. It never observes the host, reads stdin, creates a
+plan or runs tools. The default preview profile is `pilot`. A retained
+destroy preview is refused. The compatibility inputs `--plan-sha256`
+and `--expected-cluster-uid` have no effect in preview. The installed
+command rejects `--execute`. Use `python -m k8s_infrastructure_provider`
+in the installed environment for the same interface.
+
+- For the [base lifecycle](docs/local-kind.md), check ownership before
+  choosing a state root. For a consumer-pinned target, use the consumer's
+  immutable provider selection. Installing this CLI never updates a pin.
+- For a [registered target](docs/registered-kind-targets.md), use
+  `bash clusters/local-kind/registered-kind/run.sh --help` or optional
+  `just --list kind`. Both routes share Bash dispatch. A registered
+  plan accesses the host and saves private evidence. Apply and destroy
+  each require separate approval of their own exact plan and digest.
+- For [retained transitions](docs/retained-profile-transition.md),
+  follow the owning recovery procedure. The [archived OpenTofu examples](docs/local-kind-opentofu.md)
+  belong to revision `86ddee734de4903136459f7c6369d3610c1f7242`.
+- Make is for [engineering checks](#development). `make bootstrap`
+  prepares tool dependencies only. Repeat `uv sync --locked` to install
+  the operator command in that environment.
+
 ## Status
 
 The opt-in [database/storage capability](docs/database-and-storage.md) adds pinned

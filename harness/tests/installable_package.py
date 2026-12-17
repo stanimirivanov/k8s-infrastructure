@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from harness.tests.installed_cli import check_cli
 from tests.fixtures import asset_http
 from tests.test_kind_just_declarations import SCHEMA, declaration_examples, invalid_declarations
 
@@ -76,7 +77,9 @@ def check_exports(module, expected):
 
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
-from k8s_infrastructure_provider import declarations, sources
+from k8s_infrastructure_provider import cli, declarations, sources
+check_exports(cli, {"main", "rehearsal"})
+check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
 check_exports(provider, {"contains", "fingerprint", "reference", "Readiness"})
 check_exports(qualification, {"assert_job_completed"})
 check_exports(declarations, {"DeclarationError", "validate_declaration"})
@@ -656,6 +659,7 @@ class InstallablePackageTests(unittest.TestCase):
             destination = reviewed / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
+        check_cli(environment, reviewed, self.caller)
         self.check_checkout_commands(environment, reviewed, installed_root)
         transport = reviewed / "src/k8s_infrastructure_provider/assets/_transport.py"
         with transport.open("a", encoding="utf-8") as source:
@@ -752,6 +756,10 @@ class InstallablePackageTests(unittest.TestCase):
                 {name for name in members if ".dist-info/" not in name},
                 {
                     "k8s_infrastructure_provider/__init__.py",
+                    "k8s_infrastructure_provider/__main__.py",
+                    "k8s_infrastructure_provider/cli/__init__.py",
+                    "k8s_infrastructure_provider/cli/_command.py",
+                    "k8s_infrastructure_provider/cli/_rehearsal.py",
                     "k8s_infrastructure_provider/assets/__init__.py",
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",

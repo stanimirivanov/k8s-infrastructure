@@ -9,6 +9,9 @@ description = "Reusable Kubernetes substrate provisioning and qualification"
 requires-python = ">=3.12"
 dependencies = ["PyYAML>=6.0.3,<7"]
 
+[project.scripts]
+k8s-infrastructure = "k8s_infrastructure_provider.cli:main"
+
 [project.optional-dependencies]
 tls = ["cryptography>=50.0.2,<51"]
 registered-declarations = ["jsonschema>=4.26,<5", "referencing>=0.37,<1"]
@@ -146,6 +149,7 @@ source_modules = [
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.declarations",
+    "k8s_infrastructure_provider.cli",
     "k8s_infrastructure_provider.sources",
     "k8s_infrastructure_provider.assets._publisher",
     "k8s_infrastructure_qualification._jobs",
