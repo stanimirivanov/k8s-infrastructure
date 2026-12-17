@@ -73,16 +73,23 @@ def test_missing_hash_is_rejected_even_for_an_inactive_marker(marker: str) -> No
 
 @pytest.mark.parametrize("missing", [False, True])
 def test_real_supply_chain_refuses_lock_drift_before_export(tmp_path: Path, missing: bool) -> None:
-    for name in ("Makefile", "pyproject.toml", ".python-version"):
-        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    (tmp_path / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
+    # A stale lock triggers re-resolution. Keep it independent of registry metadata.
+    env = os.environ | {
+        "UV_OFFLINE": "1",
+        "UV_CACHE_DIR": str(tmp_path / "cache"),
+        "UV_PYTHON": sys.executable,
+    }
+    project = tmp_path / "pyproject.toml"
+    metadata = '[project]\nname = "lock-fixture"\nrequires-python = ">=3.12"\n'
+    project.write_text(metadata + 'version = "1"\n')
     if not missing:
-        (tmp_path / "uv.lock").write_bytes((ROOT / "uv.lock").read_bytes())
-        project = tmp_path / "pyproject.toml"
-        project.write_text(project.read_text().replace('version = "', 'version = "1!', 1))
+        subprocess.run(["uv", "lock"], cwd=tmp_path, env=env, timeout=30, check=True)
+        project.write_text(metadata + 'version = "2"\n')
     result = subprocess.run(
         ["make", "supply-chain"],
         cwd=tmp_path,
-        env=os.environ | {"UV_OFFLINE": "1"},
+        env=env,
         capture_output=True,
         text=True,
         timeout=30,
