@@ -256,6 +256,28 @@ preserves the classified denial import used by minimal delegation.
 qualification callers. Audit remaining pins and imports in #305 before
 removing these adapters. No consumer pin changes automatically.
 
+### Replay the historical OpenTofu pilot
+
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_iac_pilot.py tests/test_pilot_boundaries.py`
+and [initialize the offline module](../kind-iac-rehearsal.md#setup) for
+`make iac-pilot-check`. The latter validates profile plans without Docker.
+The fixture suite exercises private receipts and recovery with native
+commands replaced. Neither check authorizes a live rehearsal.
+
+`k8s_infrastructure_provider.pilot.main` takes the historical arguments,
+reviewed provider root, checkout Argo CD adapter and bounded command runner.
+It returns the original status and selects the target and lock internally.
+`pilot.Argo` describes the temporary bootstrap dependency through #278.
+`pilot.compat` keeps the historical Python imports. The pilot and profile
+transition share the original journal encoding, digest and directory sync
+via `runtime.records`. Registered plans have a different resource, backend
+and approval contract. The import gate keeps both lifecycles independent.
+
+`make package-check` runs the same fake lifecycle against editable and wheel
+installs and staged sources from a separate directory. It checks missing
+reviewed files, older pilot receipts without a state path, retained UID
+approval, changed plan bytes, and recovery after a lost apply response.
+
 ## Verify a Python migration
 
 After `make bootstrap`, compare with the reviewed base before editing and

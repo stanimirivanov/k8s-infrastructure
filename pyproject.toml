@@ -125,6 +125,17 @@ allowed_importers = ["k8s_infrastructure_provider", "k8s_infrastructure_provider
 as_packages = false
 
 [[tool.importlinter.contracts]]
+name = "Enter the legacy rehearsal through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.pilot.*"]
+allowed_importers = ["k8s_infrastructure_provider.pilot"]
+
+[[tool.importlinter.contracts]]
+name = "Keep historical plans independent of registered target operations"
+type = "independence"
+modules = ["k8s_infrastructure_provider.pilot", "k8s_infrastructure_provider.registered"]
+
+[[tool.importlinter.contracts]]
 name = "Use the public Perfeng lifecycle"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.perfeng.*"]
@@ -190,6 +201,8 @@ source_modules = [
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.perfeng",
+    "k8s_infrastructure_provider.pilot._identity",
+    "k8s_infrastructure_provider.pilot._plan",
     "k8s_infrastructure_provider.registered._policy",
     "k8s_infrastructure_provider.registered._plan_policy",
     "k8s_infrastructure_provider.registered._files",

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 import re
 import uuid
+
+from src.k8s_infrastructure_provider.runtime import records
 
 from ....kube.quantities import quantity
 from ..capacity.policy import envelope, kubelet_configuration, reservations
@@ -27,15 +27,8 @@ STAGES = ("pending", "cap-intent", "write-intent", "restart-intent", "verified")
 PHASES = ("prepared", "backups", "nodes", "finalizing", "complete")
 
 
-def encoded(value: object) -> bytes:
-    """Encode canonical journal and owner bytes."""
-    return (
-        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
-    ).encode()
-
-
-def digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+digest = records.digest
+encoded = records.encoded
 
 
 def paired(target: Target, *, successor_profile: str = SUCCESSOR) -> Target:

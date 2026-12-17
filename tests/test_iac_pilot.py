@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from scripts.providers.local_kind.iac_pilot import cli as iac_pilot
 from scripts.providers.local_kind.iac_pilot.state import DOCKER_ENDPOINT, Target
+from src.k8s_infrastructure_provider import pilot
 
 
 class PilotPreviewTests(unittest.TestCase):
@@ -25,6 +26,9 @@ class PilotPreviewTests(unittest.TestCase):
 
 
 class PilotLifecycleTests(unittest.TestCase):
+    runtime_type = pilot.compat.Runtime
+    entry = staticmethod(iac_pilot.main)
+
     def setUp(self):
         home = Path(self.enterContext(TemporaryDirectory()))
         self.targets = {
@@ -42,12 +46,12 @@ class PilotLifecycleTests(unittest.TestCase):
         self.commands = []
         self.output = ""
         self.daemon = "laptop-daemon"
-        self.initialize = iac_pilot.Runtime.initialize
+        self.initialize = self.runtime_type.initialize
         self.enterContext(patch.object(Path, "home", return_value=home))
         self.enterContext(
-            patch.object(iac_pilot.Runtime, "initialize", return_value="pinned-module")
+            patch.object(self.runtime_type, "initialize", return_value="pinned-module")
         )
-        self.enterContext(patch.object(iac_pilot.Runtime, "preflight"))
+        self.enterContext(patch.object(self.runtime_type, "preflight"))
         self.enterContext(patch("scripts.local_kind.run", side_effect=self.native))
 
     def invoke(self, action, *, digest=None, success=True, profile="pilot", expected_uid=None):
@@ -60,7 +64,7 @@ class PilotLifecycleTests(unittest.TestCase):
         if expected_uid:
             args += ["--expected-cluster-uid", expected_uid]
         with contextlib.redirect_stdout(io.StringIO()) as output:
-            status = iac_pilot.main(args)
+            status = self.entry(args)
         self.output = output.getvalue()
         self.assertEqual(status, 0 if success else 1, self.output)
 
@@ -125,6 +129,8 @@ class PilotLifecycleTests(unittest.TestCase):
                 self.fake_state(self.target, present=self.plan_action != "delete")
                 if self.plan_action == "delete":
                     self.clusters.pop(self.target.name)
+                    if self.fail_mutation == "after-destroy":
+                        raise OSError("Lost provider response")
                 else:
                     self.clusters[self.target.name] = self.cluster_uid
                 return ""
@@ -282,6 +288,27 @@ class PilotLifecycleTests(unittest.TestCase):
         self.invoke("plan-create")
         self.invoke("apply-create", digest=self.plan_digest("create"))
 
+    def test_retained_recovery_cannot_finish_a_destroy(self):
+        target = self.targets["retained-434"]
+        target.directory.mkdir(parents=True, mode=0o700)
+        pending = target.directory / "pending.json"
+        pending.write_text(
+            json.dumps(
+                {
+                    "statePath": str(target.state),
+                    "action": "destroy",
+                    "before": {},
+                    "daemon": self.daemon,
+                }
+            )
+        )
+        pending.chmod(0o600)
+        target.kubeconfig.write_bytes(b"keep")
+        self.invoke("recover", profile="retained-434", success=False)
+        self.assertTrue(pending.exists())
+        self.assertEqual(target.kubeconfig.read_bytes(), b"keep")
+        self.assertFalse(self.apply_payloads)
+
     def test_retained_plan_is_separate_and_leaves_the_running_pilot_intact(self):
         self.create()
         pilot = self.targets["pilot"]
@@ -370,9 +397,10 @@ class PilotLifecycleTests(unittest.TestCase):
 
         self.plan_action = "create"
         with (
-            patch.object(iac_pilot.Runtime, "initialize", self.initialize),
-            patch(
-                "scripts.providers.local_kind.iac_pilot.runtime.PACKAGE_DIGEST",
+            patch.object(self.runtime_type, "initialize", self.initialize),
+            patch.object(
+                self.runtime_type,
+                "package_digest",
                 hashlib.sha256(payload).hexdigest(),
             ),
         ):
@@ -402,6 +430,27 @@ class PilotLifecycleTests(unittest.TestCase):
         self.invoke("apply-create", digest=self.plan_digest("create"), success=False)
         self.assertIn("unapproved action", self.output)
         self.assertEqual(self.apply_payloads, [])
+
+    def test_preflight_reports_vacancy_without_mutating(self):
+        self.invoke("preflight")
+        self.assertIn('"stateOwnsTarget":false', self.output)
+        self.assertFalse(self.apply_payloads)
+        self.assertFalse(self.target.state.exists())
+
+    def test_dedicated_config_drift_cannot_be_overwritten_or_used(self):
+        self.create()
+        self.target.kubeconfig.write_text("foreign: true")
+        self.invoke("plan-destroy", success=False)
+        self.assertIn("drifted", self.output)
+        saved = self.read_record("last-operation")
+        pending = self.target.directory / "pending.json"
+        pending.write_text(json.dumps(saved))
+        pending.chmod(0o600)
+        self.invoke("recover", success=False)
+        self.assertIn("Refusing to overwrite", self.output)
+        self.assertEqual(self.target.kubeconfig.read_text(), "foreign: true")
+        self.assertEqual(self.read_record("pending"), saved)
+        self.assertEqual(len(self.apply_payloads), 1)
 
     def test_wrong_uid_cannot_bootstrap_or_destroy(self):
         self.create()
@@ -433,6 +482,57 @@ class PilotLifecycleTests(unittest.TestCase):
         self.invoke("apply-create", digest=self.plan_digest("create"), success=False)
         self.assertIn("stale", self.output)
         self.assertEqual(self.apply_payloads, [])
+
+    def test_recover_historical_pilot_receipt_without_state_path_never_reapplies(self):
+        self.plan_action = "create"
+        self.invoke("plan-create")
+        with patch.object(self.runtime_type, "verify_ready", side_effect=ValueError("interrupted")):
+            self.invoke("apply-create", digest=self.plan_digest("create"), success=False)
+        pending = self.target.directory / "pending.json"
+        saved = self.read_record("pending")
+        del saved["statePath"]
+        pending.write_text(json.dumps(saved))
+        self.invoke("apply-create", digest=self.plan_digest("create"), success=False)
+        self.invoke("recover")
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.read_record("last-operation"), saved)
+        self.assertEqual(self.apply_payloads, [b"reviewed saved plan"])
+
+    def test_retained_recovery_needs_explicit_state_path(self):
+        self.plan_action = "create"
+        self.invoke("plan-create", profile="retained-434")
+        self.fail_mutation = "apply"
+        self.invoke(
+            "apply-create", profile="retained-434", digest=self.plan_digest("create"), success=False
+        )
+        saved = self.read_record("pending")
+        del saved["statePath"]
+        pending = self.target.directory / "pending.json"
+        pending.write_text(json.dumps(saved))
+        self.invoke("recover", profile="retained-434", success=False)
+        self.assertEqual(self.read_record("pending"), saved)
+        self.assertEqual(len(self.apply_payloads), 1)
+
+    def test_changed_plan_bytes_never_reach_apply(self):
+        self.plan_action = "create"
+        self.invoke("plan-create")
+        path = self.target.directory / "create.tfplan"
+        path.write_bytes(b"changed")
+        self.invoke("apply-create", digest=self.plan_digest("create"), success=False)
+        self.assertIn("Saved-plan bytes changed", self.output)
+        self.assertFalse(self.apply_payloads)
+        self.assertFalse((self.target.directory / "pending.json").exists())
+
+    def test_completed_destroy_recovery_only_removes_owned_files(self):
+        self.create()
+        self.plan_action = "delete"
+        self.invoke("plan-destroy")
+        self.fail_mutation = "after-destroy"
+        self.invoke("apply-destroy", digest=self.plan_digest("destroy"), success=False)
+        self.assertTrue(self.target.kubeconfig.exists())
+        self.invoke("recover")
+        self.assertFalse(self.target.kubeconfig.exists())
+        self.assertEqual(len(self.apply_payloads), 2)
 
     def test_interruption_blocks_writes_until_state_is_reconciled(self):
         self.plan_action = "create"
@@ -471,7 +571,7 @@ class PilotLifecycleTests(unittest.TestCase):
         self.invoke("plan-create", profile="retained-434")
         self.assertEqual(self.target.context, "kind-perfeng-retained-434")
         with patch.object(
-            iac_pilot.Runtime, "publish_config", side_effect=ValueError("Interrupted")
+            self.runtime_type, "publish_config", side_effect=ValueError("Interrupted")
         ):
             self.invoke(
                 "apply-create",
