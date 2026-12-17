@@ -30,6 +30,13 @@ stubs for strict checks of the registered declaration API. Keep them
 aligned with the locked `jsonschema` release and remove them when it
 ships equivalent typing. They add no runtime code or download step.
 
+The development group locks pytest and pytest-socket (MIT), Hypothesis
+(MPL-2.0) and Coverage.py (Apache-2.0). They provide native unittest and
+doctest collection, socket blocking, generated examples and child-process
+measurement. The [package gate](provider-coverage-qualification.md#offline-package-gate)
+uses the JSON counts because a combined percentage can hide missing
+branches. These tools stay outside the runtime wheel.
+
 Import Linter and its graph library Grimp (both BSD-2-Clause) are locked
 development tools for checking imports in the unpacked wheel. They run
 offline in the package gate and add no provider runtime dependency.

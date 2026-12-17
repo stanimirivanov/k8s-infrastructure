@@ -220,12 +220,12 @@ reach review.
   limit. Use the existing formatter for quote style. Review any expansion
   of the lint scope separately.
 - Register deterministic, explanatory docstring examples with
-  `doctest.DocTestSuite` in the existing unittest suite. Use tests with
+  `doctest.DocTestSuite` and include the module in pytest discovery. Use tests with
   fixtures for filesystem, subprocess, Docker, and Kubernetes behavior.
 - Review docstrings for useful caller contracts and apply the documented
   exemptions. Revisit `interrogate` if missing documentation becomes a
-  recurring issue. Measure the agreed public surface before proposing a
-  coverage threshold.
+  recurring issue. Exercise public behavior under the [separate statement
+  and branch floors](provider-coverage-qualification.md#offline-package-gate).
 
 ## Terraform and provider stacks
 
