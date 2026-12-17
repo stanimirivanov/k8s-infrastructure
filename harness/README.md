@@ -8,6 +8,11 @@
 - Use the check's native output and the remediation sections below to diagnose
   failures.
 
+Run `make doctor` from the checkout root before bootstrap. It reports
+independent failures together. Only a matching uv probes the selected
+Python with downloads disabled. Fix PATH using the [local setup](../README.md#development)
+and repeat the check. No command in this probe runs the project environment.
+
 Run these commands from the checkout root. Discovery uses the Python standard
 library. Run manifest lint, Markdown links, and repository policy in the locked
 Python environment after `make bootstrap`.

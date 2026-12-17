@@ -2,7 +2,8 @@
 
 ## TL;DR
 
-- Run `make bootstrap` once, `make verify` while editing, and `make validate`
+- Start with [local setup](../../README.md#development) and `make doctor`.
+  Run `make bootstrap` once, `make verify` while editing, and `make validate`
   before handoff when current advisory data is available.
 - Run `edit` or `commit` for focused offline feedback, or opt in to local hooks.
 - `make verify` is offline after bootstrap and validates the reviewed local
@@ -31,8 +32,8 @@ operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 
 | Tier | Command | Evidence and prerequisites |
 |:--|:--|:--|
-| Setup | `make bootstrap` | Resolve `uv.lock`; network may be needed. |
-| Toolchain | `make doctor` | Print Git, kubectl client, Kustomize, uv, Python and Make versions. |
+| Toolchain | `make doctor` | Check Git, GNU Make, uv 0.12.5, Python 3.12, Helm v4.1.4 and kubectl v1.35.0 with Kustomize v5.7.1 offline. |
+| Setup | `make bootstrap` | Resolve `uv.lock` with the pinned uv. Network may be needed. |
 | Inner loop | `make verify` | Formatting, repository policy, lint, types, unit tests, and local configuration checks. Uses installed dependencies offline. |
 | PR quality | `uv run --locked --offline python -m harness check pr-quality` | Runs the full `make verify` target in the PR validation job. Requires Make, the locked environment, kubectl v1.35.0 and Helm v4.1.4. |
 | Kind substrate | `make kind-baseline-check`, `make kind-recovery-qualification-check` and `make iac-pilot-check` | OpenTofu formatting, validation and plan-only tests with the [locked provider staged offline](../kind-iac-rehearsal.md#setup). Runs in the PR validation job. |
