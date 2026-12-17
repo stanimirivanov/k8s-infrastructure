@@ -2,8 +2,11 @@
 
 from ._diagnostics import CommandFailure, Failure, IdentityMismatch, evidence, phase
 from ._processes import checked_output, terminate
+from ._runner import CommandRunner, kubectl_denial
 
 __all__ = [
+    "CommandRunner",
+    "kubectl_denial",
     "CommandFailure",
     "Failure",
     "IdentityMismatch",

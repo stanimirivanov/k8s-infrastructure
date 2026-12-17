@@ -234,8 +234,23 @@ The pinned checkout uses `src.k8s_infrastructure_provider` to keep its
 exception identities separate from any other installation. Keep
 `scripts/kube/` imports for capacity and network callers, and
 `scripts/providers/local_kind/kubernetes.py` for the target-bound runner
-until their capability migrations. The Perfeng entry point still owns
-its environment and watchdog through #273. `scripts/runtime/`,
+until their capability migrations.
+
+Use `k8s_infrastructure_provider.perfeng.Lifecycle` with the reviewed
+provider root, pinned name and image, and an injected runner. The profile
+comes from the provider. The existing `--state-root` selects the consumer's
+kubeconfig and defaults to the provider root. Pass the archive's `ACTIONS`
+to `main` for the historical preview and execute interface. The package
+harness replays the same fake tools against editable and wheel installs
+and the selected checkout, including DNS failure and refused deletion.
+
+`runtime.CommandRunner(COMMAND_TIMEOUT)` owns private stdin, environment
+selection, progress and watchdog cancellation for the launcher and its
+bootstrap callers. It bounds elapsed time and buffers output in memory.
+Use `checked_output` for byte-limited reads. `runtime.kubectl_denial`
+preserves the classified denial import used by minimal delegation.
+`perfeng.compat` retains state and node checks for `scripts/local_kind.py`.
+`scripts/runtime/`,
 `scripts/process_tree.py`, `scripts/bootstrap_failure.py` and
 `scripts/kubernetes.py` preserve prior imports for bootstrap, asset and
 qualification callers. Audit remaining pins and imports in #305 before

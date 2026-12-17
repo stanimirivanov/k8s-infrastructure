@@ -144,7 +144,10 @@ assert rollout.workload_summary("deployment", "argocd-server", None, None) == [
     "Deployment argocd-server: status unavailable", "Pods for argocd-server: status unavailable"
 ]
 from k8s_infrastructure_provider import runtime
-check_exports(runtime, {"CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
+from k8s_infrastructure_provider import perfeng
+check_exports(perfeng, {"Lifecycle", "compat"})
+check_exports(perfeng.compat, {"check_nodes", "kubeconfig", "normalize_state_root"})
+check_exports(runtime, {"CommandRunner", "kubectl_denial", "CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
 assert provider.quantity("1.25", cpu=True) == 1250
 try:
@@ -446,12 +449,16 @@ from src.k8s_infrastructure_provider import runtime, quantity
 from k8s_infrastructure_provider import runtime as other_runtime
 from scripts.providers.local_kind import perfeng
 from k8s_infrastructure_provider import LocalKind
+from k8s_infrastructure_provider.perfeng import Lifecycle
 from scripts import argocd_status
 from k8s_infrastructure_provider import rollout
 assert argocd_status.workload_summary is not rollout.workload_summary
 assert Path(argocd_status.workload_summary.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/rollout/_summary.py"
 assert perfeng.LocalKind is not LocalKind
 assert Path(perfeng.LocalKind.clusters.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/_local_kind.py"
+assert perfeng.Lifecycle is not Lifecycle
+assert Path(perfeng.execute.__func__.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/perfeng/_lifecycle.py"
+assert Path(perfeng.run.__call__.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/runtime/_runner.py"
 assert quantity is quantities.quantity
 assert local_kind.CommandFailure is runtime.CommandFailure is bootstrap_failure.CommandFailure
 assert runtime.CommandFailure is not other_runtime.CommandFailure
@@ -588,6 +595,19 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+INSTALLED_PERFENG = """
+import sys
+from pathlib import Path
+from k8s_infrastructure_provider.perfeng import Lifecycle
+from k8s_infrastructure_provider.runtime import CommandRunner
+
+provider = sys.argv.pop(1)
+sys.path.insert(0, provider)
+from scripts.local_kind import NAME, NODE_IMAGE, COMMAND_TIMEOUT, ACTIONS
+target = Lifecycle(Path(provider), NAME, NODE_IMAGE, CommandRunner(COMMAND_TIMEOUT))
+raise SystemExit(target.main(actions=ACTIONS))
+"""
+
 MISSING_REVIEWED_PROBE = """
 import sys
 
@@ -600,6 +620,8 @@ from importlib import import_module
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
 if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
+if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
+    modules = ("scripts.providers.local_kind.perfeng",)
 for module in modules:
     try:
         import_module(module)
@@ -746,6 +768,17 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
+        # Run the same fakes against the installed API with only the four archive
+        # literals as input. Import it before selecting the checkout.
+        self.command(
+            environment / "bin/python",
+            "-B",
+            "-c",
+            "from tests.test_perfeng_discovery import DiscoveryTests; import unittest; "
+            "DiscoveryTests.entry = " + repr(INSTALLED_PERFENG) + "; unittest.main()",
+            cwd=reviewed,
+            environment=environment,
+        )
         installed = installed_root / "k8s_infrastructure_provider/assets/_workers.py"
         original = installed.rename(installed.with_suffix(".original"))
         try:
@@ -796,6 +829,9 @@ class InstallablePackageTests(unittest.TestCase):
         )
         for missing in (
             reviewed / "src/k8s_infrastructure_provider/rollout/_summary.py",
+            reviewed / "src/k8s_infrastructure_provider/perfeng/_lifecycle.py",
+            reviewed / "src/k8s_infrastructure_provider/perfeng/_policy.py",
+            reviewed / "src/k8s_infrastructure_provider/runtime/_runner.py",
             reviewed / "src/k8s_infrastructure_provider/_local_kind.py",
             reviewed / "src/k8s_infrastructure_provider/_objects.py",
             reviewed / "src/k8s_infrastructure_provider/_kubectl.py",
@@ -890,6 +926,11 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/rollout/__init__.py",
                     "k8s_infrastructure_provider/rollout/_summary.py",
                     "k8s_infrastructure_provider/rollout/_compat.py",
+                    "k8s_infrastructure_provider/perfeng/__init__.py",
+                    "k8s_infrastructure_provider/perfeng/_compat.py",
+                    "k8s_infrastructure_provider/perfeng/_lifecycle.py",
+                    "k8s_infrastructure_provider/perfeng/_policy.py",
+                    "k8s_infrastructure_provider/runtime/_runner.py",
                     "k8s_infrastructure_provider/_local_kind.py",
                     "k8s_infrastructure_provider/_kubectl.py",
                     "k8s_infrastructure_provider/_quantities.py",

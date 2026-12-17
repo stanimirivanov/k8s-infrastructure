@@ -85,7 +85,7 @@ archived sources as data. The report contains counts only.
 | Provider lifecycle, capacity, recovery and metrics | Consumer archives and operators use kind, Docker, Helm and kubectl | Preserve selected profile, local limits, private state and recovery receipts. Require the [archive replay](provider-consumer-pin-qualification.md) and existing profile fixtures before switching callers. |
 | Capability and qualification commands | Network, database, Argo and storage callers use Helm, Kustomize, Kubernetes Jobs and the packaged asset API | Keep release selection, deadlines, UID checks and failure evidence. Require installed and staged success and refusal tests in [the migration gate](harness.md#verify-a-python-migration). |
 | Import forwarding | Consumers and historical tests can import canonical modules directly | Retain shared module state and documented imports until the [caller audit](#import-only-compatibility-inventory) and archive replay permit retirement under #305. |
-| Perfeng kind discovery | `LocalKind.clusters()` guards native kind inventory with Docker context inspection. The metrics caller uses `verify_local_docker()` without inventory | Keep `scripts/local_kind.py` and the provider adapter for the pinned archive reader and metrics until their installed callers pass replay and adopt the replacement (#273). |
+| Perfeng kind discovery | `LocalKind.clusters()` guards native kind inventory with Docker context inspection. The metrics caller uses `verify_local_docker()` without inventory | Keep `scripts/local_kind.py` and the provider adapter for the Environment archive reader, metrics and bootstrap imports until all pins and imports migrate and pass replay (#305). |
 | Minimal-demo Docker generator | kind discovers Docker through PATH. Native Docker has no per-attempt provider policy hook | Keep the private launcher in `scripts/providers/local_kind/minimal_demo/docker.py` until bounded Docker tests prove equivalent limits and cleanup. |
 | Runbook authors | Operators and maintainers use native commands or existing harness checks | Retain local setup, explicit approvals and historical recovery instructions. Compare the same inputs and failure evidence before replacing a procedure. Keep archived pins replayable. |
 
@@ -403,8 +403,11 @@ absent.
 
 **Agreed.** Keep `scripts/local_kind.py` executable at its current path
 with the literal `NAME`, `NODE_IMAGE`, `ACTIONS`, and `COMMAND_TIMEOUT`
-assignments Perfeng reads. Move lifecycle implementation under the
-local-kind provider in a dedicated PR.
+assignments Perfeng reads. The adapter in
+`scripts/providers/local_kind/perfeng.py` binds those literals to
+`perfeng.Lifecycle` and `runtime.CommandRunner` from the selected source.
+The same API ships in the wheel. The launcher owns no discovery or
+health policy.
 
 Preserve state-root and kubeconfig behavior. The launcher, runtime and
 diagnostics share one `CommandFailure` class. See the
