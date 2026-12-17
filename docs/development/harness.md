@@ -267,7 +267,8 @@ commands replaced. Neither check authorizes a live rehearsal.
 `k8s_infrastructure_provider.pilot.main` takes the historical arguments,
 reviewed provider root, checkout Argo CD adapter and bounded command runner.
 It returns the original status and selects the target and lock internally.
-`pilot.Argo` describes the temporary bootstrap dependency through #278.
+`pilot.Argo` describes the selected overlay and namespace operations.
+The pilot uses `argo_cd.Controllers` directly for inventory and waits.
 `pilot.compat` keeps the historical Python imports. The pilot and profile
 transition share the original journal encoding, digest and directory sync
 via `runtime.records`. Registered plans have a different resource, backend
@@ -277,6 +278,19 @@ and approval contract. The import gate keeps both lifecycles independent.
 installs and staged sources from a separate directory. It checks missing
 reviewed files, older pilot receipts without a state path, retained UID
 approval, changed plan bytes, and recovery after a lost apply response.
+
+### Replay the pinned Argo CD bootstrap
+
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_argocd*.py`.
+These tests block subprocess creation and inject command responses. Compare
+the preview with two simulated bootstraps and check UID drift, namespace
+handoff, rollout failure and redaction of oversized Pod lists.
+
+`make package-check` repeats the provider cases against editable and wheel
+installs and staged sources from a separate directory. It verifies that a
+competing installation cannot replace missing reviewed modules. Also run
+the [Perfeng archive replay](provider-consumer-pin-qualification.md#offline-replay-evidence)
+when changing the pinned entry points.
 
 ## Verify a Python migration
 

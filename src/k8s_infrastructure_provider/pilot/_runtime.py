@@ -12,6 +12,7 @@ from typing import Any, ClassVar, Protocol
 
 import yaml
 
+from ..argo_cd import Controllers  # noqa: TID252  Use the selected archive controller set.
 from ..perfeng import compat as local_kind  # noqa: TID252  Share the reviewed node checks.
 from ..runtime import CommandRunner  # noqa: TID252  Preserve archive command identity.
 from ._identity import checked_config, docker_nodes
@@ -32,28 +33,13 @@ from ._state import (
 )
 
 
-class Status(Protocol):
-    """Controller selection and bounded rollout commands owned by Argo CD."""
-
-    @property
-    def DEPLOYMENTS(self) -> tuple[str, ...]: ...
-    @property
-    def STATEFULSETS(self) -> tuple[str, ...]: ...
-
-    def rollout_commands(self, kube: list[str]) -> list[list[str]]:
-        """Build the reviewed rollout commands."""
-        ...
-
-
 class Argo(Protocol):
-    """Use the selected checkout's Argo CD rules until its own migration."""
+    """Bind the historical overlay and namespace operations supplied by the selected checkout."""
 
     @property
     def BOOTSTRAP(self) -> Path: ...
     @property
     def NAMESPACE(self) -> str: ...
-    @property
-    def argocd_status(self) -> Status: ...
 
     def validate_configuration(self, root: Path) -> str:
         """Check the selected overlay."""
@@ -429,29 +415,18 @@ class Runtime:
         kube = [*self.kube_prefix(), "-n", self.argo.NAMESPACE]
         namespace = self.run(self.argo.namespace_command(kube))
         self.argo.validate_live_namespace(namespace)
-        deployments = self.argo.argocd_status.DEPLOYMENTS
-        statefulsets = self.argo.argocd_status.STATEFULSETS
-        objects = mapping(
-            self.run(
-                [
-                    *kube,
-                    "get",
-                    *(f"deployment/{name}" for name in deployments),
-                    *(f"statefulset/{name}" for name in statefulsets),
-                    "-o",
-                    "json",
-                ]
-            )
-        )
+        targets = tuple(Controllers.targets())
+        resources = [f"{kind}/{name}" for kind, name in targets]
+        objects = mapping(self.run([*kube, "get", *resources, "-o", "json"]))
         result = {
             item["metadata"][
                 "name"
             ]: f"{uid(item['metadata']['uid'])}:{item['metadata']['generation']}"
             for item in objects["items"]
         }
-        if result.keys() != set(deployments + statefulsets):
+        if result.keys() != {name for _, name in targets}:
             raise ValueError("Argo CD controller inventory is incomplete")
         result[self.argo.NAMESPACE] = uid(mapping(namespace)["metadata"]["uid"])
-        for command in self.argo.argocd_status.rollout_commands(kube):
+        for command in Controllers.rollout_commands(kube):
             self.run(command, timeout=330)
         return result

@@ -6,8 +6,9 @@
 
 ## TL;DR
 
-- The official Argo CD `v3.5.2` bootstrap and controller-readiness logic now
-  live here with their relevant Git history.
+- The [provider API](../src/k8s_infrastructure_provider/argo_cd/__init__.py)
+  validates the official Argo CD `v3.5.2` selection, installs it and checks
+  controller readiness through the pinned `scripts/argocd.py` entry point.
 - Redis `8.2.3-alpine` uses the reviewed Docker Hub multi-platform digest and
   `IfNotPresent`; other components retain the upstream selection.
 - Validation and command previews are offline; live access requires explicit

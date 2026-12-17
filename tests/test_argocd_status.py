@@ -10,6 +10,11 @@ from scripts.capabilities.argo_cd import status
 
 
 class ArgoCDStatusTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            patch("subprocess.Popen", side_effect=AssertionError("unexpected external command"))
+        )
+
     def test_legacy_status_imports_share_the_capability_module(self) -> None:
         from scripts import argocd, argocd_status
 
@@ -117,11 +122,17 @@ class ArgoCDStatusTests(unittest.TestCase):
         self.assertIn("restarts=4, reason=CrashLoopBackOff", rendered)
 
     def test_wait_for_argocd_uses_each_reviewed_controller_once(self) -> None:
-        with patch.object(status, "wait_for_workload") as wait:
+        with patch.object(status.local_kind, "run") as wait:
             status.wait_for_argocd(["kubectl"])
 
-        expected = [call(["kubectl"], "deployment", name) for name in status.DEPLOYMENTS]
-        expected.extend(call(["kubectl"], "statefulset", name) for name in status.STATEFULSETS)
+        expected = [
+            call(["kubectl", "rollout", "status", f"{kind}/{name}", "--timeout=300s"])
+            for kind, names in (
+                ("deployment", status.DEPLOYMENTS),
+                ("statefulset", status.STATEFULSETS),
+            )
+            for name in names
+        ]
         self.assertEqual(wait.call_args_list, expected)
 
     def test_diagnostics_are_bounded_and_redact_credentials(self) -> None:

@@ -416,16 +416,20 @@ diagnostics share one `CommandFailure` class. See the
 
 ## Q17. Group Argo CD behind its pinned entry point
 
-**Agreed.** Group bootstrap validation and rollout reporting under
-`scripts/capabilities/argo_cd/` in a separate PR. Keep `scripts/argocd.py`
-executable with its literal `NAMESPACE`, `OWNER`, and `ACTIONS`, and
-preserve the `scripts.argocd_status` import.
+The installed `k8s_infrastructure_provider.argo_cd.Bootstrap` checks the
+selected overlay, cluster UID and namespace handoff. It uses server-side
+apply. `argo_cd.Controllers` provides the pilot and bootstrap with one
+controller inventory and bounded native rollout commands. On failure it
+reads workload and Pod JSON for `rollout.workload_summary` to redact and
+summarize.
 
-The status adapter gathers controller and Pod JSON. The installed
-`k8s_infrastructure_provider.rollout.workload_summary` formats those
-objects without cluster access. Keep the legacy status helper names under
-`rollout.compat` for `scripts.argocd_status` until the pinned callers migrate
-and their archive replay passes (#278, #305).
+Keep the executable `scripts/argocd.py` and literal `NAMESPACE`, `OWNER`
+and `ACTIONS` for the Perfeng lock reader. The adapters under
+`scripts/capabilities/argo_cd/` bind the selected kind runner and keep
+`scripts.argocd` and `scripts.argocd_status` imports working for archived
+callers, repository validation and the pilot. Retire these bindings and
+`rollout.compat` only after checking remaining imports, migrating affected
+pins and replaying their archives (#305).
 
 Preserve namespace ownership checks, the pinned release and Redis
 selection, bounded rollouts, and redacted diagnostics. See the

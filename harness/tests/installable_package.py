@@ -132,7 +132,8 @@ for error, remedy in ((FileNotFoundError(), "Install kubectl"), (ValueError("pri
         runner.assert_called_once_with(client)
     else:
         raise AssertionError("Creation accepted an unavailable kubectl")
-from k8s_infrastructure_provider import rollout
+from k8s_infrastructure_provider import argo_cd, rollout
+check_exports(argo_cd, {"Bootstrap", "Controllers"})
 check_exports(rollout, {"workload_summary", "compat"})
 check_exports(rollout.compat, {"compact_message", "mapping", "pod_summary", "TOKEN", "URL_CREDENTIALS"})
 reason = "Waiting\\nhttps://operator:private@host/ " + "ghp_" + "x" * 50
@@ -460,6 +461,11 @@ from k8s_infrastructure_provider import LocalKind
 from k8s_infrastructure_provider.perfeng import Lifecycle
 from scripts import argocd_status
 from k8s_infrastructure_provider import rollout
+from scripts import argocd
+from k8s_infrastructure_provider import argo_cd
+from src.k8s_infrastructure_provider import argo_cd as selected
+assert type(argocd.execute.__self__) is selected.Bootstrap is not argo_cd.Bootstrap
+assert type(argocd_status.wait_for_argocd.__self__) is selected.Controllers is not argo_cd.Controllers
 assert argocd_status.workload_summary is not rollout.workload_summary
 assert Path(argocd_status.workload_summary.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/rollout/_summary.py"
 assert perfeng.LocalKind is not LocalKind
@@ -610,6 +616,23 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+ARGO_CD_REPLAY = """
+import sys, unittest
+from k8s_infrastructure_provider import argo_cd
+sys.path.insert(0,sys.argv.pop(1))
+from tests import test_argocd_provider as suite
+
+class Installed(suite.ProviderTests):
+    bootstrap_type = argo_cd.Bootstrap
+    controller_type = argo_cd.Controllers
+
+tests = unittest.defaultTestLoader.loadTestsFromTestCase(Installed)
+assert tests.countTestCases() > 0
+tests.addTests(unittest.defaultTestLoader.loadTestsFromModule(suite))
+result = unittest.TextTestRunner().run(tests)
+assert result.wasSuccessful() and not result.skipped
+"""
+
 PILOT_REPLAY = """
 import sys, unittest
 from pathlib import Path
@@ -661,6 +684,8 @@ if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
     modules = ("scripts.providers.local_kind.perfeng",)
+if ".argo_cd." in sys.argv[2]:
+    modules = ("scripts.argocd", "scripts.argocd_status")
 if ".pilot." in sys.argv[2]:
     modules = ("scripts.iac_pilot",)
 for module in modules:
@@ -805,6 +830,9 @@ class InstallablePackageTests(unittest.TestCase):
             "test_perfeng_discovery.py",
             "test_iac_pilot.py",
             "test_argocd_diagnostics.py",
+            "test_argocd_provider.py",
+            "test_argocd.py",
+            "test_argocd_status.py",
             "test_asset_downloads.py",
             "test_database_entrypoints.py",
             "test_network_entrypoints.py",
@@ -812,6 +840,16 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            ARGO_CD_REPLAY,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
         self.command(
             environment / "bin/python",
             "-I",
@@ -844,6 +882,8 @@ class InstallablePackageTests(unittest.TestCase):
                 "unittest",
                 "tests.test_perfeng_discovery",
                 "tests.test_argocd_diagnostics",
+                "tests.test_argocd",
+                "tests.test_argocd_status",
                 "tests.test_asset_downloads.AssetDownloadTests.test_legacy_asset_commands_refuse_changed_bytes_from_an_unrelated_directory",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_original_worker_uses_stdin_and_emits_only_asset_json",
                 "tests.test_database_entrypoints.DatabaseWorkerTests.test_reported_timeout_survives_supervision",
@@ -882,6 +922,9 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/argo_cd/_selection.py",
+            reviewed / "src/k8s_infrastructure_provider/argo_cd/_bootstrap.py",
+            reviewed / "src/k8s_infrastructure_provider/argo_cd/_controllers.py",
             reviewed / "src/k8s_infrastructure_provider/rollout/_summary.py",
             reviewed / "src/k8s_infrastructure_provider/perfeng/_lifecycle.py",
             reviewed / "src/k8s_infrastructure_provider/perfeng/_policy.py",
@@ -982,6 +1025,10 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/argo_cd/__init__.py",
+                    "k8s_infrastructure_provider/argo_cd/_selection.py",
+                    "k8s_infrastructure_provider/argo_cd/_bootstrap.py",
+                    "k8s_infrastructure_provider/argo_cd/_controllers.py",
                     "k8s_infrastructure_provider/rollout/__init__.py",
                     "k8s_infrastructure_provider/rollout/_summary.py",
                     "k8s_infrastructure_provider/rollout/_compat.py",
