@@ -25,6 +25,11 @@ current use, maintained releases, a compatible license, bounded input behavior,
 and a proportionate replacement boundary. Keep dependency-only updates focused
 and run `make verify` and `make supply-chain` after each update.
 
+The development group uses Typeshed's Apache-2.0 `types-jsonschema`
+stubs for strict checks of the registered declaration API. Keep them
+aligned with the locked `jsonschema` release and remove them when it
+ships equivalent typing. They add no runtime code or download step.
+
 Import Linter and its graph library Grimp (both BSD-2-Clause) are locked
 development tools for checking imports in the unpacked wheel. They run
 offline in the package gate and add no provider runtime dependency.

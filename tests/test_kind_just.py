@@ -1954,6 +1954,7 @@ exec /usr/bin/mv "$@"
             Path("clusters/local-kind/isolated-network-local/database/releases.json"),
             Path("clusters/local-kind/isolated-network-local/releases.json"),
             Path("scripts/capabilities/database/pins.py"),
+            Path("src/k8s_infrastructure_provider/declarations/_validation.py"),
             *(
                 module / name
                 for module in (BASELINE, QUALIFICATION, PERFENG_CHECKOUT)

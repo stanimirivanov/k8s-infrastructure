@@ -144,7 +144,7 @@ check = "repository-policy"
 commands = ["python -m scripts.repository_policy", "python -m scripts.repository_policy --pr-event"]
 
 [inventory.python]
-"clusters/local-kind/registered-kind/lib/validate_declaration.py" = "worker"
+"src/k8s_infrastructure_provider/declarations/_validation.py" = "worker"
 "harness/__main__.py" = "harness"
 "scripts/argocd.py" = "operational"
 "scripts/bounded_docker.py" = "worker"

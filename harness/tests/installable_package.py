@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from tests.fixtures import asset_http
+from tests.test_kind_just_declarations import SCHEMA, declaration_examples, invalid_declarations
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_FILES = (".python-version", "pyproject.toml", "uv.lock", "README.md")
@@ -73,7 +74,17 @@ def check_exports(module, expected):
     assert len(actual) == len(expected), "duplicate exports"
     assert all(hasattr(module, name) for name in actual)
 
-from k8s_infrastructure_provider import sources
+from k8s_infrastructure_provider import declarations, sources
+check_exports(declarations, {"DeclarationError", "validate_declaration"})
+for text, field in json.loads(Path("declarations.json").read_text()):
+    source = text.encode()
+    try:
+        accepted = declarations.validate_declaration(source, schema=Path("schema.json"))
+    except declarations.DeclarationError as exc:
+        assert field and str(exc).startswith(f"Invalid declaration at {field}:"), exc
+    else:
+        assert field is None and accepted == source, field
+
 check_exports(sources, {"source_paths", "archive_errors", "extract_reviewed_archive"})
 check_exports(assets, operations)
 from k8s_infrastructure_provider.assets import compat
@@ -205,6 +216,15 @@ from pathlib import Path
 
 from k8s_infrastructure_provider import assets
 from k8s_infrastructure_provider.assets import DownloadError, Failure
+
+from k8s_infrastructure_provider.declarations import DeclarationError, validate_declaration
+
+try:
+    validate_declaration(b"{}", schema=Path("schema.json"))
+except DeclarationError as exc:
+    assert str(exc) == "Declaration validator unavailable. Run make bootstrap in the provider checkout."
+else:
+    raise AssertionError("core wheel unexpectedly validated without its optional dependencies")
 
 for package in sys.argv[1:]:
     module = importlib.import_module(package)
@@ -504,6 +524,12 @@ class InstallablePackageTests(unittest.TestCase):
             (candidate / "excluded_probe.py").touch()
         self.caller = self.root / "caller"
         self.caller.mkdir()
+        shutil.copyfile(SCHEMA, self.caller / "schema.json")
+        examples = declaration_examples()
+        cases = [("\ufeff " + json.dumps(value) + "\n", None) for value in examples.values()]
+        (self.caller / "declarations.json").write_text(
+            json.dumps([*cases, *invalid_declarations(examples)]), encoding="utf-8"
+        )
         job = {
             "apiVersion": "batch/v1",
             "kind": "Job",
@@ -535,6 +561,19 @@ class InstallablePackageTests(unittest.TestCase):
 
     def check_install_and_uninstall(self, environment: Path, origin: Path) -> None:
         python = environment / "bin/python"
+        # Run the real registration fixture with a competing install in its .venv.
+        self.command(
+            python,
+            "-I",
+            "-B",
+            "-c",
+            "import sys, unittest, k8s_infrastructure_provider.declarations; "
+            "sys.path.append(sys.argv.pop(1)); unittest.main(module=None)",
+            ROOT,
+            "tests.test_kind_just_declaration_preflight",
+            cwd=self.caller,
+            environment=environment,
+        )
         self.command(
             python, "-I", "-B", "-c", PROBE, origin, cwd=self.caller, environment=environment
         )
@@ -730,6 +769,8 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_transport.py",
                     "k8s_infrastructure_provider/assets/_workflows.py",
                     "k8s_infrastructure_provider/assets/kind-storage.yaml",
+                    "k8s_infrastructure_provider/declarations/__init__.py",
+                    "k8s_infrastructure_provider/declarations/_validation.py",
                     "k8s_infrastructure_provider/py.typed",
                     "k8s_infrastructure_qualification/__init__.py",
                     "k8s_infrastructure_qualification/_jobs.py",
@@ -809,6 +850,8 @@ class InstallablePackageTests(unittest.TestCase):
             "--no-dev",
             "--extra",
             "tls",
+            "--extra",
+            "registered-declarations",
             "--no-install-project",
             "--inexact",
             cwd=self.source,

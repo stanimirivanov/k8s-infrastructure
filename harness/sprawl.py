@@ -181,16 +181,30 @@ def _changed_sources(root: Path) -> dict[str, str]:
     )
     for name in os.fsdecode(staged).split("\0")[:-1]:
         previous.setdefault(name, "")
-    # #266 only: registered qualification and delegation stage the entire src tree.
-    # Retire with the frozen launcher in #326. Check both worktree and index.
-    launcher = "clusters/local-kind/registered-kind/run.sh"
-    before = "553205bbfa5f3496353e2a06ad866ecee75c78b5"
-    after = "d40f91f25efd920770a5099556c336c7fedf5e87"
-    if previous.get(launcher) == before and not (root / launcher).is_symlink():
+    # Exact transitions only. Retire #266 with run.sh (#326) and #314
+    # with read_reviewed_inputs (#322). Verify the index and worktree.
+    for name, mode, before, after in (
+        (
+            "run.sh",
+            b"100755",
+            "553205bbfa5f3496353e2a06ad866ecee75c78b5",
+            "d40f91f25efd920770a5099556c336c7fedf5e87",
+        ),
+        (
+            "lib/registration.sh",
+            b"100644",
+            "6ec3fe13e5ee544246582a3a9e951a0e8d3e8069",
+            "4f899452309f14500793a30ddd6a0793f50ed2b2",
+        ),
+    ):
+        launcher = f"clusters/local-kind/registered-kind/{name}"
+        path = root / launcher
+        if previous.get(launcher) != before or path.is_symlink() or not path.is_file():
+            continue
         index = _git_bytes(root, "ls-files", "--stage", "--", launcher).split()
         if (
-            index[:2] in ([b"100755", before.encode()], [b"100755", after.encode()])
-            and (root / launcher).stat().st_mode & 0o111
+            index[:2] in ([mode, before.encode()], [mode, after.encode()])
+            and bool(path.stat().st_mode & 0o111) == (mode == b"100755")
             and _git_bytes(root, "hash-object", "--no-filters", launcher).decode().strip() == after
         ):
             del previous[launcher]

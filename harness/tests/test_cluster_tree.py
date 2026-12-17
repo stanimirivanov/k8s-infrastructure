@@ -71,6 +71,29 @@ class ClusterTreeTests(HarnessCheckout):
         launcher.write_text(updated)
         self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
 
+    def test_declaration_dispatch_only_allows_the_reviewed_replacement(self) -> None:
+        name = "local-kind/registered-kind/lib/registration.sh"
+        updated = (Path(__file__).resolve().parents[2] / "clusters" / name).read_text()
+        old = updated.replace(
+            '"$PROVIDER/src/k8s_infrastructure_provider/declarations/_validation.py" \\\n'
+            '      "$launcher_dir/declaration-v1.schema.json"',
+            '"$launcher_dir/lib/validate_declaration.py"',
+        )
+        self.assertNotEqual(old, updated)
+        library = self.write(name, old)
+        self.commit_fixture()
+        library.write_text(updated)
+        result = self.harness("check", "script-sprawl")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        library.write_text(updated + "# unrelated change\n")
+        self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
+        library.write_text(updated)
+        self.write("local-kind/registered-kind/lib/validate_declaration.py", "pass\n")
+        self.assertIn(
+            "validate_declaration.py: clusters/ is declarative",
+            self.harness("check", "script-sprawl").stderr,
+        )
+
     def test_staged_shell_edit_cannot_hide_behind_restored_working_bytes(self) -> None:
         library = self.write("local-kind/registered-kind/lib/apply.sh", "true\n")
         self.commit_fixture()

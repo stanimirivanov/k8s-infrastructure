@@ -33,6 +33,12 @@ registry lock in a subshell while the parent holds the target lock. See
 These method names refer to the [command-level tests](../../tests/test_kind_just.py).
 The [declaration suite](../../tests/test_kind_just_declarations.py) exercises
 the published examples and validator without requiring Just.
+Both direct and Just operations call `read_reviewed_inputs`. It pipes
+the reviewed Git bytes to the launcher's isolated Python interpreter,
+passing the validator file under `src/` and the v1 schema by path.
+The [preflight test](../../tests/test_kind_just_declaration_preflight.py)
+withholds each input before Docker access or reservation. Remove this
+temporary dispatch and its exact sprawl allowance with registration in #322.
 
 | Operation | Code and evidence | Offline example |
 |:--|:--|:--|

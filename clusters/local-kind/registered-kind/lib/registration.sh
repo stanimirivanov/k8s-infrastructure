@@ -493,7 +493,8 @@ read_reviewed_inputs() {
   # Validate the Git bytes before Bash command substitution can discard NULs.
   DECLARATION=$(stage_blob "$ENVIRONMENT" "$ENV_REVISION" "$DECLARATION_PATH" |
     timeout --kill-after=5s 30s "$PROVIDER/.venv/bin/python" -I -B \
-      "$launcher_dir/lib/validate_declaration.py")
+      "$PROVIDER/src/k8s_infrastructure_provider/declarations/_validation.py" \
+      "$launcher_dir/declaration-v1.schema.json")
   select_profile
   CLUSTER=$(jq -r .clusterName <<< "$DECLARATION")
   if [[ "$INTENT" == destroy ]]; then

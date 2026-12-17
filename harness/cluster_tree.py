@@ -18,7 +18,6 @@ _LEGACY = {
         "lib/plans.sh",
         "lib/registration.sh",
         "lib/teardown.sh",
-        "lib/validate_declaration.py",
     )
 }
 _FORMATS = {".yaml", ".yml", ".json", ".tf", ".tofu", ".tfvars", ".hcl", ".sha256"}
