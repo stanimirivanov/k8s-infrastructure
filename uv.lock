@@ -860,6 +860,8 @@ dev = [
 ]
 mutation = [
     { name = "mutmut" },
+    { name = "pytest" },
+    { name = "pytest-socket" },
 ]
 
 [package.metadata]
@@ -892,7 +894,11 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.26,<5" },
     { name = "types-pyyaml" },
 ]
-mutation = [{ name = "mutmut", specifier = ">=3.10,<4" }]
+mutation = [
+    { name = "mutmut", specifier = ">=3.10,<4" },
+    { name = "pytest", specifier = ">=9,<10" },
+    { name = "pytest-socket", specifier = ">=0.7,<1" },
+]
 
 [[package]]
 name = "libcst"

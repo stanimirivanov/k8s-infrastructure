@@ -33,7 +33,7 @@ dev = [
     "coverage[toml]>=7.10,<8",
 ]
 build = ["setuptools==84.2.1"]
-mutation = ["mutmut>=3.10,<4"]
+mutation = ["mutmut>=3.10,<4", "pytest>=9,<10", "pytest-socket>=0.7,<1"]
 audit = ["pip-audit>=2.10,<3"]
 
 [tool.setuptools]
@@ -81,6 +81,9 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 python_version = "3.12"
 strict = true
 enable_error_code = ["ignore-without-code"]
+
+[tool.ty.environment]
+extra-paths = ["src"]
 
 [tool.ty.src]
 include = ["harness", "scripts", "tests"]
@@ -183,3 +186,12 @@ relative_files = true
 [tool.coverage.report]
 exclude_lines = []
 partial_branches = []
+
+[tool.mutmut]
+source_paths = ["src/"]
+only_mutate = [
+    "src/k8s_infrastructure_provider/_objects.py",
+    "src/k8s_infrastructure_qualification/_jobs.py",
+]
+pytest_add_cli_args = ["-o", "addopts=", "-p", "pytest_socket", "--disable-socket"]
+pytest_add_cli_args_test_selection = ["tests/mutation_cases.py"]
