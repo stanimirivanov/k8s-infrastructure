@@ -53,6 +53,24 @@ class ClusterTreeTests(HarnessCheckout):
         (library.parent / "apply.sh").unlink()
         self.assertEqual(self.harness("check", "script-sprawl").returncode, 0)
 
+    def test_registered_source_staging_allows_only_the_reviewed_transition(self) -> None:
+        name = "local-kind/registered-kind/run.sh"
+        updated = (Path(__file__).resolve().parents[2] / "clusters" / name).read_text()
+        old = updated.replace(" -- src)", " -- src/__init__.py)").replace(
+            "files+=(src)", "files+=(src/__init__.py src/k8s_infrastructure_provider)"
+        )
+        launcher = self.write(name, old)
+        launcher.chmod(0o755)
+        self.commit_fixture()
+        launcher.write_text(updated)
+        result = self.harness("check", "script-sprawl")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launcher.write_text(updated + "# unrelated change\n")
+        self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
+        subprocess.run(["git", "add", "."], cwd=self.checkout, check=True, timeout=5)
+        launcher.write_text(updated)
+        self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
+
     def test_staged_shell_edit_cannot_hide_behind_restored_working_bytes(self) -> None:
         library = self.write("local-kind/registered-kind/lib/apply.sh", "true\n")
         self.commit_fixture()

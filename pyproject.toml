@@ -32,6 +32,16 @@ mutation = ["mutmut>=3.10,<4"]
 [tool.setuptools]
 include-package-data = false
 
+[tool.setuptools.packages.find]
+where = ["src"]
+include = [
+    "k8s_infrastructure_provider",
+    "k8s_infrastructure_provider.*",
+    "k8s_infrastructure_qualification",
+    "k8s_infrastructure_qualification.*",
+]
+namespaces = false
+
 [tool.setuptools.package-data]
 k8s_infrastructure_provider = [
     "py.typed",

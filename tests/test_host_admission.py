@@ -509,6 +509,10 @@ time.time = lambda: 1001
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         receipt = self.preview(checkout=checkout)
+        package = checkout / "src/k8s_infrastructure_provider"
+        package.mkdir(parents=True)
+        (package / "_objects.py").write_text("raise AssertionError('provider imported')")
+        self.assertEqual(self.preview(checkout=checkout), receipt)
         original_digest = receipt.pop("sourceDigest")
         for module in (admission, host_observation, host_admission_cli):
             assert module.__file__ is not None

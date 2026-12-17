@@ -15,6 +15,10 @@
 
 ## Operator inventory
 
+The #266 source migration removed the temporary `setup.py` mapping.
+The current inventory has 41 registered entries. The historical comparison
+below preserves the counts for the revisions it measured.
+
 Use the current [script-sprawl check](../../harness/sprawl.py) and the
 [registry](../../harness/manifest.toml) for new changes. Q1–Q21 below
 describe earlier decisions. This local report compares the review at

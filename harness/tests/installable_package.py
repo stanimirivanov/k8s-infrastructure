@@ -13,7 +13,7 @@ from zipfile import ZipFile
 from tests.fixtures import asset_http
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT_FILES = (".python-version", "pyproject.toml", "setup.py", "uv.lock", "README.md")
+PROJECT_FILES = (".python-version", "pyproject.toml", "uv.lock", "README.md")
 PROBE = """
 import inspect
 import json
@@ -22,6 +22,22 @@ from pathlib import Path
 
 from contextlib import nullcontext
 from k8s_infrastructure_provider import Readiness, assets, contains, fingerprint, reference
+
+from k8s_infrastructure_provider.sources import archive_errors, extract_reviewed_archive, source_paths
+import io
+import tarfile
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    content = io.BytesIO()
+    with tarfile.open(fileobj=content, mode="w") as archive:
+        archive.addfile(tarfile.TarInfo("src/example/nested/data.json"))
+    tree = b"100644 blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\t" + b"src/example/nested/data.json\\0"
+    extract_reviewed_archive(content.getvalue(), root, tree)
+    assert list(source_paths(root)) == [Path("src/example/nested/data.json")]
+    (root / "src/example/extra.py").touch()
+    assert archive_errors(root, tree) == ["src/example/extra.py: unexpected provider source"]
 
 events = iter(["uid||Succeeded", "uid||Failed", ""])
 observer = Readiness(lambda args: next(events), lambda seconds: nullcontext())
@@ -57,6 +73,8 @@ def check_exports(module, expected):
     assert len(actual) == len(expected), "duplicate exports"
     assert all(hasattr(module, name) for name in actual)
 
+from k8s_infrastructure_provider import sources
+check_exports(sources, {"source_paths", "archive_errors", "extract_reviewed_archive"})
 check_exports(assets, operations)
 from k8s_infrastructure_provider.assets import compat
 check_exports(compat, compatibility)
@@ -312,9 +330,22 @@ from k8s_infrastructure_provider import assets as installed
 checkout = Path(sys.argv[1])
 sys.path.insert(0, str(checkout))
 from src.k8s_infrastructure_provider import assets as legacy
+from scripts.kube import objects
+from k8s_infrastructure_provider import contains as installed_contains
+from k8s_infrastructure_provider.sources import source_paths, archive_errors
+from k8s_infrastructure_qualification import assert_job_completed as installed_assertion
+from src.k8s_infrastructure_qualification import assert_job_completed as reviewed_assertion
+assert reviewed_assertion is not installed_assertion
+assert Path(reviewed_assertion.__code__.co_filename) == checkout / "src/k8s_infrastructure_qualification/_jobs.py"
+assert Path("src/k8s_infrastructure_provider/_objects.py") in set(source_paths(checkout))
+assert archive_errors(checkout, b"")
+
+assert objects.contains is not installed_contains
+assert Path(objects.contains.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/_objects.py"
+assert objects.contains({"x": 1}, {"x": 1, "y": 2})
 from scripts.capabilities.network import assets
 
-assert Path(installed.fetch_assets.__code__.co_filename).is_relative_to(Path(sys.prefix))
+assert Path(installed.fetch_assets.__code__.co_filename).is_relative_to(Path(sys.argv[2]))
 assert Path(legacy.fetch_assets.__code__.co_filename) == (
     checkout / "src/k8s_infrastructure_provider/assets/_transport.py"
 )
@@ -531,8 +562,10 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
 
-    def check_checkout_commands(self, environment: Path, reviewed: Path) -> None:
-        """Replay the original entrypoints with a competing wheel in this test's venv."""
+    def check_checkout_commands(
+        self, environment: Path, reviewed: Path, installed_root: Path
+    ) -> None:
+        """Replay the original entrypoints with a competing provider in this test's venv."""
         for name in (
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
@@ -552,9 +585,7 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
-        (installed,) = environment.glob(
-            "lib/python*/site-packages/k8s_infrastructure_provider/assets/_workers.py"
-        )
+        installed = installed_root / "k8s_infrastructure_provider/assets/_workers.py"
         original = installed.rename(installed.with_suffix(".original"))
         try:
             installed.write_text('raise AssertionError("ambient worker selected")\n')
@@ -574,20 +605,15 @@ class InstallablePackageTests(unittest.TestCase):
         finally:
             original.replace(installed)
 
-    def check_reviewed_transport(self, environment: Path) -> None:
-        from src.k8s_infrastructure_provider.assets import compat
+    def check_reviewed_transport(self, environment: Path, installed_root: Path) -> None:
+        from src.k8s_infrastructure_provider.sources import source_paths
 
         reviewed = self.root / "reviewed"
-        for name in compat.SOURCE_PATHS:
+        for name in source_paths(ROOT):
             destination = reviewed / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
-        shutil.copytree(
-            ROOT / "scripts",
-            reviewed / "scripts",
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-        self.check_checkout_commands(environment, reviewed)
+        self.check_checkout_commands(environment, reviewed, installed_root)
         transport = reviewed / "src/k8s_infrastructure_provider/assets/_transport.py"
         with transport.open("a", encoding="utf-8") as source:
             source.write(
@@ -600,10 +626,12 @@ class InstallablePackageTests(unittest.TestCase):
             "-c",
             REVIEWED_PROBE,
             reviewed,
+            installed_root,
             cwd=self.caller,
             environment=environment,
         )
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/_objects.py",
             reviewed / "src/k8s_infrastructure_provider/_readiness.py",
             transport,
             reviewed / "src/k8s_infrastructure_provider/assets/_workers.py",
@@ -650,6 +678,7 @@ class InstallablePackageTests(unittest.TestCase):
         self.command(
             "uv", "--no-config", "sync", "--locked", cwd=self.source, environment=environment
         )
+        self.check_reviewed_transport(environment, self.source / "src")
         self.check_install_and_uninstall(environment, self.source)
 
     def test_wheel_keeps_only_installable_code_and_passes_strict_types(self) -> None:
@@ -683,7 +712,9 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/__init__.py",
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
-                    "k8s_infrastructure_provider/_objects/__init__.py",
+                    "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/sources/__init__.py",
+                    "k8s_infrastructure_provider/sources/_archive.py",
                     "k8s_infrastructure_provider/_readiness.py",
                     "k8s_infrastructure_provider/assets/_argo.py",
                     "k8s_infrastructure_provider/assets/_kustomize.py",
@@ -783,5 +814,6 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.source,
             environment=environment,
         )
-        self.check_reviewed_transport(environment)
+        (installed_root,) = environment.glob("lib/python*/site-packages")
+        self.check_reviewed_transport(environment, installed_root)
         self.check_install_and_uninstall(environment, environment)

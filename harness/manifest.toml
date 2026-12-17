@@ -144,7 +144,6 @@ check = "repository-policy"
 commands = ["python -m scripts.repository_policy", "python -m scripts.repository_policy --pr-event"]
 
 [inventory.python]
-"setup.py" = "worker"
 "clusters/local-kind/registered-kind/lib/validate_declaration.py" = "worker"
 "harness/__main__.py" = "harness"
 "scripts/argocd.py" = "operational"

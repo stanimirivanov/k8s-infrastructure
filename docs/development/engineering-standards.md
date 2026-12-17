@@ -114,8 +114,8 @@ capability, including work before its scheduled package migration.
    installed copy cannot win and a missing reviewed file fails. Keep prior
    pins executable. If source binding blocks the change, report the exact
    dependency on [#266](https://github.com/stanimirivanov/k8s-infrastructure/issues/266)
-   before extending legacy code. The temporary object mapping in `setup.py`
-   documents an existing transition, not a pattern to repeat.
+   before extending legacy code. Use [source selection](harness.md#source-selection-and-recovery)
+   and native package discovery. Keep checkout adapters out of wheels.
 5. Put new tests in focused modules. Exercise both public and compatibility
    routes with the same success and refusal cases. Mock external effects
    after the real import, argument and data boundaries under test. Report

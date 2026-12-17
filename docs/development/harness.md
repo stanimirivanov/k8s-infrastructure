@@ -94,12 +94,33 @@ locked verifier in the `tls` extra. Release inventories and
 runbook fixtures remain in the selected checkout. Operations inputs and state
 remain in their existing owner-controlled locations.
 
-The package build maps the same checked-in object implementation used by
-`scripts.kube.objects` into the provider package. That keeps the implementation
-under the existing archive source binding during this slice.
-[#266](https://github.com/stanimirivanov/k8s-infrastructure/issues/266) tracks
-binding the `src/` implementations and package data before archive execution
-switches to the installed route.
+Setuptools discovers the two package trees under `src/`. Both
+`scripts.kube.objects` and the former helper path forward to the provider's
+object API. Checkout commands import through the reviewed `src` namespace.
+The wheel exposes the same implementation under its installed package name.
+
+### Source selection and recovery
+
+`k8s_infrastructure_provider.sources` takes an explicit source root.
+`source_paths` includes Python under `scripts/` and nested code and data
+under `src/`, excluding bytecode caches and build metadata. Minimal-demo
+hashes these inputs with its profiles, release selections and lock.
+The host admission CLI measures only its policy, observation and CLI bytes.
+A provider-only change therefore invalidates the workload request without
+claiming the host measurement tool changed.
+
+`extract_reviewed_archive` checks the selected Git blobs with
+`archive_errors` before preparation runs the original digest command.
+Registered qualification and delegation stage the selected `src/` tree
+when present and verify its bytes with Git. Older pins without that tree
+keep their original launcher. The #266 exception in the sprawl check
+accepts only the reviewed launcher transition for those callers. Remove
+it with the launcher in #326.
+
+For a new provider revision, generate a fresh digest and admission request.
+Keep the original checkout, selection, private state and receipts for
+recovery. Never edit a receipt to adopt a different revision. Follow the
+[pinned replay](provider-consumer-pin-qualification.md) before proposing a pin.
 
 ### Installed asset contract
 
@@ -142,7 +163,7 @@ before removing old imports in #305.
 | `scripts/capabilities/database/assets.py`, `scripts/database_assets.py` | `database_worker_output` and `write_database_worker` preserve the JSON exchange through #283. Both worker families share `read_release_declaration` and `worker_entry` until both migrate. |
 | Database assets and `scripts/capabilities/delegated_argo/config.py` | `MANIFEST_MAX_BYTES` supplies the existing limit until #283 and #284. |
 | `scripts/runtime/diagnostics.py` | `AssetWorkerError` carries supervised failures until #272 migrates diagnostics. |
-| `scripts/providers/local_kind/minimal_demo/bootstrap.py` | `SOURCE_PATHS` binds implementation and package data until #266 replaces the inventory. |
+| `scripts/providers/local_kind/minimal_demo/bootstrap.py` | `sources.source_paths` discovers workload code and package data. The old asset tuple remains for compatibility only. |
 
 Both parent worker calls require a reviewed checkout root with its original
 launcher and source packages. A missing launcher raises `FileNotFoundError`
@@ -493,8 +514,8 @@ Keep the prior job tool and release pins when replaying the gate.
 ## Provider independence
 
 The dedicated CI job stages the locked Python environment and Helm v4.1.4,
-then archives `HEAD`. All committed Python files under `scripts/` and `tests/`
-and all selected provider package files must be present in the archive. The check scans Python import statements and
+then archives `HEAD`. Every committed file under `scripts/`, `src/` and `tests/`
+must match its Git blob, including nested qualification data. The check scans Python import statements and
 literal calls to `importlib.import_module` and `__import__`, including import
 aliases. The manifest's compatibility adapters can import the harness.
 Provider modules and tests must be independent of those adapters and the harness.
