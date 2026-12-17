@@ -64,6 +64,8 @@ class PackageQualityTests(unittest.TestCase):
             ("assets/_workers", f"{PROVIDER}.registered._registry"),
             ("_kubectl", "subprocess"),
             ("_local_kind", "subprocess"),
+            ("rollout/_summary", "subprocess"),
+            ("assets/_workers", f"{PROVIDER}.rollout._summary"),
             ("assets/_workers", f"{PROVIDER}._local_kind"),
             ("_quantities", "socket"),
             ("assets/_workers", f"{PROVIDER}.runtime._processes"),

@@ -125,6 +125,12 @@ allowed_importers = ["k8s_infrastructure_provider", "k8s_infrastructure_provider
 as_packages = false
 
 [[tool.importlinter.contracts]]
+name = "Render rollout diagnostics through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.rollout.*"]
+allowed_importers = ["k8s_infrastructure_provider.rollout"]
+
+[[tool.importlinter.contracts]]
 name = "Use public command and diagnostic operations"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.runtime.*"]
@@ -176,6 +182,7 @@ source_modules = [
     "k8s_infrastructure_provider._quantities",
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
+    "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.registered._policy",
     "k8s_infrastructure_provider.registered._plan_policy",
     "k8s_infrastructure_provider.registered._files",
