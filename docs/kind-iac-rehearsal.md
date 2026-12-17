@@ -68,7 +68,7 @@ checks as PR CI:
 )
 ```
 
-The tests plan both registered targets, check their topology and reject an
+The tests plan both historical profiles, check their topology and reject an
 unregistered name. They run without refreshing live state or using Docker or
 Kubernetes. If initialization fails, check that the staged mirror points to
 the verified provider archive and that the CLI version matches the module.
@@ -79,6 +79,11 @@ The laptop's default local Docker endpoint is
 loopback Kubernetes API. Its owner-only state, kubeconfig, saved plans and
 evidence live under `~/.local/state/perfeng/kind-74`, outside Git. Use
 the same OS account and directory for all operations.
+
+The [checkout command](../scripts/iac_pilot.py) uses the [packaged pilot](../src/k8s_infrastructure_provider/pilot/__init__.py)
+from that revision. It uses OpenTofu's `show -json` for saved plan actions
+and accepts only `kind_cluster.pilot`. Keep these plans and receipts separate
+from [registered targets](registered-kind-targets.md).
 
 ## Local operator procedure
 
@@ -137,6 +142,13 @@ and Kubernetes identity with canonical state. Use `recover --execute`
 when a known outcome can be confirmed. When identity or ownership is
 uncertain, keep the pending record and inspect the resources before any
 write. Import and deliberate failure drills are separate exercises.
+
+Recovery never retries an apply. If the original response was lost,
+preserve `pending.json`, the private state and the matching kubeconfig.
+Check the owning account and owner-only permissions if a receipt is
+refused. Only the original pilot can recover an older receipt without
+`statePath`. A retained destroy record cannot authorize recovery or local
+cleanup. Leave it intact for the separate retirement review.
 
 To retire the pilot, run `plan-destroy --execute`, review the single
 target deletion and explicitly run `apply-destroy --execute --plan-sha256

@@ -8,6 +8,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from src.k8s_infrastructure_provider.runtime import records
+
 from ..profile import Target
 from .model import (
     FORMAT,
@@ -32,12 +34,7 @@ def read(path: Path, maximum: int = 131072) -> bytes:
     return data
 
 
-def sync_directory(path: Path) -> None:
-    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+sync_directory = records.sync_directory
 
 
 def exists(path: Path) -> bool:

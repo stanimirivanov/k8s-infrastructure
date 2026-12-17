@@ -147,7 +147,15 @@ from k8s_infrastructure_provider import runtime
 from k8s_infrastructure_provider import perfeng
 check_exports(perfeng, {"Lifecycle", "compat"})
 check_exports(perfeng.compat, {"check_nodes", "kubeconfig", "normalize_state_root"})
-check_exports(runtime, {"CommandRunner", "kubectl_denial", "CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
+from k8s_infrastructure_provider import pilot
+check_exports(pilot, {"main","Argo","compat"})
+check_exports(pilot.compat, {
+    "ADDRESS","CLUSTER_LABEL","DOCKER_ENDPOINT","NAME","PACKAGE","PACKAGE_DIGEST","PROVIDER",
+    "Rehearsal","Runtime","Target","check_path","digest","encoded","fingerprint","mapping","private_directory",
+    "read_file","require","store","uid","validate_plan",
+})
+check_exports(runtime.records, {"digest","encoded","sync_directory"})
+check_exports(runtime, {"records", "CommandRunner", "kubectl_denial", "CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
 assert provider.quantity("1.25", cpu=True) == 1250
 try:
@@ -456,6 +464,13 @@ assert argocd_status.workload_summary is not rollout.workload_summary
 assert Path(argocd_status.workload_summary.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/rollout/_summary.py"
 assert perfeng.LocalKind is not LocalKind
 assert Path(perfeng.LocalKind.clusters.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/_local_kind.py"
+from scripts import iac_pilot, iac_pilot_runtime, iac_pilot_state
+from k8s_infrastructure_provider import pilot as installed_pilot
+from src.k8s_infrastructure_provider import pilot as reviewed_pilot
+assert iac_pilot.pilot.main is reviewed_pilot.main is not installed_pilot.main
+assert iac_pilot_runtime.Runtime.inspect is reviewed_pilot.compat.Runtime.inspect
+assert iac_pilot_state.Target is reviewed_pilot.compat.Target
+assert Path(iac_pilot.pilot.main.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/pilot/_lifecycle.py"
 assert perfeng.Lifecycle is not Lifecycle
 assert Path(perfeng.execute.__func__.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/perfeng/_lifecycle.py"
 assert Path(perfeng.run.__call__.__code__.co_filename) == checkout / "src/k8s_infrastructure_provider/runtime/_runner.py"
@@ -595,6 +610,30 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+PILOT_REPLAY = """
+import sys, unittest
+from pathlib import Path
+from k8s_infrastructure_provider import pilot
+root = Path(sys.argv.pop(1))
+sys.path.insert(0,str(root))
+from scripts import argocd,local_kind
+from tests import test_iac_pilot as suite
+
+class Installed(suite.PilotLifecycleTests):
+    runtime_type = pilot.compat.Runtime
+
+    def entry(self,argv):
+        return pilot.main(argv,provider=root,argo=argocd,runner=local_kind.run)
+
+# The staged launcher and installed API use the same historical plan and interruption cases.
+tests = unittest.defaultTestLoader.loadTestsFromModule(suite)
+installed = unittest.defaultTestLoader.loadTestsFromTestCase(Installed)
+assert installed.countTestCases() > 0
+tests.addTests(installed)
+result = unittest.TextTestRunner().run(tests)
+assert result.wasSuccessful() and not result.skipped
+"""
+
 INSTALLED_PERFENG = """
 import sys
 from pathlib import Path
@@ -622,6 +661,8 @@ if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
     modules = ("scripts.providers.local_kind.perfeng",)
+if ".pilot." in sys.argv[2]:
+    modules = ("scripts.iac_pilot",)
 for module in modules:
     try:
         import_module(module)
@@ -747,6 +788,8 @@ class InstallablePackageTests(unittest.TestCase):
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
+            "iac-pilot/main.tf",
+            "iac-pilot/.terraform.lock.hcl",
             "perfeng-local/cluster-config.yaml",
             "perfeng-local/addons/argocd/kustomization.yaml",
             "perfeng-local/addons/argocd/namespace.yaml",
@@ -760,6 +803,7 @@ class InstallablePackageTests(unittest.TestCase):
         for name in (
             "fixtures/asset_http.py",
             "test_perfeng_discovery.py",
+            "test_iac_pilot.py",
             "test_argocd_diagnostics.py",
             "test_asset_downloads.py",
             "test_database_entrypoints.py",
@@ -768,6 +812,16 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            PILOT_REPLAY,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
         # Run the same fakes against the installed API with only the four archive
         # literals as input. Import it before selecting the checkout.
         self.command(
@@ -832,6 +886,11 @@ class InstallablePackageTests(unittest.TestCase):
             reviewed / "src/k8s_infrastructure_provider/perfeng/_lifecycle.py",
             reviewed / "src/k8s_infrastructure_provider/perfeng/_policy.py",
             reviewed / "src/k8s_infrastructure_provider/runtime/_runner.py",
+            reviewed / "src/k8s_infrastructure_provider/pilot/_plan.py",
+            reviewed / "src/k8s_infrastructure_provider/pilot/_state.py",
+            reviewed / "src/k8s_infrastructure_provider/pilot/_identity.py",
+            reviewed / "src/k8s_infrastructure_provider/pilot/_runtime.py",
+            reviewed / "src/k8s_infrastructure_provider/pilot/_lifecycle.py",
             reviewed / "src/k8s_infrastructure_provider/_local_kind.py",
             reviewed / "src/k8s_infrastructure_provider/_objects.py",
             reviewed / "src/k8s_infrastructure_provider/_kubectl.py",
@@ -931,6 +990,14 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/perfeng/_lifecycle.py",
                     "k8s_infrastructure_provider/perfeng/_policy.py",
                     "k8s_infrastructure_provider/runtime/_runner.py",
+                    "k8s_infrastructure_provider/pilot/__init__.py",
+                    "k8s_infrastructure_provider/pilot/_plan.py",
+                    "k8s_infrastructure_provider/pilot/_state.py",
+                    "k8s_infrastructure_provider/pilot/_identity.py",
+                    "k8s_infrastructure_provider/pilot/_runtime.py",
+                    "k8s_infrastructure_provider/pilot/_lifecycle.py",
+                    "k8s_infrastructure_provider/pilot/_compat.py",
+                    "k8s_infrastructure_provider/runtime/_records.py",
                     "k8s_infrastructure_provider/_local_kind.py",
                     "k8s_infrastructure_provider/_kubectl.py",
                     "k8s_infrastructure_provider/_quantities.py",
