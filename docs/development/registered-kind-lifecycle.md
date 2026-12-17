@@ -19,9 +19,9 @@ caller’s working directory. Root aliases and `just kind` use the same
 The adapter restores the effective root Just working directory after Bash
 startup, then sources the launcher with the operation arguments in that shell.
 
-The installed `register`, `plan`, `apply` and `verify` commands select the
+The installed `register`, `plan`, `apply`, `verify`, `plan-destroy` and `destroy` commands select the
 same launcher with `--provider CHECKOUT`. The [registered package](../../src/k8s_infrastructure_provider/registered/__init__.py)
-reserves targets under the registry lock. For create operations the launcher
+reserves targets under the registry lock. For create, verification and destroy operations the launcher
 replaces itself with the selected checkout's Python worker. `locked_target`
 rereads the binding under the target lock. The worker holds that lock until
 native process groups have stopped, evidence is durable and the temporary
@@ -55,7 +55,16 @@ and exact permissions. Neither path authorizes the other's state.
 | `apply`, `verify` | `saved_operation` checks the attempt and confirmed receipt before recording identity. Cilium targets stop after identity until explicit verification follows bootstrap. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../src/k8s_infrastructure_provider/registered/_create.py) | `test_resumes_exact_qualified_plan_and_original_receipts_across_versions` |
 | `qualify-baseline` | The launcher checks the approved create attempt, unchanged state, registered UID and disposable declaration. The shared storage driver records the fixture UIDs and both Job outcomes, and the launcher publishes final evidence after rechecking the target. | [Baseline qualification tests](../../tests/test_kind_just_baseline_qualification.py) |
 | `bootstrap` | `bootstrap_argocd` stages the overlay from the pinned provider commit, checks rendered resource ownership, and writes `bootstrapped.json` after rollout, empty diff, and final UID checks. [Argo CD](../../clusters/local-kind/registered-kind/lib/argocd.sh) | `test_bootstrap_refuses_an_unowned_rendered_cluster_resource_before_apply` |
-| `destroy` | `apply_destroy_plan` checks a private copy of the approved ciphertext. `destroy_or_resume` checks the recorded outcome, empty state, and Docker node absence before archiving the registration. [Teardown](../../clusters/local-kind/registered-kind/lib/teardown.sh) | `test_cross_interface_destroy_retires_registration_only_after_verified_removal` |
+| `destroy` | `destroy` checks a private copy of the approved ciphertext. `_confirmed` compares the original approval and journals before `_retire` checks empty state and node absence and archives the registration. [Teardown](../../src/k8s_infrastructure_provider/registered/_destroy.py) | `test_cross_interface_destroy_retires_registration_only_after_verified_removal` |
+
+The [encrypted destroy tests](../../tests/test_kind_just_destroy.py) interrupt
+the worker during saved apply and again during the post-confirmation node check.
+The first leaves the reservation and journals for Operations recovery. In the
+second case, retrying the original approval finishes retirement without another
+apply. Both routes use the [same native runner](../../src/k8s_infrastructure_provider/registered/_tofu.py).
+Destroy suppresses native output and records only the exit status. The
+[encryption adapter](../../src/k8s_infrastructure_provider/registered/_encryption.py)
+passes a file reference to OpenTofu and validates the versioned outer envelope.
 
 ## Trace a refusal and a retry
 

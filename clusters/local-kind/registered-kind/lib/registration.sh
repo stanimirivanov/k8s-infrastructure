@@ -52,7 +52,7 @@ registered() {
   [[ -f "$PROVIDER/src/__init__.py" && -f "$PROVIDER/src/k8s_infrastructure_provider/__init__.py" ]] ||
     refuse 'Restore the reviewed provider package in this checkout.'
   local -a runner=(timeout --kill-after=5s 120s)
-  case "$1" in plan|apply|verify) runner=(exec) ;; esac
+  case "$1" in plan|apply|verify|plan-destroy|destroy) runner=(exec) ;; esac
   "${runner[@]}" "$PROVIDER/.venv/bin/python" -I -B -c '
 import runpy, sys
 sys.path.insert(0, sys.argv[1])
@@ -99,20 +99,6 @@ load_registration() { registered load "$REGISTRY" "$ENVIRONMENT" "$1" "$2"; }
 # Returns: 0 if occupied, 1 if absent.
 path_exists() { [[ -e "$1" || -L "$1" ]]; }
 
-# Serialize reservation and identity writes across the registry.
-# Globals: Reads REGISTRY and opens file descriptor 8 until the calling shell exits.
-# Arguments: None.
-# Outputs: Diagnostics on STDERR.
-# Returns: 0 with the lock held. Exits nonzero on failure.
-lock_registry() {
-  local directory_lock="$REGISTRY/.registry.lock"
-  if path_exists "$directory_lock"; then private_file "$directory_lock"; fi
-  # FD 8 stays open until the calling shell exits. UID writes and retirement
-  # use a short subshell so they can release the registry lock independently.
-  exec 8>>"$directory_lock"
-  flock -w 15 8 || refuse 'The registration directory lock is busy.'
-}
-
 # Require the selected Docker socket to still identify the recorded daemon.
 # Globals: Reads DOCKER_HOST and DAEMON.
 # Arguments: None.
@@ -122,9 +108,6 @@ check_daemon() {
   [[ "$(observe_daemon "$DOCKER_HOST")" == "$DAEMON" ]] ||
     refuse 'Docker daemon ID differs from the registration.'
 }
-
-# Share node selectors with the create vacancy check.
-check_nodes_absent() { registered absent "$PROFILE" "$1" <<< "$INPUT"; }
 
 # Bind kubectl to the selected kubeconfig and context in an isolated environment.
 # Globals: Reads PATH, RUNTIME, and CONTEXT.
@@ -160,7 +143,7 @@ lock_target() {
     refuse 'The registered environment checkout path is unavailable or redirected.'
   outside_checkouts "$REGISTRY"
   INPUT=$(load_registration "$REGISTRATION" "$TARGET")
-  if [[ ( "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ) &&
+  if [[ ( "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ) &&
       "$(realpath -e -- "$1")" != "$ENVIRONMENT" ]]; then
     refuse 'Use the environment checkout originally selected for this registration.'
   fi
@@ -207,10 +190,6 @@ read_reviewed_inputs() {
   PROFILE=$(jq -r .profile <<< "$DECLARATION")
   MODULE="clusters/local-kind/$PROFILE"
   CLUSTER=$(jq -r .clusterName <<< "$DECLARATION")
-  if [[ "$INTENT" == destroy ]]; then
-    jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null || refuse 'Only a reviewed disposable target can be destroyed.'
-    [[ -n "$EXPECTED_UID" ]] || refuse 'Destroy requires a registered live kube-system UID.'
-  fi
   QUALIFICATION=$(jq -cS .qualification <<< "$inputs")
   CONSUMER=$(jq -r '.consumer // empty' <<< "$QUALIFICATION")
   HTTPS_PORT=$(jq -r '.httpsPort // empty' <<< "$QUALIFICATION")
@@ -224,7 +203,7 @@ read_reviewed_inputs() {
     AUDIT_POLICY_PATH="$PLAN_ROOT/audit-policy.$AUDIT_POLICY_SHA256.json"
   fi
   case "$OPERATION" in
-    plan-destroy|bootstrap|collect-audit|delegation)
+    bootstrap|collect-audit|delegation)
       [[ "$(clean_revision)" == "$ENV_REVISION" ]] || refuse 'The environment changed while staging its inputs.' ;;
   esac
 }

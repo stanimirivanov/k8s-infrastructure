@@ -720,6 +720,10 @@ provider mirror selected for creation.
 bash "$REGISTERED_KIND" plan-destroy stargazer/sandbox "$ENVIRONMENT"
 ```
 
+With the installed CLI, the equivalent planning command is
+`k8s-infrastructure plan-destroy --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$ENVIRONMENT"`.
+Choose one route and stop for review.
+
 Review the single expected `kind_cluster.baseline` deletion in `plan.txt` and
 the target, revisions, intent, path, and SHA-256 in `REVIEW.md`. Both files are
 in a private `destroy.*` directory, alongside the encrypted `saved.tfplan`.
@@ -741,12 +745,18 @@ state, or plan needs a fresh destroy plan and approval.
 bash "$REGISTERED_KIND" destroy stargazer/sandbox "$DESTROY_PLAN" "$DESTROY_SHA256" "$DESTROY_APPROVER" "$DESTROY_APPROVAL_UTC"
 ```
 
+The installed equivalent is
+`k8s-infrastructure destroy --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$DESTROY_PLAN" "$DESTROY_SHA256" "$DESTROY_APPROVER" "$DESTROY_APPROVAL_UTC"`.
+Use the same route or another supported route for a confirmed retirement retry.
+Supply the original approval unchanged. An attempt without a confirmation
+requires explicit Operations recovery.
+
 Destroy verifies a private ciphertext snapshot against the exact approved digest.
 OpenTofu inspects that snapshot, checks the backend, and applies the deletion after
 the target binding, daemon, state digest, and live UID checks. The procedure records
 the original approved path and removes the temporary snapshot on exit. The
 procedure retires the registration only after checking the empty state and
-the absence of the nodes by kind cluster label and exact baseline container
+the absence of the nodes by kind cluster label and exact profile-specific container
 names. It prints the path of `retired-registration.json` in the private destroy
 attempt, where `destroy-verified.json` retains the evidence. The original create
 and bootstrap evidence remains in their attempt directories.

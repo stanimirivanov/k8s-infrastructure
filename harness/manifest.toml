@@ -327,7 +327,6 @@ _kind = "operational"
 "clusters/local-kind/registered-kind/lib/argocd.sh" = "registered-kind"
 "clusters/local-kind/registered-kind/lib/plans.sh" = "registered-kind"
 "clusters/local-kind/registered-kind/lib/registration.sh" = "registered-kind"
-"clusters/local-kind/registered-kind/lib/teardown.sh" = "registered-kind"
 
 [inventory.generated]
 "scripts/providers/local_kind/minimal_demo/docker.py" = "e322fd93d3b610d3ba985aacd257dd2cf3db3d095a5a2016d0679fe2599b54b4"

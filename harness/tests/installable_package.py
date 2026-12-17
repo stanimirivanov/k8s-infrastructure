@@ -78,7 +78,7 @@ def check_exports(module, expected):
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered
-check_exports(registered, {"create_plan","saved_operation","Refusal","config_identity","live_uid","locked_target","observe_daemon","read_receipt","register","write_receipt"})
+check_exports(registered, {"plan_destroy","destroy","create_plan","saved_operation","Refusal","config_identity","live_uid","locked_target","observe_daemon","read_receipt","register","write_receipt"})
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)/"receipt.json"
     registered.write_receipt(path,b'{"approved":false}\\n')
@@ -602,20 +602,26 @@ class InstallablePackageTests(unittest.TestCase):
     def check_install_and_uninstall(self, environment: Path, origin: Path) -> None:
         python = environment / "bin/python"
         # Run the real registration fixture with a competing install in its .venv.
-        self.command(
-            python,
-            "-I",
-            "-B",
-            "-c",
-            "import sys, unittest, k8s_infrastructure_provider.declarations; "
-            "sys.path.append(sys.argv.pop(1)); unittest.main(module=None)",
-            ROOT,
-            "tests.test_kind_just_declaration_preflight",
-            "tests.test_kind_just_registry.InstalledRegistrationTests",
-            "tests.test_kind_just_create",
-            cwd=self.caller,
-            environment=environment,
-        )
+        for cases in (
+            (
+                "tests.test_kind_just_declaration_preflight",
+                "tests.test_kind_just_registry.InstalledRegistrationTests",
+            ),
+            ("tests.test_kind_just_create",),
+            ("tests.test_kind_just_destroy",),
+        ):
+            self.command(
+                python,
+                "-I",
+                "-B",
+                "-c",
+                "import sys, unittest, k8s_infrastructure_provider.declarations; "
+                "sys.path.append(sys.argv.pop(1)); unittest.main(module=None)",
+                ROOT,
+                *cases,
+                cwd=self.caller,
+                environment=environment,
+            )
         self.command(
             python, "-I", "-B", "-c", PROBE, origin, cwd=self.caller, environment=environment
         )
@@ -812,6 +818,8 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/registered/_plan_policy.py",
                     "k8s_infrastructure_provider/registered/_plans.py",
                     "k8s_infrastructure_provider/registered/_tofu.py",
+                    "k8s_infrastructure_provider/registered/_destroy.py",
+                    "k8s_infrastructure_provider/registered/_encryption.py",
                     "k8s_infrastructure_provider/registered/_files.py",
                     "k8s_infrastructure_provider/registered/_policy.py",
                     "k8s_infrastructure_provider/registered/_registry.py",
