@@ -306,12 +306,7 @@ check_plan_archive() {
 # Outputs: Diagnostics on STDERR. The file receives the content and a trailing newline.
 # Returns: 0 on success. Exits nonzero on missing content or I/O failure.
 write_record() {
-  local file=$1 contents=$2 temporary
-  [[ -n "$contents" ]] || refuse 'Could not prepare the private operation record.'
-  temporary=$(mktemp "${file%/*}/.record.XXXXXX")
-  printf '%s\n' "$contents" > "$temporary"
-  mv -T -- "$temporary" "$file"
-  sync -f -- "$file"
+  registered write "$1" <<< "$2"
 }
 
 # Build the plan and target identity fields shared by operation journals.
@@ -332,7 +327,6 @@ operation_record() {
 # Outputs: Compact receipt JSON on STDOUT. Diagnostics on STDERR.
 # Returns: 0 on success, nonzero if unreadable or malformed. Exits 1 on path refusal.
 evidence() {
-  private_file "$1"
   read_record "$1"
 }
 

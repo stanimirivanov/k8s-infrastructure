@@ -53,41 +53,38 @@ class ClusterTreeTests(HarnessCheckout):
         (library.parent / "apply.sh").unlink()
         self.assertEqual(self.harness("check", "script-sprawl").returncode, 0)
 
-    def test_registered_source_staging_allows_only_the_reviewed_transition(self) -> None:
-        name = "local-kind/registered-kind/run.sh"
-        updated = (Path(__file__).resolve().parents[2] / "clusters" / name).read_text()
-        old = updated.replace(" -- src)", " -- src/__init__.py)").replace(
-            "files+=(src)", "files+=(src/__init__.py src/k8s_infrastructure_provider)"
-        )
-        launcher = self.write(name, old)
-        launcher.chmod(0o755)
+    def test_registration_migration_freezes_each_compatibility_adapter(self) -> None:
+        # Use a synthetic predecessor so archive tests need no Git history.
+        guard = self.checkout / "harness/sprawl.py"
+        files = []
+        for name, before in (
+            ("run.sh", "d40f91f25efd920770a5099556c336c7fedf5e87"),
+            ("lib/registration.sh", "4f899452309f14500793a30ddd6a0793f50ed2b2"),
+            ("lib/plans.sh", "b73c387ce0e33fa44362a1f26ecd2c08f80e52ec"),
+        ):
+            relative = "local-kind/registered-kind/" + name
+            path = self.write(relative, "legacy " + name + "\n")
+            if name == "run.sh":
+                path.chmod(0o755)
+            oid = subprocess.check_output(
+                ["git", "hash-object", path], cwd=self.checkout, text=True, timeout=5
+            ).strip()
+            guard.write_text(guard.read_text().replace(before, oid))
+            files.append(
+                (path, (Path(__file__).resolve().parents[2] / "clusters" / relative).read_text())
+            )
         self.commit_fixture()
-        launcher.write_text(updated)
+        for path, updated in files:
+            path.write_text(updated)
         result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 0, result.stderr)
-        launcher.write_text(updated + "# unrelated change\n")
-        self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
-        subprocess.run(["git", "add", "."], cwd=self.checkout, check=True, timeout=5)
-        launcher.write_text(updated)
-        self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
-
-    def test_declaration_dispatch_only_allows_the_reviewed_replacement(self) -> None:
-        name = "local-kind/registered-kind/lib/registration.sh"
-        updated = (Path(__file__).resolve().parents[2] / "clusters" / name).read_text()
-        old = updated.replace(
-            '"$PROVIDER/src/k8s_infrastructure_provider/declarations/_validation.py" \\\n'
-            '      "$launcher_dir/declaration-v1.schema.json"',
-            '"$launcher_dir/lib/validate_declaration.py"',
-        )
-        self.assertNotEqual(old, updated)
-        library = self.write(name, old)
-        self.commit_fixture()
-        library.write_text(updated)
-        result = self.harness("check", "script-sprawl")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        library.write_text(updated + "# unrelated change\n")
-        self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
-        library.write_text(updated)
+        for path, updated in files:
+            path.write_text(updated + "# unrelated change\n")
+            self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
+            subprocess.run(["git", "add", path], cwd=self.checkout, check=True, timeout=5)
+            path.write_text(updated)
+            self.assertIn("Frozen", self.harness("check", "script-sprawl").stderr)
+            subprocess.run(["git", "add", path], cwd=self.checkout, check=True, timeout=5)
         self.write("local-kind/registered-kind/lib/validate_declaration.py", "pass\n")
         self.assertIn(
             "validate_declaration.py: clusters/ is declarative",

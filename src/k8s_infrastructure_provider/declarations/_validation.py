@@ -1,7 +1,6 @@
 """Validate a reviewed kind declaration against the selected local schema."""
 
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
@@ -113,12 +112,3 @@ def validate_declaration(source: bytes, *, schema: Path) -> bytes:
     if refusal:
         raise _invalid(*refusal)
     return source
-
-
-if __name__ == "__main__":
-    try:
-        sys.stdout.buffer.write(
-            validate_declaration(sys.stdin.buffer.read(), schema=Path(sys.argv[1]))
-        )
-    except DeclarationError as exc:
-        sys.exit(str(exc))

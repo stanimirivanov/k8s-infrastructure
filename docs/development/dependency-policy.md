@@ -37,6 +37,14 @@ measurement. The [package gate](provider-coverage-qualification.md#offline-packa
 uses the JSON counts because a combined percentage can hide missing
 branches. These tools stay outside the runtime wheel.
 
+The registered lifecycle gate uses the development-only pytest-xdist
+plugin and execnet (both MIT). The locked versions run two local workers
+with identical collected tests and no remote worker configuration.
+Serial unittest discovery exceeded the gate's five-minute budget after
+adding isolated provider calls. Keep the existing timeout and test scope.
+Return to serial execution once the remaining Bash adapters disappear
+and measured runtime fits the gate. Neither package enters the wheel.
+
 Import Linter and its graph library Grimp (both BSD-2-Clause) are locked
 development tools for checking imports in the unpacked wheel. They run
 offline in the package gate and add no provider runtime dependency.

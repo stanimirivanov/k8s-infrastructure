@@ -54,7 +54,9 @@ in the installed environment for the same interface.
   immutable provider selection. Installing this CLI never updates a pin.
 - For a [registered target](docs/registered-kind-targets.md), use
   `bash clusters/local-kind/registered-kind/run.sh --help` or optional
-  `just --list kind`. Both routes share Bash dispatch. A registered
+  `just --list kind`. For registration the installed command also accepts
+  `k8s-infrastructure register --provider CHECKOUT TARGET ENVIRONMENT CANDIDATE`.
+  This observes Docker and writes a private reservation. A registered
   plan accesses the host and saves private evidence. Apply and destroy
   each require separate approval of their own exact plan and digest.
 - For [retained transitions](docs/retained-profile-transition.md),
