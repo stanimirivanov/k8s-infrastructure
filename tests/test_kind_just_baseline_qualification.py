@@ -29,6 +29,7 @@ class RegisteredBaselineQualificationTests(kind_fixture.RegisteredKindFixture):
         shutil.copytree(
             kind_fixture.REPO / "src",
             self.provider / "src",
+            dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
         )
         # Commit only the external-operation doubles into the disposable
