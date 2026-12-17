@@ -102,11 +102,21 @@ REGISTERED_KIND="$PROVIDER_CHECKOUT/clusters/local-kind/registered-kind/run.sh"
 bash "$REGISTERED_KIND" register stargazer/sandbox "$ENVIRONMENT" "$CANDIDATE"
 ```
 
+With the operator command installed, the equivalent invocation is
+`k8s-infrastructure register --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$ENVIRONMENT" "$CANDIDATE"`.
+Choose one route. All three routes use the selected checkout's launcher,
+Python environment and package. Registration is an explicit host operation.
+It reserves names and paths without creating a cluster.
+
 The operation checks the reviewed declaration and local provider pin, reads the
 daemon ID from the selected Docker socket, and publishes
 `$KIND_REGISTRATIONS/stargazer/sandbox.json` under the registry lock. The
 registration records the checkout location, name, daemon ID, context, and
-canonical paths. Repeating the same registration returns the existing file.
+canonical paths. Repeating the same registration returns the existing file
+without rewriting its UID. If a lock is still busy after 15 seconds, let the
+current operation finish and retry. Never remove lock files. If a write is
+interrupted, inspect the published file and any private sibling before
+retrying with the original inputs. Do not copy a temporary file into place.
 A conflict calls for reviewing the existing reservation and the candidate with
 Operations before proceeding. An invalid declaration identifies the field
 without printing its value. Update and review the environment commit before

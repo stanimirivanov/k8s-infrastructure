@@ -77,7 +77,12 @@ def check_exports(module, expected):
 
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
-from k8s_infrastructure_provider import cli, declarations, sources
+from k8s_infrastructure_provider import cli, declarations, sources, registered
+check_exports(registered, {"Refusal","config_identity","live_uid","locked_target","observe_daemon","read_receipt","register","write_receipt"})
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory)/"receipt.json"
+    registered.write_receipt(path,b'{"approved":false}\\n')
+    assert registered.read_receipt(path) == {"approved":False}
 check_exports(cli, {"main", "rehearsal"})
 check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
 check_exports(provider, {"contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl"})
@@ -606,6 +611,7 @@ class InstallablePackageTests(unittest.TestCase):
             "sys.path.append(sys.argv.pop(1)); unittest.main(module=None)",
             ROOT,
             "tests.test_kind_just_declaration_preflight",
+            "tests.test_kind_just_registry.InstalledRegistrationTests",
             cwd=self.caller,
             environment=environment,
         )
@@ -798,6 +804,12 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/_objects.py",
                     "k8s_infrastructure_provider/_kubectl.py",
                     "k8s_infrastructure_provider/_quantities.py",
+                    "k8s_infrastructure_provider/registered/__init__.py",
+                    "k8s_infrastructure_provider/registered/__main__.py",
+                    "k8s_infrastructure_provider/registered/_files.py",
+                    "k8s_infrastructure_provider/registered/_policy.py",
+                    "k8s_infrastructure_provider/registered/_registry.py",
+                    "k8s_infrastructure_provider/registered/_review.py",
                     "k8s_infrastructure_provider/runtime/__init__.py",
                     "k8s_infrastructure_provider/runtime/_diagnostics.py",
                     "k8s_infrastructure_provider/runtime/_processes.py",

@@ -16,7 +16,6 @@ REGISTERED_LIFECYCLE = Path("clusters/local-kind/registered-kind")
 
 
 SCHEMA = REPO / REGISTERED_LIFECYCLE / "declaration-v1.schema.json"
-VALIDATOR = Path("src/k8s_infrastructure_provider/declarations/_validation.py")
 
 
 def declaration_examples():
@@ -138,7 +137,10 @@ class RegisteredDeclarationTests(unittest.TestCase):
                 sys.executable,
                 "-I",
                 "-B",
-                str(REPO / VALIDATOR),
+                "-c",
+                "import sys,runpy; sys.path.insert(0,sys.argv[1]); runpy.run_module('src.k8s_infrastructure_provider.registered',run_name='__main__')",
+                str(REPO),
+                "validate",
                 str(SCHEMA),
             ],
             input=source,

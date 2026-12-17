@@ -8,7 +8,13 @@ class DeclarationPreflightTests(fixture.RegisteredKindFixture):
         target, directory, candidate = self.prepare_target("stargazer", "stargazer-sandbox")
         self.write_tool("docker", '#!/bin/bash\ntouch "${0%/*}/unexpected-docker-call"\nexit 99\n')
         for path, code, diagnostic in (
-            ("src/k8s_infrastructure_provider/declarations/_validation.py", 2, "_validation.py"),
+            ("src/__init__.py", 1, "Restore the reviewed provider package"),
+            ("src/k8s_infrastructure_provider/registered/_registry.py", 1, "registered._registry"),
+            (
+                "src/k8s_infrastructure_provider/declarations/_validation.py",
+                1,
+                "declarations._validation",
+            ),
             (
                 fixture.REGISTERED_LIFECYCLE / "declaration-v1.schema.json",
                 1,

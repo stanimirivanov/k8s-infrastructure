@@ -19,7 +19,9 @@ caller’s working directory. Root aliases and `just kind` use the same
 The adapter restores the effective root Just working directory after Bash
 startup, then sources the launcher with the operation arguments in that shell.
 
-The launcher sources its helpers into the same process. `register_target`
+The installed `register --provider CHECKOUT` command enters the same
+launcher. The [provider operation](../../src/k8s_infrastructure_provider/registered/_registry.py)
+rechecks the candidate and reviewed environment under the registry lock and
 holds the registry-wide lock from the collision scan through publication.
 For other commands, `lock_target` uses the registration to find the target
 lock, then reads the registration again under that lock. A change while
@@ -33,16 +35,23 @@ registry lock in a subshell while the parent holds the target lock. See
 These method names refer to the [command-level tests](../../tests/test_kind_just.py).
 The [declaration suite](../../tests/test_kind_just_declarations.py) exercises
 the published examples and validator without requiring Just.
-Both direct and Just operations call `read_reviewed_inputs`. It pipes
-the reviewed Git bytes to the launcher's isolated Python interpreter,
-passing the validator file under `src/` and the v1 schema by path.
-The [preflight test](../../tests/test_kind_just_declaration_preflight.py)
-withholds each input before Docker access or reservation. Remove this
-temporary dispatch and its exact sprawl allowance with registration in #322.
+The registration operation and the remaining `read_reviewed_inputs`
+adapter share [reviewed Git inputs](../../src/k8s_infrastructure_provider/registered/_review.py)
+and the selected checkout's declaration validator. The
+[preflight test](../../tests/test_kind_just_declaration_preflight.py)
+withholds sources and schema before Docker access. The
+[registry tests](../../tests/test_kind_just_registry.py) cover Bash and
+Python lock contention, changed registrations and interrupted publication.
+
+The pilot's [state module](../../scripts/providers/local_kind/iac_pilot/state.py)
+also uses flock and same-directory replacement. Its nonblocking lock,
+fixed identity and file modes belong to the rehearsal. Registered targets
+require registry-wide exclusion, a bounded wait, owner-specific paths
+and exact permissions. Neither path authorizes the other's state.
 
 | Operation | Code and evidence | Offline example |
 |:--|:--|:--|
-| `register` | `register_target` reserves the daemon, cluster name, and paths, then prints the private registration path. [Registration](../../clusters/local-kind/registered-kind/lib/registration.sh) | `test_concurrent_reservations_for_one_daemon_and_name_publish_one_record` |
+| `register` | `registered.register` reserves the daemon, cluster name, and paths, then prints the private registration path. [Registration](../../clusters/local-kind/registered-kind/lib/registration.sh) | `test_concurrent_reservations_for_one_daemon_and_name_publish_one_record` |
 | `plan`, `plan-destroy` | `save_plan` stages the reviewed snapshots, writes `binding.json`, and prints `REVIEW.md` after recording the saved plan's SHA-256. [Plans](../../clusters/local-kind/registered-kind/lib/plans.sh) | `test_both_entry_points_save_independently_bound_plans_from_two_owners` |
 | `apply`, `verify` | `apply_or_resume` checks the attempt and confirmed receipt, then runs `record_identity` and `verify_plan`. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../clusters/local-kind/registered-kind/lib/apply.sh) | `test_resumes_exact_qualified_plan_and_original_receipts_across_versions` |
 | `qualify-baseline` | The launcher checks the approved create attempt, unchanged state, registered UID and disposable declaration. The shared storage driver records the fixture UIDs and both Job outcomes, and the launcher publishes final evidence after rechecking the target. | [Baseline qualification tests](../../tests/test_kind_just_baseline_qualification.py) |
@@ -122,7 +131,11 @@ The harness gives the local Make command a 300-second watchdog. The hosted
 job's five-minute budget also includes fixture checkouts and Just setup, so
 GitHub Actions can cancel the job before the harness watchdog expires.
 
-The workflow uses its original pull request and `main` push path filters.
+The gate uses two local pytest workers for the registered and legacy
+fixtures and disables worker restarts. The serial replay exceeded the
+300-second budget. Compare collection with unittest discovery when
+changing the test selection. The workflow also watches the registered,
+CLI, declaration and runtime package paths.
 For a harness-only change, use the local command or dispatch the workflow
 manually. To roll back the hosted invocation, restore `run: make kind-plan-check`
 in the final step and restore its [matching inventory entry](../../harness/README.md#repair-script-sprawl-violations).

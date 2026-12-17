@@ -181,20 +181,25 @@ def _changed_sources(root: Path) -> dict[str, str]:
     )
     for name in os.fsdecode(staged).split("\0")[:-1]:
         previous.setdefault(name, "")
-    # Exact transitions only. Retire #266 with run.sh (#326) and #314
-    # with read_reviewed_inputs (#322). Verify the index and worktree.
+    # #322 only. Retire migration hashes with #323, #324 and #326.
     for name, mode, before, after in (
         (
             "run.sh",
             b"100755",
-            "553205bbfa5f3496353e2a06ad866ecee75c78b5",
             "d40f91f25efd920770a5099556c336c7fedf5e87",
+            "64fdfc2f51aa3985f2110bbbb169ea3e9a4c0cbf",
         ),
         (
             "lib/registration.sh",
             b"100644",
-            "6ec3fe13e5ee544246582a3a9e951a0e8d3e8069",
             "4f899452309f14500793a30ddd6a0793f50ed2b2",
+            "02b3c1a4e8706e7f8a7e80b3de82e4bde2cf33a3",
+        ),
+        (
+            "lib/plans.sh",
+            b"100644",
+            "b73c387ce0e33fa44362a1f26ecd2c08f80e52ec",
+            "af37308768692a9bcd1639075eff7b5e2a700575",
         ),
     ):
         launcher = f"clusters/local-kind/registered-kind/{name}"

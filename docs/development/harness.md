@@ -113,9 +113,8 @@ claiming the host measurement tool changed.
 `archive_errors` before preparation runs the original digest command.
 Registered qualification and delegation stage the selected `src/` tree
 when present and verify its bytes with Git. Older pins without that tree
-keep their original launcher. The #266 exception in the sprawl check
-accepts only the reviewed launcher transition for those callers. Remove
-it with the launcher in #326.
+keep their original launcher. The #322 transition replaces the earlier #266 and #314
+hash pairs. Remove the launcher exception in #326.
 
 For a new provider revision, generate a fresh digest and admission request.
 Keep the original checkout, selection, private state and receipts for
@@ -132,8 +131,27 @@ raise `DeclarationError`. The core wheel reports missing dependencies,
 and the `registered-declarations` extra enables offline validation.
 The schema stays in the launcher checkout. Both installs also exercise
 [preflight](registered-kind-lifecycle.md#follow-an-operation) without
-each required file. The #314 sprawl allowance covers only that dispatch
-change in `lib/registration.sh` until #322.
+each required file and run the installed console and module from a
+different directory against the same disposable provider checkout.
+
+### Registered reservations and receipts
+
+The [registered package](../../src/k8s_infrastructure_provider/registered/__init__.py)
+owns the following operations. The isolated launcher selects its own
+`src` package before loading the private compatibility worker.
+
+| Operation | Contract and caller |
+| --- | --- |
+| `register` | Direct, Just and installed dispatch select a provider, key, environment and private candidate. Return the registration path after a durable write or an identical retry. |
+| `locked_target` | Python lifecycle callers hold this context across evidence and cleanup. Re-read the selected binding after the 15-second lock wait. Bash still owns FD 9 for Bash operations. |
+| `observe_daemon`, `config_identity`, `live_uid` | Check the selected Unix endpoint, project the minified client identity and read the UID only after comparing both projections with state. Supply the original UID after first observation. |
+| `read_receipt`, `write_receipt` | Read one private JSON object or replace exact private bytes under the caller's lock. The destroy key is opaque. Flush the file and parent directory before success. |
+| `Refusal` | Safe policy diagnostics. The worker withholds raw parse errors, subprocess output and private contents. |
+
+The sprawl gate accepts only the reviewed before and after Git blobs
+for `run.sh`, `lib/registration.sh` and `lib/plans.sh` in #322. Retire
+the plan and identity adapters as #323–#325 move their callers, then
+remove remaining dispatch with #326. No new cluster-side entry is allowed.
 
 ### Installed asset contract
 

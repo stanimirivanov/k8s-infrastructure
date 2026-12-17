@@ -34,6 +34,7 @@ dev = [
     "pytest-socket>=0.7,<1",
     "hypothesis>=6,<7",
     "coverage[toml]>=7.10,<8",
+    "pytest-xdist>=3.8,<4",
 ]
 build = ["setuptools==84.2.1"]
 mutation = ["mutmut>=3.10,<4", "pytest>=9,<10", "pytest-socket>=0.7,<1"]
@@ -141,6 +142,12 @@ allowed_importers = ["k8s_infrastructure_provider"]
 as_packages = false
 
 [[tool.importlinter.contracts]]
+name = "Enter registered kind operations through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.registered.*"]
+allowed_importers = ["k8s_infrastructure_provider.registered"]
+
+[[tool.importlinter.contracts]]
 name = "Enter declarations through the public package"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.declarations.*"]
@@ -167,6 +174,8 @@ source_modules = [
     "k8s_infrastructure_provider._quantities",
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
+    "k8s_infrastructure_provider.registered._policy",
+    "k8s_infrastructure_provider.registered._files",
     "k8s_infrastructure_provider.declarations",
     "k8s_infrastructure_provider.cli",
     "k8s_infrastructure_provider.sources",

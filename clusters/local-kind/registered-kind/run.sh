@@ -362,7 +362,7 @@ private_dir "$REGISTRY"
 OWNER=${TARGET%/*}
 REGISTRATION="$REGISTRY/$TARGET.json"
 case "$OPERATION:$#" in
-  register:4) load_candidate "$3" "$4" ;;
+  register:4) registered register "$TARGET" "$3" "$4"; exit ;;
   plan:3|apply:6|verify:3|bootstrap:3|qualify-baseline:3|collect-audit:3|delegation:5|delegation:6|plan-destroy:3|destroy:6) lock_target "$3" ;;
   *) refuse "$USAGE" ;;
 esac
@@ -385,10 +385,6 @@ esac
 read_reviewed_inputs
 DAEMON=$(observe_daemon "$DOCKER_HOST")
 
-if [[ "$OPERATION" == register ]]; then
-  register_target
-  exit 0
-fi
 check_reserved_identity
 if [[ "$OPERATION" != destroy ]]; then check_no_pending_destroy; fi
 

@@ -1954,7 +1954,6 @@ exec /usr/bin/mv "$@"
             Path("clusters/local-kind/isolated-network-local/database/releases.json"),
             Path("clusters/local-kind/isolated-network-local/releases.json"),
             Path("scripts/capabilities/database/pins.py"),
-            Path("src/k8s_infrastructure_provider/declarations/_validation.py"),
             *(
                 module / name
                 for module in (BASELINE, QUALIFICATION, PERFENG_CHECKOUT)
@@ -1964,6 +1963,11 @@ exec /usr/bin/mv "$@"
             destination = self.provider / path
             destination.parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(REPO / path, destination)
+        shutil.copytree(
+            REPO / "src",
+            self.provider / "src",
+            ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
+        )
         shutil.copytree(REPO / REGISTERED_LIFECYCLE, self.provider / REGISTERED_LIFECYCLE)
         shutil.copytree(
             REPO / BASELINE / "addons/argocd",

@@ -12,6 +12,10 @@ on:
       - clusters/local-kind/kind-recovery-qualification/**
       - clusters/local-kind/kind-perfeng-checkout/**
       - clusters/local-kind/registered-kind/**
+      - src/k8s_infrastructure_provider/registered/**
+      - src/k8s_infrastructure_provider/cli/**
+      - src/k8s_infrastructure_provider/declarations/**
+      - src/k8s_infrastructure_provider/runtime/**
       - docs/development/registered-kind-lifecycle.md
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md
@@ -30,6 +34,10 @@ on:
       - clusters/local-kind/kind-recovery-qualification/**
       - clusters/local-kind/kind-perfeng-checkout/**
       - clusters/local-kind/registered-kind/**
+      - src/k8s_infrastructure_provider/registered/**
+      - src/k8s_infrastructure_provider/cli/**
+      - src/k8s_infrastructure_provider/declarations/**
+      - src/k8s_infrastructure_provider/runtime/**
       - docs/development/registered-kind-lifecycle.md
       - docs/local-kind-opentofu.md
       - docs/registered-kind-targets.md

@@ -1,8 +1,10 @@
 """Installed command discovery. Live execution stays in the reviewed checkout."""
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from . import _rehearsal
 
@@ -14,12 +16,12 @@ _GUIDE = """Choose the owner before operating a target:
   Consumer-pinned  Use the environment's immutable provider selection.
 
 A registered plan accesses the host. Apply and destroy need separate approvals.
-This command only previews the rehearsal in docs/kind-iac-rehearsal.md.
+Preview is offline. Register reserves private paths and observes the selected Docker daemon.
 """
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """List routes by default. Never dispatch a live operation."""
+    """List routes by default. Only explicit registration enters the selected checkout."""
     parser = argparse.ArgumentParser(
         prog="k8s-infrastructure",
         allow_abbrev=False,
@@ -27,7 +29,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_GUIDE,
     )
-    preview = parser.add_subparsers(required=True).add_parser(
+    commands = parser.add_subparsers(required=True, dest="command")
+    reserve = commands.add_parser(
+        "register", help="reserve a registered kind target", allow_abbrev=False
+    )
+    reserve.add_argument("--provider", required=True, type=Path, help="reviewed provider checkout")
+    reserve.add_argument("target")
+    reserve.add_argument("environment")
+    reserve.add_argument("candidate")
+    preview = commands.add_parser(
         "preview", help="describe an offline kind rehearsal", allow_abbrev=False
     )
     _rehearsal.add_arguments(preview)
@@ -35,4 +45,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not arguments:
         parser.print_help()
         return 0
-    return _rehearsal.preview(parser.parse_args(arguments))
+    args = parser.parse_args(arguments)
+    if args.command == "register":
+        launcher = args.provider.resolve() / "clusters/local-kind/registered-kind/run.sh"
+        if not launcher.is_file():
+            parser.error("Select the provider checkout root.")
+        os.execv(  # noqa: S606  Fixed interpreter and an explicit checkout, without shell expansion.
+            "/bin/bash",
+            ["bash", str(launcher), "register", args.target, args.environment, args.candidate],
+        )
+    return _rehearsal.preview(args)

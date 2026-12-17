@@ -150,7 +150,7 @@ legacy = "scripts.iac_pilot"
 
 [inventory.python]
 "src/k8s_infrastructure_provider/__main__.py" = "operational"
-"src/k8s_infrastructure_provider/declarations/_validation.py" = "worker"
+"src/k8s_infrastructure_provider/registered/__main__.py" = "worker"
 "harness/__main__.py" = "harness"
 "harness/coverage_gate.py" = "harness"
 "scripts/argocd.py" = "operational"
