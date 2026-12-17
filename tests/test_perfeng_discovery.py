@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 INSPECT = "docker context inspect --format {{json .Endpoints.docker.Host}}"
 INVENTORY = "kind get clusters"
+LOCAL = '"unix:///var/run/docker.sock"'
+CLIENT = "kubectl version --client"
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -25,7 +27,16 @@ case "$cmd" in
   'kind version') echo 'kind v0.31.0' ;;
   'docker context inspect '*)
     if [ -f switched ]; then echo '"ssh://remote"'; else echo "$ENDPOINT"; fi ;;
-  'kind get clusters') echo perfeng-local; : > switched ;;
+  'kind get clusters') if [ ! -f fresh ]; then echo perfeng-local; : > switched; fi ;;
+  'kubectl version --client')
+    [ ! -e .local ] || exit 98
+    [ ! -f broken ] || exit 1
+    echo 'Client Version: v1.35.0' ;;
+  'docker info') exit 0 ;;
+  'kind create cluster --name perfeng-local '*)
+    [ -f .local/perfeng-local.kubeconfig ] || exit 97
+    echo 'clusters: [{name: local}]' > .local/perfeng-local.kubeconfig ;;
+  'kubectl --kubeconfig '*' --context kind-perfeng-local wait '*) exit 0 ;;
   'kind get kubeconfig --name perfeng-local') echo 'clusters: [{name: local}]' ;;
   'kind delete cluster --name perfeng-local '*) exit 0 ;;
   *) exit 99 ;;
@@ -57,6 +68,7 @@ esac
             check=False,
         )
         self.assertEqual(result.stderr, "")
+        self.output = result.stdout
         return result.returncode
 
     def test_remote_context_stops_every_action_before_inventory(self) -> None:
@@ -77,7 +89,7 @@ esac
                 "--execute",
                 "--confirm-delete",
                 "perfeng-local",
-                endpoint='"unix:///var/run/docker.sock"',
+                endpoint=LOCAL,
             ),
             0,
         )
@@ -96,9 +108,7 @@ esac
     def test_ensure_rechecks_before_health_inventory(self) -> None:
         self.config.parent.mkdir()
         self.config.write_text("owned")
-        self.assertEqual(
-            self.invoke("ensure", "--execute", endpoint='"unix:///var/run/docker.sock"'), 1
-        )
+        self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 1)
         self.assertEqual(
             self.log.read_text().splitlines(), [INSPECT, INVENTORY, "kind version", INSPECT]
         )
@@ -110,3 +120,42 @@ esac
                 self.assertEqual(self.invoke(action), 0)
                 self.assertEqual(self.log.read_text(), "")
                 self.assertFalse(self.config.parent.exists())
+
+    def assert_missing_client(self, action: str) -> None:
+        (self.root / "fresh").touch()
+        (self.root / "kubectl").unlink()
+        self.assertEqual(self.invoke(action, "--execute", endpoint=LOCAL), 1)
+        self.assertFalse(self.config.parent.exists())
+        self.assertNotIn("kind create", self.log.read_text())
+        self.assertIn("Install kubectl", self.output)
+        self.assertIn("PATH", self.output)
+
+    def test_up_requires_kubectl_before_reservation(self) -> None:
+        self.assert_missing_client("up")
+
+    def test_fresh_ensure_requires_kubectl_before_reservation(self) -> None:
+        self.assert_missing_client("ensure")
+
+    def test_broken_client_reports_local_remedy_before_creation(self) -> None:
+        (self.root / "fresh").touch()
+        (self.root / "broken").touch()
+        self.assertEqual(self.invoke("up", "--execute", endpoint=LOCAL), 1)
+        self.assertEqual(self.log.read_text().splitlines()[-1], CLIENT)
+        self.assertFalse(self.config.parent.exists())
+        self.assertIn("kubectl version --client", self.output)
+        self.assertNotIn("inspect the local cluster", self.output)
+
+    def test_fresh_ensure_checks_client_before_reserving_then_waits(self) -> None:
+        (self.root / "fresh").touch()
+        self.assertEqual(self.invoke("ensure", "--execute", endpoint=LOCAL), 0, self.output)
+        calls = self.log.read_text().splitlines()
+        self.assertEqual(
+            calls[:7],
+            [INSPECT, INVENTORY, "kind version", INSPECT, INVENTORY, CLIENT, "docker info"],
+        )
+        self.assertTrue(calls[7].startswith("kind create cluster --name perfeng-local "))
+        self.assertEqual(calls[8], "kind get kubeconfig --name perfeng-local")
+        self.assertIn(
+            f"kubectl --kubeconfig {self.config} --context kind-perfeng-local wait ", calls[9]
+        )
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)

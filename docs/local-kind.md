@@ -116,6 +116,12 @@ the selected Docker context. This includes both the initial `ensure` lookup
 and the action it selects. If refused, clear any remote `DOCKER_HOST` override
 and select a local socket context before retrying. Preview skips both checks.
 
+For `up` and a fresh `ensure`, the provider runs `kubectl version --client`
+before creating the state directory, reserving the dedicated kubeconfig or
+starting nodes. If the check fails, install kubectl or correct `PATH`, run
+the same client command locally and retry. This check needs no cluster
+credentials and leaves no reservation to clean up.
+
 Live commands reject redirected state, remote Docker endpoints, the wrong kind
 version, incomplete or foreign identities, unhealthy nodes and timeouts. A
 failed creation is retained for inspection and is never automatically deleted.

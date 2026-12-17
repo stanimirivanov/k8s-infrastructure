@@ -29,3 +29,17 @@ class LocalKind:
         """Recheck the current selection on every inventory, including after ensure."""
         self.verify_local_docker()
         return self.run(["kind", "get", "clusters"]).splitlines()
+
+    def check_creation_tools(self) -> None:
+        """Check the local client and engine before reserving cluster state."""
+        try:
+            self.run(["kubectl", "version", "--client"])
+        except FileNotFoundError:
+            raise ValueError(
+                "Install kubectl and ensure it is on PATH before creating a cluster"
+            ) from None
+        except (OSError, ValueError):
+            raise ValueError(
+                "Check that 'kubectl version --client' works before creating a cluster"
+            ) from None
+        self.run(["docker", "info"])

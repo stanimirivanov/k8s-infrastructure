@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as directory:
 check_exports(cli, {"main", "rehearsal"})
 check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
 check_exports(provider, {"contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl", "LocalKind"})
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 import os
 with patch.dict(os.environ, {"DOCKER_HOST": ""}):
     for host in ("ssh://remote", "tcp://remote:2376", None):
@@ -99,6 +99,19 @@ with patch.dict(os.environ, {"DOCKER_HOST": ""}):
             raise AssertionError("Unsafe inventory accepted")
     responses = iter(['"unix:///var/run/docker.sock"', 'one\\ntwo\\n'])
     assert provider.LocalKind(lambda args: next(responses)).clusters() == ["one", "two"]
+client = ["kubectl", "version", "--client"]
+runner = Mock(return_value="")
+provider.LocalKind(runner).check_creation_tools()
+assert runner.call_args_list == [call(client), call(["docker", "info"])]
+for error, remedy in ((FileNotFoundError(), "Install kubectl"), (ValueError("private"), "kubectl version --client")):
+    runner = Mock(side_effect=error)
+    try:
+        provider.LocalKind(runner).check_creation_tools()
+    except ValueError as exc:
+        assert remedy in str(exc) and "private" not in str(exc)
+        runner.assert_called_once_with(client)
+    else:
+        raise AssertionError("Creation accepted an unavailable kubectl")
 from k8s_infrastructure_provider import runtime
 check_exports(runtime, {"CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
