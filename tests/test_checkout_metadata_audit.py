@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 
 from tests.test_kind_just import RegisteredKindFixture
 
@@ -22,23 +23,15 @@ class CheckoutAuditTest(RegisteredKindFixture):
         result = self.register("native", target, environment, candidate)
         self.assertEqual(result.returncode, 0, result.stderr)
         registration = json.loads((self.registrations / f"{target}.json").read_bytes())
-        script = """
-        set -euo pipefail
-        source clusters/local-kind/registered-kind/lib/registration.sh
-        source clusters/local-kind/registered-kind/lib/plans.sh
-        PROVIDER=$PWD ENVIRONMENT=$1 TARGET=$2 DECLARATION_PATH=targets/sandbox.json
-        PLAN_ROOT=/private BINDING_SHA256=123 OPERATION=plan INTENT=create
-        ENV_REVISION=$(clean_revision)
-        read_reviewed_inputs
-        echo "$QUALIFICATION"
-        profile_variables | jq -c .
-        echo "${AUDIT_POLICY:-null}"
-        """
-        run = self.command("bash", "-c", script, "--", str(environment), target, cwd=self.provider)
+        run = self.plan("native", target, environment)
         self.assertEqual(run.returncode, 0, run.stderr)
-        rows = [json.loads(row) for row in run.stdout.splitlines()]
-        self.assertEqual(rows[0], registration["qualification"])
-        return rows
+        folder = Path(run.stdout.strip()).parent
+        policy = folder / "audit-policy.json"
+        return (
+            registration["qualification"],
+            json.loads((folder / "target.auto.tfvars.json").read_bytes()),
+            json.loads(policy.read_bytes()) if policy.exists() else None,
+        )
 
     def test_opt_in_binds_metadata_only_to_plan_and_registration(self):
         off, variables, policy = self.selected(False)
@@ -49,7 +42,10 @@ class CheckoutAuditTest(RegisteredKindFixture):
         encoded = json.dumps(policy, sort_keys=True, separators=(",", ":")) + "\n"
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         self.assertEqual(on["auditPolicySha256"], digest)
-        self.assertEqual(variables["audit_policy_path"], f"/private/audit-policy.{digest}.json")
+        self.assertEqual(
+            variables["audit_policy_path"],
+            str(self.registrations / ".plans/audited/sandbox" / f"audit-policy.{digest}.json"),
+        )
         metadata, fallback = policy["rules"]
         self.assertEqual(metadata["level"], "Metadata")
         self.assertEqual(

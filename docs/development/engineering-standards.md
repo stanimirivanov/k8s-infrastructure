@@ -53,15 +53,15 @@ qualification package and engineering checks in `harness/`. Use the
 binding. Put optional task dispatch outside `clusters/`. Do not recreate
 the removed implementation in `scripts/`, Just or runbook fences.
 
-The [eight frozen paths](../../harness/cluster_tree.py) under
+The [seven frozen paths](../../harness/cluster_tree.py) under
 `clusters/local-kind/registered-kind/` serve existing direct and Just
 callers. Their contents must match the comparison base until retirement.
 The schema remains declarative input.
 
 | Temporary exception | Exit condition in the [#248 queue](https://github.com/stanimirivanov/k8s-infrastructure/issues/248) |
 | --- | --- |
-| `lib/registration.sh` | The #322 adapter forwards to registered operations. Remove the Bash lock holders and remaining state checks with their #323–#325 callers. |
-| `lib/plans.sh`, `lib/apply.sh`, `lib/teardown.sh` | #323 and #324 prove exact approvals, encrypted retirement and recovery through the packaged paths. |
+| `lib/registration.sh` | The #322 adapter forwards to registered operations. Remove the Bash lock holders and identity adapters with their #324–#325 callers. |
+| `lib/plans.sh`, `lib/teardown.sh` | #324 moves encrypted retirement to the shared plan package. Remove remaining qualification adapters with their callers by #326. |
 | `lib/argocd.sh` | #325 reuses #278 and proves ownership, rollout, empty diff and UID parity. |
 | `run.sh`, `adapter.just`, `mod.just` | #326 proves direct, alias, recipe and pinned caller parity, moves dispatch out and deletes remaining libraries. #327 removes the exception mechanism before #305. |
 

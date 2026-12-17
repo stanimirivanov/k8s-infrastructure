@@ -51,7 +51,9 @@ registered() {
     refuse 'Declaration validator unavailable. Run make bootstrap in the provider checkout.'
   [[ -f "$PROVIDER/src/__init__.py" && -f "$PROVIDER/src/k8s_infrastructure_provider/__init__.py" ]] ||
     refuse 'Restore the reviewed provider package in this checkout.'
-  timeout --kill-after=5s 120s "$PROVIDER/.venv/bin/python" -I -B -c '
+  local -a runner=(timeout --kill-after=5s 120s)
+  case "$1" in plan|apply|verify) runner=(exec) ;; esac
+  "${runner[@]}" "$PROVIDER/.venv/bin/python" -I -B -c '
 import runpy, sys
 sys.path.insert(0, sys.argv[1])
 runpy.run_module("src.k8s_infrastructure_provider.registered", run_name="__main__")
@@ -87,7 +89,6 @@ stage_blob() {
 
 # Keep the plan and recovery callers on the same reservation policy.
 clean_revision() { registered revision "$ENVIRONMENT"; }
-record_paths() { registered paths <<< "$1"; }
 observe_daemon() { registered daemon "$1"; }
 load_registration() { registered load "$REGISTRY" "$ENVIRONMENT" "$1" "$2"; }
 
@@ -122,35 +123,8 @@ check_daemon() {
     refuse 'Docker daemon ID differs from the registration.'
 }
 
-# Require a fresh create target, allowing the lock held by this invocation.
-# Globals: Reads INPUT and LOCK. Node checks use CLUSTER and DOCKER_HOST.
-# Arguments: None.
-# Outputs: Diagnostics on STDERR.
-# Returns: 0 when private paths and nodes are vacant. Exits 1 on refusal.
-check_vacancy() {
-  local path reserved
-  reserved=$(record_paths "$INPUT")
-  while IFS= read -r path; do
-    [[ "$path" == "$LOCK" ]] || ! path_exists "$path" ||
-      refuse 'A create plan requires vacant state, kubeconfig and backend sidecar paths.'
-  done <<< "$reserved"
-  check_nodes_absent 'The reserved kind name is already in use.'
-}
-
-# Check Docker labels and exact names so a missing label cannot hide a conflict.
-# Globals: Reads CLUSTER and DOCKER_HOST.
-# Arguments: $1 is the diagnostic for an occupied name.
-# Outputs: Diagnostics on STDERR.
-# Returns: 0 when both searches are empty. Exits 1 on refusal.
-check_nodes_absent() {
-  local filter containers roles='control-plane|worker'
-  if [[ "$PROFILE" == kind-perfeng-checkout ]]; then roles+='|worker2'; fi
-  for filter in "label=io.x-k8s.kind.cluster=$CLUSTER" "name=^/$CLUSTER-($roles)$"; do
-    containers=$(timeout --kill-after=5s 15s docker --host "$DOCKER_HOST" ps -a \
-      --filter "$filter" --format '{{.Names}}') || refuse 'Could not verify Docker node absence.'
-    [[ -z "$containers" ]] || refuse "$1"
-  done
-}
+# Share node selectors with the create vacancy check.
+check_nodes_absent() { registered absent "$PROFILE" "$1" <<< "$INPUT"; }
 
 # Bind kubectl to the selected kubeconfig and context in an isolated environment.
 # Globals: Reads PATH, RUNTIME, and CONTEXT.
@@ -164,70 +138,10 @@ run_kubectl() {
     kubectl --kubeconfig "$config" --context "$CONTEXT" "$@"
 }
 
-# Project a dedicated kubeconfig to its validated loopback endpoint and CA.
-# Globals: Reads CONTEXT. The kubectl wrapper uses PATH and RUNTIME.
-# Arguments: $1 is a kubeconfig path or /dev/stdin.
-# Outputs: Identity JSON on STDOUT. Parser diagnostics on STDERR.
-# Returns: 0 if the context and TLS identity are valid, nonzero otherwise.
-config_identity() {
-  run_kubectl 15s "$1" config view --minify --raw -o json 2>/dev/null |
-    registered config "$CONTEXT"
-}
-
-# Read attributes only for the expected single baseline instance.
-# Globals: Reads STATE, CLUSTER, and PROVIDER_ADDRESS.
-# Arguments: None.
-# Outputs: Private attributes JSON, including kubeconfig, on STDOUT for internal capture.
-# Returns: 0 on success. Exits 1 if the state identity differs.
-state_attributes() {
-  private_file "$STATE"
-  jq -ce --arg cluster "$CLUSTER" --arg provider "provider[\"$PROVIDER_ADDRESS\"]" '
-    select(.resources | type == "array" and length == 1) | .resources[0]
-    | select(.mode == "managed" and .type == "kind_cluster" and .name == "baseline"
-             and .module == null and .provider == $provider and (.instances | length == 1))
-    | .instances[0] | select(.index_key == null and .deposed == null and .attributes.name == $cluster)
-    | .attributes | select(.kubeconfig | strings | length > 0)
-  ' "$STATE" || refuse 'The registered state must contain only the expected baseline kind cluster.'
-}
-
-# Match the dedicated kubeconfig's endpoint and CA to the state-bound identity.
-# Globals: Uses CONTEXT, PATH, and RUNTIME through config_identity.
-# Arguments: $1 is private state attributes JSON and $2 is the dedicated kubeconfig path.
-# Outputs: Diagnostics on STDERR.
-# Returns: 0 on match. Exits nonzero on refusal or invalid input.
-check_config() {
-  local attributes=$1 config=$2 state_config dedicated endpoint
-  endpoint=$(jq -er '.endpoint | strings' <<< "$attributes")
-  state_config=$(jq -er .kubeconfig <<< "$attributes" | config_identity /dev/stdin) &&
-    dedicated=$(config_identity "$config") &&
-    [[ "$state_config" == "$dedicated" && "$(jq -r .server <<< "$dedicated")" == "$endpoint" ]] ||
-    refuse 'The dedicated kubeconfig context, endpoint or CA differs from the registered state.'
-}
-
-# Read the live kube-system namespace UID through the dedicated kubeconfig.
-# Globals: Reads KUBECONFIG_PATH. The kubectl wrapper uses CONTEXT, PATH, and RUNTIME.
-# Arguments: None.
-# Outputs: UID on STDOUT. Diagnostics on STDERR.
-# Returns: 0 on success. Exits 1 if the UID is unavailable or invalid.
-live_uid() {
-  registered uid "$KUBECONFIG_PATH" "$CONTEXT" "$RUNTIME" "$EXPECTED_UID"
-}
-
-check_uid() { live_uid >/dev/null; }
-
-# Require the registered UID, daemon, state, and kubeconfig to agree.
-# Globals: Reads EXPECTED_UID and KUBECONFIG_PATH. Delegates daemon and state checks.
-# Arguments: None.
-# Outputs: Diagnostics on STDERR.
-# Returns: 0 on match. Exits nonzero if any check fails.
+# The caller holds FD 9 through daemon, state, kubeconfig and UID checks.
 check_managed_identity() {
-  local attributes
-  [[ -n "$EXPECTED_UID" ]] || refuse 'This operation requires a registered live kube-system UID.'
   check_daemon
-  attributes=$(state_attributes)
-  private_file "$KUBECONFIG_PATH"
-  check_config "$attributes" "$KUBECONFIG_PATH"
-  check_uid
+  registered managed "$RUNTIME" <<< "$INPUT"
 }
 
 # Acquire the registered target lock and recheck the binding under that lock.
@@ -246,7 +160,7 @@ lock_target() {
     refuse 'The registered environment checkout path is unavailable or redirected.'
   outside_checkouts "$REGISTRY"
   INPUT=$(load_registration "$REGISTRATION" "$TARGET")
-  if [[ ( "$OPERATION" == plan || "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ) &&
+  if [[ ( "$OPERATION" == plan-destroy || "$OPERATION" == bootstrap || "$OPERATION" == collect-audit || "$OPERATION" == delegation ) &&
       "$(realpath -e -- "$1")" != "$ENVIRONMENT" ]]; then
     refuse 'Use the environment checkout originally selected for this registration.'
   fi
@@ -260,9 +174,6 @@ lock_target() {
   KUBECONFIG_PATH=$(jq -r .kubeconfig <<< "$INPUT")
   CONTEXT=$(jq -r .context <<< "$INPUT")
   EXPECTED_UID=$(jq -r '.kubeSystemUid // empty' <<< "$INPUT")
-  if [[ ( "$OPERATION" == plan || "$OPERATION" == apply ) && -n "$EXPECTED_UID" ]]; then
-    refuse 'The reserved cluster already has a registered UID. Use verify with its applied plan.'
-  fi
 }
 
 # Take the Docker endpoint and declaration from the validated target record.
@@ -313,7 +224,7 @@ read_reviewed_inputs() {
     AUDIT_POLICY_PATH="$PLAN_ROOT/audit-policy.$AUDIT_POLICY_SHA256.json"
   fi
   case "$OPERATION" in
-    plan|plan-destroy|bootstrap|collect-audit|delegation)
+    plan-destroy|bootstrap|collect-audit|delegation)
       [[ "$(clean_revision)" == "$ENV_REVISION" ]] || refuse 'The environment changed while staging its inputs.' ;;
   esac
 }

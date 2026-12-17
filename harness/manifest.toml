@@ -324,7 +324,6 @@ _kind = "operational"
 "readback / Verify private manifest and marker by digest" = { kind = "operational", command = "set -euo pipefail", sha256 = "2f99b11dbd2f7d30407d1d73c4a540c1ce7911f6cea8e749738075c81b7188f5" }
 
 [inventory.shell]
-"clusters/local-kind/registered-kind/lib/apply.sh" = "registered-kind"
 "clusters/local-kind/registered-kind/lib/argocd.sh" = "registered-kind"
 "clusters/local-kind/registered-kind/lib/plans.sh" = "registered-kind"
 "clusters/local-kind/registered-kind/lib/registration.sh" = "registered-kind"
