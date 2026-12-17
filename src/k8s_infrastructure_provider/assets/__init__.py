@@ -12,8 +12,8 @@ from ._manifests import (
     parse_delegated_asset,
     validate_network_pins,
     verify_network_asset,
+    verify_publisher_pin,
 )
-from ._publisher import verify_publisher_pin
 from ._transport import DownloadError, Failure, failure_evidence, fetch_assets
 from ._workflows import download_manifest, validate_manifest, validate_selection
 

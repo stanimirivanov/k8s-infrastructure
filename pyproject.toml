@@ -71,6 +71,11 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 
+[tool.mypy]
+python_version = "3.12"
+strict = true
+enable_error_code = ["ignore-without-code"]
+
 [tool.ty.src]
 include = ["harness", "scripts", "tests"]
 
@@ -91,10 +96,68 @@ forbidden_modules = ["k8s_infrastructure_qualification"]
 name = "Installed packages are independent of checkout adapters and engineering code"
 type = "forbidden"
 source_modules = ["k8s_infrastructure_provider", "k8s_infrastructure_qualification"]
-forbidden_modules = ["harness", "scripts", "tests"]
+forbidden_modules = ["harness", "scripts", "tests", "src"]
 
 [[tool.importlinter.contracts]]
 name = "Enter asset operations through the public package"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.assets.*"]
 allowed_importers = ["k8s_infrastructure_provider.assets"]
+
+[[tool.importlinter.contracts]]
+name = "Only the provider facade exports object and readiness implementations"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider._objects", "k8s_infrastructure_provider._readiness"]
+allowed_importers = ["k8s_infrastructure_provider"]
+as_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Enter declarations through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.declarations.*"]
+allowed_importers = ["k8s_infrastructure_provider.declarations"]
+
+[[tool.importlinter.contracts]]
+name = "Enter sources through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.sources.*"]
+allowed_importers = ["k8s_infrastructure_provider.sources"]
+
+[[tool.importlinter.contracts]]
+name = "Enter qualification through the public package"
+type = "protected"
+protected_modules = ["k8s_infrastructure_qualification._jobs"]
+allowed_importers = ["k8s_infrastructure_qualification"]
+as_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Offline policy and injected runners cannot acquire process or network adapters"
+type = "forbidden"
+source_modules = [
+    "k8s_infrastructure_provider._objects",
+    "k8s_infrastructure_provider._readiness",
+    "k8s_infrastructure_provider.declarations",
+    "k8s_infrastructure_provider.sources",
+    "k8s_infrastructure_provider.assets._publisher",
+    "k8s_infrastructure_qualification._jobs",
+]
+forbidden_modules = [
+    "k8s_infrastructure_provider.assets._transport",
+    "k8s_infrastructure_provider.assets._workers",
+    "k8s_infrastructure_provider.assets._kustomize",
+    "subprocess", "socket", "http", "urllib", "requests", "httpx", "asyncio",
+]
+
+[[tool.importlinter.contracts]]
+name = "The assets facade exposes checkout dispatch"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.assets._compat"]
+allowed_importers = ["k8s_infrastructure_provider.assets"]
+as_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Only checkout dispatch composes asset workers"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.assets._workers"]
+allowed_importers = ["k8s_infrastructure_provider.assets._compat"]
+as_packages = false

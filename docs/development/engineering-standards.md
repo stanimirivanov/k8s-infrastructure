@@ -146,6 +146,26 @@ For each acceptance criterion provide a command, observed result and remaining
 limitation. Report deleted duplication separately from moved code. A smaller
 diff alone cannot establish equivalence.
 
+### Installed Python quality gate
+
+Run `make package-check` for the maintained packages and `make verify` for
+the full offline gate. Follow the [Deploy reference](https://github.com/stanimirivanov/perfeng-deploy/blob/838b6de33f16fd0a3149d808642481bf68f8a20a/pyproject.toml)
+for Python 3.12 strict mypy, Ruff preview rules and formatting, McCabe
+complexity at most 10, at most 30 statements and cognitive complexity at
+most 15 per function. Keep this repository's 100-column formatter and
+existing repository-wide lint rules so unmigrated code keeps its checks.
+Use strict mypy once on both unpacked wheel packages. Keep ty scoped to
+`harness/`, `scripts/` and `tests/`. Avoid placeholder exclusions, blanket
+suppressions, ignored import edges and relaxed thresholds. A necessary
+line-level exception must identify its rule and explain the safety boundary.
+
+For each new package, declare its exports, protect the implementation in
+`tool.importlinter.contracts` and add a forbidden import fixture. Classify
+offline policy explicitly. Inject runners or use an adapter for external
+work. Dispatch may compose adapters. Keep imports pointing from dispatch
+to operations and from operations to policy. Add CLI contracts with the
+first installed CLI in #271. See the [extension procedure](harness.md#verify-a-python-migration).
+
 ## Python and command design
 
 - Use Python from `.python-version`, exact dependencies from `uv.lock`, Ruff
