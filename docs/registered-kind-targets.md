@@ -27,7 +27,10 @@ The environment owns the declaration and can share a provider pin among its
 targets. Commit one JSON object per file, such as `targets/sandbox.json`.
 The provider checkout supplies the [version 1 declaration schema](../clusters/local-kind/registered-kind/declaration-v1.schema.json)
 for all three profiles. Existing declarations select their profile through
-`profile`. The launcher selects the schema from the provider checkout. Its
+`profile`. Before it can read the provider pin, the launcher uses the
+validator and schema from its own checkout. Restore missing files from
+that revision and run `make bootstrap` there for missing dependencies.
+An installed provider elsewhere cannot replace either input. Schema
 references resolve locally, so the same schema works in offline editors and
 consumer checks. Registration also enforces audit and reserved identity
 relationships, the disposable policy, and the reviewed source pin.

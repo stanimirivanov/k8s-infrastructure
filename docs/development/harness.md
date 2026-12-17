@@ -122,6 +122,19 @@ Keep the original checkout, selection, private state and receipts for
 recovery. Never edit a receipt to adopt a different revision. Follow the
 [pinned replay](provider-consumer-pin-qualification.md) before proposing a pin.
 
+### Registered declaration contract
+
+`make package-check` runs the three runbook profiles and refusal cases
+through `k8s_infrastructure_provider.declarations.validate_declaration`
+in editable and wheel installs. Pass the selected local schema as
+`schema=path`. Successful validation returns the original bytes. Refusals
+raise `DeclarationError`. The core wheel reports missing dependencies,
+and the `registered-declarations` extra enables offline validation.
+The schema stays in the launcher checkout. Both installs also exercise
+[preflight](registered-kind-lifecycle.md#follow-an-operation) without
+each required file. The #314 sprawl allowance covers only that dispatch
+change in `lib/registration.sh` until #322.
+
 ### Installed asset contract
 
 Import supported operations from `k8s_infrastructure_provider.assets`.

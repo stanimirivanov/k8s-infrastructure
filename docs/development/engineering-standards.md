@@ -53,14 +53,13 @@ qualification package and engineering checks in `harness/`. Use the
 binding. Put optional task dispatch outside `clusters/`. Do not recreate
 the removed implementation in `scripts/`, Just or runbook fences.
 
-The [nine frozen paths](../../harness/cluster_tree.py) under
+The [eight frozen paths](../../harness/cluster_tree.py) under
 `clusters/local-kind/registered-kind/` serve existing direct and Just
 callers. Their contents must match the comparison base until retirement.
 The schema remains declarative input.
 
 | Temporary exception | Exit condition in the [#248 queue](https://github.com/stanimirivanov/k8s-infrastructure/issues/248) |
 | --- | --- |
-| `lib/validate_declaration.py` | #266 binds selected sources and #314 replaces the worker with installed validation. |
 | `lib/registration.sh` | #322 migrates registration, locking and identity. Remove remaining helpers as callers migrate. |
 | `lib/plans.sh`, `lib/apply.sh`, `lib/teardown.sh` | #323 and #324 prove exact approvals, encrypted retirement and recovery through the packaged paths. |
 | `lib/argocd.sh` | #325 reuses #278 and proves ownership, rollout, empty diff and UID parity. |
