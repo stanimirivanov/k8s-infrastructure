@@ -88,15 +88,44 @@ a lowest-common-denominator Terraform module.
 
 ## Development
 
-Prerequisites:
+Run `make doctor` from the checkout root before bootstrap. It checks Git,
+GNU Make, **uv 0.12.5**, Python 3.12, Helm v4.1.4 and kubectl v1.35.0
+(with Kustomize v5.7.1). The check is offline and needs no project
+environment or cluster credentials. Use a host `python3` with the standard
+library (3.12 or newer) to run the harness.
 
-- Python 3.12;
-- [uv](https://docs.astral.sh/uv/);
-- GNU Make for the convenience command surface.
-- Helm v4.1.4 for offline resource-metrics linting and rendering.
-- kubectl v1.35.0 on PATH for [database](docs/database-and-storage.md#controller-overlays) and [delegated Argo](docs/delegated-argo.md#offline-controller-rendering) overlays.
+### Local setup on Linux AMD64
 
-Install the locked development environment and run the offline inner loop:
+Start with Git, GNU Make, `python3` with venv and pip, curl, tar and
+sha256sum. If the tools already match, skip the downloads. Otherwise run
+these commands once in a fresh checkout. They install into ignored
+`.local/` directories and leave system tools unchanged.
+
+```sh
+python3 -m venv .local/toolchain
+.local/toolchain/bin/python -m pip install 'uv==0.12.5'
+mkdir -m 700 .local/renderers
+python3 -m harness hosted-stage kubectl "$PWD/.local/renderers"
+curl -fsSL https://get.helm.sh/helm-v4.1.4-linux-amd64.tar.gz -o .local/helm.tar.gz
+echo '70b2c30a19da4db264dfd68c8a3664e05093a361cefd89572ffb36f8abfa3d09  .local/helm.tar.gz' | sha256sum -c - &&
+  tar -xzf .local/helm.tar.gz -C .local/renderers --strip-components=1 linux-amd64/helm
+```
+
+In each new shell, put those tools first on PATH and check the versions.
+
+```sh
+export PATH="$PWD/.local/toolchain/bin:$PWD/.local/renderers:$PATH"
+make doctor
+```
+
+If Python 3.12 is missing, run `uv python install 3.12` with the pinned uv
+and repeat `make doctor`. Other platforms need the same tool versions for
+[database](docs/database-and-storage.md#controller-overlays) and
+[delegated Argo](docs/delegated-argo.md#offline-controller-rendering)
+overlays and offline resource-metrics rendering.
+
+Once doctor passes, install the locked environment (may need downloads)
+and run the offline checks.
 
 ```sh
 make bootstrap

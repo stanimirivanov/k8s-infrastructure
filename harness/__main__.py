@@ -33,6 +33,7 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(prog="python -m harness", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="check the local toolchain before bootstrap")
     commands.add_parser("list", help="list registered checks and their stages")
     explain = commands.add_parser("explain", help="describe a check without running it")
     explain.add_argument("check")
@@ -57,6 +58,10 @@ def main() -> int:
         help="override the default download limit for kind, kubectl or baseline-argocd",
     )
     args = parser.parse_args()
+    if args.command == "doctor":
+        from .doctor import run_doctor
+
+        return run_doctor()
     if args.command == "hosted-stage":
         if args.download_timeout is not None and args.fixture not in ARTIFACT_FIXTURES:
             stage_fixture.error("--download-timeout requires kind, kubectl or baseline-argocd")

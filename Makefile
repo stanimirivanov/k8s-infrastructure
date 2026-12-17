@@ -34,11 +34,8 @@ bootstrap:
 	uv sync --locked --no-install-project
 
 doctor:
-	@git --version
-	@kubectl version --client
-	@uv --version
-	@$(UV_RUN) python --version
-	@$(MAKE) --version
+	@echo "GNU Make $(MAKE_VERSION)"
+	@python3 -B -S -m harness doctor
 
 fmt:
 	$(UV_RUN) ruff format .

@@ -62,9 +62,11 @@ registry, GitHub and other mutations MUST remain within scope and authority.
 
 ## Verification and constrained environments
 
-Bootstrap the locked environment, then run the offline repository checks:
+Follow the [local setup](README.md#development) for uv 0.12.5 and the pinned
+renderers. Check prerequisites before creating the locked environment.
 
 ```sh
+make doctor
 make bootstrap
 make verify
 ```
