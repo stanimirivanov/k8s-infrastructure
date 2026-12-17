@@ -299,8 +299,8 @@ def execute(action: str, root: Path = ROOT, confirmation: str | None = None) -> 
             raise ValueError(
                 "Cluster or kubeconfig already exists; startup never deletes or adopts it"
             )
-        print("Checking local Docker engine...", flush=True)
-        run(["docker", "info"])
+        print("Checking kubectl and the local Docker engine...", flush=True)
+        LocalKind(run).check_creation_tools()
         config.parent.mkdir(mode=0o700, exist_ok=True)
         # Reserve the dedicated file before kind can write to it.
         with config.open("x", encoding="utf-8"):
