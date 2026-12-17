@@ -44,14 +44,29 @@ class Failure(Enum):
     DATABASE_DOCUMENT = "Invalid database resource documents"
     RELEASE_SIZE = "Asset release declaration exceeds its byte limit"
     RELEASE_JSON = "Invalid asset release JSON"
+    DOCUMENT = "Invalid asset resource documents"
+    INVENTORY = "Unexpected asset resource inventory"
+
+
+# Preserve the original transfer process statuses independently of enum order.
+_TRANSFER_STATUS = {
+    Failure.URL: 10,
+    Failure.REDIRECT: 11,
+    Failure.NETWORK: 12,
+    Failure.TIMEOUT: 13,
+    Failure.SIZE: 14,
+    Failure.DIGEST: 15,
+    Failure.WORKER: 16,
+}
+_TRANSFER_REASON = {status: reason for reason, status in _TRANSFER_STATUS.items()}
 
 
 class DownloadError(ValueError):
     """Expose the failure category without response data or signed URLs."""
 
-    def __init__(self, failure: Failure) -> None:
+    def __init__(self, failure: Failure, *, message: str | None = None) -> None:
         """Record a reason that is safe to show to operators."""
-        super().__init__(failure.value)
+        super().__init__(message or failure.value)
         self.failure = failure
 
 
@@ -156,9 +171,7 @@ def _fetch(
     except OSError:
         raise DownloadError(Failure.WORKER) from None
     if process.returncode:
-        index = process.returncode - 10
-        failures = list(Failure)
-        raise DownloadError(failures[index] if 0 <= index < len(failures) else Failure.WORKER)
+        raise DownloadError(_TRANSFER_REASON.get(process.returncode, Failure.WORKER))
     # Python startup hooks can write to the same pipe as the asset.
     # Check the bytes the parser will receive, even after worker success.
     if len(process.stdout) > limit:
@@ -192,22 +205,49 @@ def fetch_assets(
         return list(pool.map(fetch, requests))
 
 
+def worker_report(reason: Failure) -> bytes:
+    """Frame a single stable reason on the supervised diagnostic stream."""
+    return f"asset-v1:{reason.name.lower()}\n".encode()
+
+
+_REPORTS = {worker_report(reason): reason for reason in Failure}
+_LEGACY_REPORTS = {f"{reason.value}\n".encode(): reason for reason in Failure}
+
+
 class AssetWorkerError(subprocess.CalledProcessError):
     """Preserve worker command failure details and expose a safe diagnosis."""
 
-    @property
-    def failure(self) -> Failure | None:
-        """Recognize only a complete diagnostic emitted by the transfer worker."""
-        return next((f for f in Failure if self.stderr == f"{f.value}\n".encode()), None)
+    def __init__(
+        self,
+        returncode: int,
+        cmd: list[str],
+        output: bytes | None = None,
+        stderr: bytes | None = None,
+    ) -> None:
+        """Decode supervised reports and retain exact legacy launcher diagnostics."""
+        self.failure: Failure | None = None
+        if returncode == 1 and stderr is not None:
+            self.failure = _REPORTS.get(stderr) or _LEGACY_REPORTS.get(stderr)
+            if self.failure:
+                stderr = f"{self.failure.value}\n".encode()
+        super().__init__(returncode, cmd, output, stderr)
 
     def __str__(self) -> str:
         """Report known transport errors without exposing worker output."""
-        reason = self.failure
-        return reason.value if reason else super().__str__()
+        return (self.failure or Failure.WORKER).value
 
 
-def failure_evidence(error: DownloadError | AssetWorkerError, phase: str) -> dict[str, object]:
+def failure_evidence(
+    error: DownloadError | AssetWorkerError | TimeoutError | subprocess.TimeoutExpired, phase: str
+) -> dict[str, object]:
     """Retain a fixed reason without serializing worker output or URLs."""
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        if (
+            not isinstance(error.__cause__, DownloadError)
+            or error.__cause__.failure is not Failure.TIMEOUT
+        ):
+            return {"category": "timeout", "phase": phase, "timedOut": True}
+        error = error.__cause__
     fields: dict[str, object] = {"category": "dependency-failure", "phase": phase}
     if isinstance(error, AssetWorkerError):
         fields["exitCode"] = error.returncode
@@ -224,7 +264,7 @@ def _main() -> int:
     try:
         sys.stdout.buffer.write(transfer(url, digest, limit))
     except DownloadError as error:
-        return 10 + list(Failure).index(error.failure)
+        return _TRANSFER_STATUS[error.failure]
     return 0
 
 

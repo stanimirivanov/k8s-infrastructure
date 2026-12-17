@@ -28,11 +28,11 @@ def evidence(error: BaseException, phase: str, category: str = "internal-defect"
     result = {"category": category, "phase": phase}
     if isinstance(error, IdentityMismatch):
         result["category"] = "identity-mismatch"
-    elif isinstance(error, (DownloadError, compat.AssetWorkerError)):
-        return failure_evidence(error, phase)
-    elif isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) or (
-        isinstance(error, CommandFailure) and error.timed_out
+    elif isinstance(
+        error, (DownloadError, compat.AssetWorkerError, TimeoutError, subprocess.TimeoutExpired)
     ):
+        return failure_evidence(error, phase)
+    elif isinstance(error, CommandFailure) and error.timed_out:
         result.update(category="timeout", timedOut=True)
     elif isinstance(error, (CommandFailure, subprocess.CalledProcessError)):
         result.update(

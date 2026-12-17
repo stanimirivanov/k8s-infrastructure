@@ -31,6 +31,8 @@ def _open(self, fullurl, data=None, timeout=None):
     mode = os.environ.get("ASSET_HTTP_MODE")
     if mode:
         (root / f"started-{os.getpid()}").touch()
+    if mode == "timeout":
+        raise TimeoutError("private upstream detail")
     if mode == "blocked":
         time.sleep(60)
     data = (root / hashlib.sha256(fullurl.encode()).hexdigest()).read_bytes()

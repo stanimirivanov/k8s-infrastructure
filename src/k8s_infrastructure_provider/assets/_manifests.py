@@ -33,16 +33,33 @@ def _sources(assets: Iterable[Asset]) -> Iterable[tuple[str, str]]:
     return ((asset["url"], asset["sha256"]) for asset in assets)
 
 
-def _load_documents(data: bytes | str) -> list[Manifest]:
-    # The pinned CRDs are large, so use the native safe loader when available.
-    return list(yaml.load_all(data, Loader=_SAFE_LOADER))
+class _InvalidYaml(DownloadError, yaml.YAMLError):
+    """Keep YAML exception handlers working without exposing the source line."""
+
+
+def _load_documents(
+    data: bytes, reason: Failure = Failure.DOCUMENT, *, message: str | None = None
+) -> list[Manifest]:
+    # Never propagate loader diagnostics containing source lines or values.
+    try:
+        documents = list(yaml.load_all(data, Loader=_SAFE_LOADER))
+    except yaml.YAMLError:
+        raise _InvalidYaml(reason, message=message) from None
+    except (ValueError, OverflowError, TypeError):
+        raise DownloadError(reason, message=message) from None
+    if not documents or not all(isinstance(item, dict) for item in documents):
+        raise DownloadError(reason, message=message)
+    return documents
 
 
 def _verify_manifest(
     data: bytes, asset: Asset, capability: str, limit: int = MANIFEST_MAX_BYTES
 ) -> None:
-    if len(data) > limit or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError(f"{capability} asset size or SHA-256 mismatch")
+    message = f"{capability} asset size or SHA-256 mismatch"
+    if len(data) > limit:
+        raise DownloadError(Failure.SIZE, message=message)
+    if hashlib.sha256(data).hexdigest() != asset["sha256"]:
+        raise DownloadError(Failure.DIGEST, message=message)
 
 
 def verify_network_asset(data: bytes, asset: Asset) -> bytes:
@@ -64,13 +81,7 @@ def _publishers(pins: Sequence[Asset], *, quiet: bool = False) -> None:
 
 def _database_documents(data: bytes) -> list[Manifest]:
     """Admit complete, named resource documents in their original order."""
-    try:
-        documents = _load_documents(data)
-    except (yaml.YAMLError, ValueError, OverflowError, TypeError):
-        # Loader diagnostics can contain the source line and its values.
-        raise DownloadError(Failure.DATABASE_DOCUMENT) from None
-    if not documents:
-        raise DownloadError(Failure.DATABASE_DOCUMENT)
+    documents = _load_documents(data, Failure.DATABASE_DOCUMENT)
     for document in documents:
         match document:
             case {
@@ -92,10 +103,7 @@ def parse_database_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest
 
 
 def _delegated_documents(data: bytes) -> list[Manifest]:
-    documents = _load_documents(data)
-    if not documents or not all(isinstance(item, dict) for item in documents):
-        raise ValueError("Invalid delegated Argo resource documents")
-    return documents
+    return _load_documents(data, message="Invalid delegated Argo resource documents")
 
 
 def parse_delegated_asset(data: bytes, asset: Mapping[str, str]) -> list[Manifest]:
@@ -191,7 +199,7 @@ def _check_pin_fields(pin: Asset, fields: set[str]) -> None:
 def validate_network_pins(cilium: Asset, gateway: Asset, cilium_crds: Sequence[Asset]) -> None:
     """Check release declarations offline before preview or staging."""
     if not isinstance(cilium_crds, Sequence) or len(cilium_crds) != 22:
-        raise ValueError("Unexpected networking release inventory")
+        raise DownloadError(Failure.INVENTORY, message="Unexpected networking release inventory")
     for item in cilium_crds:
         _check_pin_fields(item, {"url", "sha256"})
     for item in (cilium, gateway):
@@ -227,16 +235,25 @@ def network_assets(
     assets = [chart, gateway_api, *cilium_crds]
     data = fetch_assets(_sources(assets), limit=NETWORK_MAX_BYTES)
     _publishers(assets)
-    gateway = _load_documents(data[1])
-    selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
-    cilium = []
-    for item in data[2:]:
-        (document,) = _load_documents(item)
-        cilium.append(document)
+    try:
+        gateway = _load_documents(data[1])
+        selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]
+        cilium = []
+        for item in data[2:]:
+            documents = _load_documents(item)
+            if len(documents) != 1:
+                raise DownloadError(Failure.INVENTORY)
+            cilium.extend(documents)
+        resources = [*selected, *cilium]
+        names = {item["metadata"]["name"] for item in resources}
+    except (KeyError, TypeError):
+        raise DownloadError(Failure.DOCUMENT) from None
     if (
         len(selected) != 7
-        or len({item["metadata"]["name"] for item in [*selected, *cilium]}) != 29
-        or any(item.get("kind") != "CustomResourceDefinition" for item in [*selected, *cilium])
+        or len(names) != 29
+        or any(item.get("kind") != "CustomResourceDefinition" for item in resources)
     ):
-        raise ValueError("Unexpected Gateway/Cilium API manifest inventory")
-    return data[0], [*selected, *cilium]
+        raise DownloadError(
+            Failure.INVENTORY, message="Unexpected Gateway/Cilium API manifest inventory"
+        )
+    return data[0], resources
