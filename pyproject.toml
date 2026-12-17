@@ -137,6 +137,7 @@ protected_modules = [
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider._quantities",
     "k8s_infrastructure_provider._kubectl",
+    "k8s_infrastructure_provider._local_kind",
 ]
 allowed_importers = ["k8s_infrastructure_provider"]
 as_packages = false
@@ -171,6 +172,7 @@ name = "Offline policy and injected runners cannot acquire process or network ad
 type = "forbidden"
 source_modules = [
     "k8s_infrastructure_provider._kubectl",
+    "k8s_infrastructure_provider._local_kind",
     "k8s_infrastructure_provider._quantities",
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",

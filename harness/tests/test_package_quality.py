@@ -63,6 +63,8 @@ class PackageQualityTests(unittest.TestCase):
             ("registered/_plan_policy", "subprocess"),
             ("assets/_workers", f"{PROVIDER}.registered._registry"),
             ("_kubectl", "subprocess"),
+            ("_local_kind", "subprocess"),
+            ("assets/_workers", f"{PROVIDER}._local_kind"),
             ("_quantities", "socket"),
             ("assets/_workers", f"{PROVIDER}.runtime._processes"),
             ("declarations/_validation", "urllib.request"),

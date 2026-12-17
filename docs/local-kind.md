@@ -111,6 +111,11 @@ The actions are:
 - `down` additionally requires `--confirm-delete perfeng-local` and permanently
   removes cluster-local data.
 
+Before each `kind get clusters`, execution checks `DOCKER_HOST` and inspects
+the selected Docker context. This includes both the initial `ensure` lookup
+and the action it selects. If refused, clear any remote `DOCKER_HOST` override
+and select a local socket context before retrying. Preview skips both checks.
+
 Live commands reject redirected state, remote Docker endpoints, the wrong kind
 version, incomplete or foreign identities, unhealthy nodes and timeouts. A
 failed creation is retained for inspection and is never automatically deleted.

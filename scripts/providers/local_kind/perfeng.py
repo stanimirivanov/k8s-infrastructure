@@ -12,6 +12,7 @@ from typing import Any
 
 import yaml
 
+from src.k8s_infrastructure_provider import LocalKind
 from src.k8s_infrastructure_provider.runtime import CommandFailure as CommandFailure
 
 from ...local_kind import ACTIONS, COMMAND_TIMEOUT, NAME, NODE_IMAGE
@@ -203,14 +204,7 @@ def kubeconfig(root: Path) -> Path:
 
 def verify_local_docker() -> None:
     """Require a local socket for the selected Docker endpoint."""
-    override = os.environ.get("DOCKER_HOST")
-    if override and not override.startswith(("unix://", "npipe://")):
-        raise ValueError("Remote/TCP Docker endpoints are not allowed by local cluster tooling")
-    endpoint = json.loads(
-        run(["docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"])
-    )
-    if not isinstance(endpoint, str) or not endpoint.startswith(("unix://", "npipe://")):
-        raise ValueError("Select a local Docker socket context before continuing")
+    LocalKind(run).verify_local_docker()
 
 
 def commands(action: str, root: Path = ROOT) -> list[list[str]]:
@@ -298,15 +292,14 @@ def execute(action: str, root: Path = ROOT, confirmation: str | None = None) -> 
     if len(version) < 2 or version[1] != "v0.31.0":
         raise ValueError("This local layout requires kind v0.31.0")
     print("Discovering local clusters...", flush=True)
-    existing = run(["kind", "get", "clusters"]).splitlines()
+    existing = LocalKind(run).clusters()
     config = kubeconfig(root)
     if action == "up":
         if NAME in existing or config.exists():
             raise ValueError(
                 "Cluster or kubeconfig already exists; startup never deletes or adopts it"
             )
-        print("Checking local Docker endpoint and engine...", flush=True)
-        verify_local_docker()
+        print("Checking local Docker engine...", flush=True)
         run(["docker", "info"])
         config.parent.mkdir(mode=0o700, exist_ok=True)
         # Reserve the dedicated file before kind can write to it.
@@ -316,8 +309,7 @@ def execute(action: str, root: Path = ROOT, confirmation: str | None = None) -> 
     else:
         if NAME not in existing:
             raise ValueError("Named local cluster does not exist")
-        print("Checking local Docker endpoint and cluster credentials...", flush=True)
-        verify_local_docker()
+        print("Checking cluster credentials...", flush=True)
         verify_context(root)
     steps = {
         "up": [
@@ -350,7 +342,7 @@ def ensure(root: Path = ROOT) -> None:
     """Create the named cluster if absent or validate its health."""
     root = normalize_state_root(root)
     print("Discovering the named local cluster...", flush=True)
-    existing = run(["kind", "get", "clusters"]).splitlines()
+    existing = LocalKind(run).clusters()
     config = kubeconfig(root)
     if NAME in existing:
         if not config.exists():
