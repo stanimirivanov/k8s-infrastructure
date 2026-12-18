@@ -1,6 +1,6 @@
 # Isolated networking and trusted Gateway ingress
 
-- Status: I03 implementation; report live qualification separately
+- Status: [Implemented](../README.md#status). Live traffic and TLS require profile-specific evidence.
 - Profiles: `local-kind/isolated-network-local`, `local-kind/isolated-network-full-local`
 - Full-size profile: fresh-target implementation available; live full-stack qualification pending
 

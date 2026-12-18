@@ -1,5 +1,7 @@
 # Capped kind scheduling capacity
 
+- Status: [Implemented](../README.md#status). Full-installation capacity remains unqualified.
+
 ## TL;DR
 
 - Docker quotas constrain execution; they do not make kubelet's machine capacity

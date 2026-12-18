@@ -1,6 +1,6 @@
 # Retained network-profile transition
 
-- Status: Implementation available; live disposable qualification pending
+- Status: [Implemented](../README.md#status). The memory-only test passed. Full-profile qualification remains pending.
 - Default pair: `isolated-network-local` → `isolated-network-full-local`
 - Disposable test successor: `isolated-network-transition-test-local`; explicit selection required
 

@@ -1,5 +1,7 @@
 # Prepare a disposable minimal-demo attempt
 
+- Status: [Implemented](../README.md#status). Staging alone cannot qualify an installed target.
+
 ## TL;DR
 
 - Use the exact reviewed direct `minimal-demo` provider checkout, pinned tools,

@@ -1,6 +1,6 @@
 # Minimal-demo Cilium qualification
 
-Status: implemented probe. The installed candidate remains unqualified until an explicitly authorized run passes.
+- Status: [Implemented](../README.md#status). Require live traffic and TLS evidence on the selected target.
 
 ## TL;DR
 

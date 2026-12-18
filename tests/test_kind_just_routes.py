@@ -33,6 +33,12 @@ class RegisteredRoutes(unittest.TestCase):
         )
         commands = help_text.split("Commands\n", 1)[1].split("\n\n", 1)[0].splitlines()
         self.assertEqual({line.split()[0] for line in commands}, set(recipes))
+        proposal = next((ROOT / "docs/decisions").glob("0014-*.md")).read_text()
+        for name in ("plan", "apply", "verify"):
+            parameters = metadata["modules"]["kind"]["recipes"][name]["parameters"]
+            signature = " ".join([name, *(param["name"] for param in parameters)])
+            self.assertIn(f"`just kind {signature}`", proposal)
+            self.assertIn(signature.replace("ABSOLUTE_PLAN_PATH", "PLAN"), map(str.strip, commands))
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / MODULE).mkdir(parents=True)

@@ -1,6 +1,6 @@
 # Minimal-demo bounded cold bootstrap
 
-Status: implemented probe; profile remains unqualified until the exact installed gate passes.
+- Status: [Implemented](../README.md#status). The selected profile remains unqualified until its installed gate passes.
 
 ## TL;DR
 

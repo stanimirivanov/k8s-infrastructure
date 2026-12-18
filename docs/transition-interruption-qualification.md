@@ -1,6 +1,6 @@
 # Disposable transition interruption qualification
 
-- Status: Tooling available; live interruption/recovery matrix pending
+- Status: [Implemented](../README.md#status). The live interruption and recovery matrix remains pending.
 
 ## TL;DR
 

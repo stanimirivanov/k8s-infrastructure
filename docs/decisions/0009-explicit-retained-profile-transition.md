@@ -42,8 +42,8 @@ only after both nodes' enforced resources, scheduler envelopes and foundation
 readiness pass; retain an auditable predecessor and recover the commit boundary
 explicitly after interruption.
 
-This ADR proposes the migration protocol; it does not supply an executable
-command or approve a particular live transition. The
+The [implemented transition commands](../retained-profile-transition.md)
+require separate approval for each live transition. The
 [transition plan](../migrations/fleetiq-full-installation-transition.md) defines
 implementation and qualification gates.
 

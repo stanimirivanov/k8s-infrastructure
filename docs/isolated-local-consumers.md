@@ -1,6 +1,6 @@
 # Isolated local consumer clusters
 
-- Status: Base capability; live acceptance must be reported separately
+- Status: [Implemented](../README.md#status). Qualify each selected profile separately.
 - Profile: `local-kind/isolated-local`
 
 ## TL;DR
@@ -109,7 +109,7 @@ cleanup, engine resize or qualification needs exact-target authorization.
 
 ## Offline preview
 
-For policy-enforcing networking and HTTPS, select the separately qualified
+For policy-enforcing networking and HTTPS, select the dedicated
 [`isolated-network-local` profile](networking-and-ingress.md) with an explicit
 `--https-port`. It disables the default CNI/kube-proxy only on a fresh target;
 it cannot migrate/adopt an existing profile or retained Perfeng cluster.
@@ -177,9 +177,8 @@ is retained. This is not the cleanup path for retained application data.
 
 ## Capability progression
 
-This I01 base uses kind's default networking and establishes no policy enforcement
-claim. I03 must introduce and qualify an explicit policy-capable profile before
-network isolation or trusted ingress can be consumed. It must not replace the
-CNI of an existing retained target implicitly. The [I02 delegated Argo capability](delegated-argo.md)
-adds separately qualified controllers/release authority; I04 qualifies storage/database interfaces. Consumers then qualify
-their own installation and product behavior. See [ADR 0004](decisions/0004-isolated-local-consumer-profiles.md).
+The base uses kind's default networking. For policy enforcement and
+trusted ingress, qualify a fresh [network profile](networking-and-ingress.md).
+Preserve the CNI on retained targets. Qualify [delegated Argo](delegated-argo.md)
+and [database storage](database-and-storage.md) independently before consumer
+installation and product checks. See [ADR 0004](decisions/0004-isolated-local-consumer-profiles.md).

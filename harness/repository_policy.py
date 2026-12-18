@@ -8,10 +8,18 @@ import argparse
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
-from .check_docs import markdown_files, prose_segments, validate_links, visible_lines
+from .check_docs import (
+    inline_code,
+    markdown_files,
+    prose_segments,
+    table_rows,
+    validate_links,
+    visible_lines,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 ISSUE_HEADINGS = ("Goal", "Scope", "Dependencies", "Acceptance criteria", "Verification")
@@ -108,13 +116,38 @@ def check_pr_event(event: Mapping[str, object]) -> list[str]:
     return []
 
 
+def _decision_index(text: str) -> Counter[tuple[str, str, str]]:
+    """Compare rendered index links, numbers and statuses with their records."""
+    entries: Counter[tuple[str, str, str]] = Counter()
+    for cells in table_rows(text):
+        if len(cells) < 2:
+            continue
+        children = cells[0].children or []
+        if [child.type for child in children] == ["link_open", "text", "link_close"] and children[
+            1
+        ].content.isdecimal():
+            entries[str(children[0].attrGet("href")), children[1].content, cells[1].content] += 1
+    return entries
+
+
+def _current_plan_example(text: str) -> bool:
+    """Reserve profile and intent arguments for the revision-bound legacy guide."""
+    commands = [code.split() for code in inline_code(text)]
+    expected = ["just", "kind", "plan", "TARGET", "ENVIRONMENT"]
+    return expected in commands and all(
+        command in (expected, ["just", "plan", "TARGET", "ENVIRONMENT"])
+        for command in commands
+        if command[:3] == expected[:3] or command[:2] == ["just", "plan"]
+    )
+
+
 def check_adrs(root: Path) -> list[str]:
     """Report invalid ADR numbering, metadata, or index entries."""
     directory = root / "docs/decisions"
     index = directory / "README.md"
     if not index.is_file():
         return ["docs/decisions/README.md: ADR index is missing"]
-    indexed = index.read_text(encoding="utf-8")
+    indexed = _decision_index(index.read_text(encoding="utf-8"))
     errors: list[str] = []
     numbers: list[int] = []
     for path in sorted(directory.glob("*.md")):
@@ -138,8 +171,17 @@ def check_adrs(root: Path) -> list[str]:
         milestone = metadata.get("Milestone")
         if milestone and not re.fullmatch(r"M\d{2} — .+", milestone):
             errors.append(f"{relative}: milestone must use MNN — Outcome")
-        if f"({path.name})" not in indexed:
-            errors.append(f"docs/decisions/README.md: {path.name} is not indexed")
+        key = (path.name, match.group(1), metadata.get("Status", ""))
+        if indexed.pop(key, 0) != 1:
+            errors.append(
+                f"docs/decisions/README.md: {path.name} is not indexed exactly once with its number and status"
+            )
+        if number == 14 and not _current_plan_example(text):
+            errors.append(f"{relative}: document just kind plan TARGET ENVIRONMENT")
+    for filename, number_text, status in indexed:
+        errors.append(
+            f"docs/decisions/README.md: unexpected ADR entry {number_text} {filename} {status}"
+        )
     if numbers and numbers != list(range(1, max(numbers) + 1)):
         errors.append("docs/decisions/README.md: ADR numbers must be consecutive from 0001")
     return errors

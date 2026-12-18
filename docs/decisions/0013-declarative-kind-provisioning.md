@@ -47,9 +47,12 @@ daemon passed the live checks with one three-node cluster at a time.
 The pilot can be reviewed, applied and retired through separate saved plans.
 Retained retirement and import need their own reviewed workflows. A consumer
 registers a distinct profile before selecting an immutable provider revision.
-The qualification covered node placement, DNS, PVC read/write, a zero-change
-repeat plan and repeatable Argo CD bootstrap. Infrastructure changes and any
-recovery are explicit operator actions.
+[PR #75](https://github.com/stanimirivanov/k8s-infrastructure/pull/75)
+records laptop runs for `pilot` and `retained-434` covering three Ready
+nodes, DNS, PVC read/write, a zero-change repeat plan and repeatable
+Argo CD bootstrap. Only the disposable pilot exercised teardown. The
+record does not qualify every [registered target](../registered-kind-targets.md).
+Infrastructure changes and any recovery are explicit operator actions.
 
 [Infrastructure #74](https://github.com/stanimirivanov/k8s-infrastructure/issues/74) ·
 [Environment #434](https://github.com/stanimirivanov/perfeng-environment/issues/434)

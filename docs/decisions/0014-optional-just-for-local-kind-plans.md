@@ -3,37 +3,47 @@
 - Status: Proposed
 - Date: 2026-11-28
 - Related work: Infrastructure #81, #87 and #88
-- Supersedes in part: [ADR 0001's operator tooling for registered local kind planning](0001-repository-boundary-and-tooling.md)
+- Proposes to supersede in part: [ADR 0001's operator tooling for registered local kind planning](0001-repository-boundary-and-tooling.md)
 
 ## TL;DR
 
-- Offer `just plan`, `just apply` and `just verify` for the registered local
-  OpenTofu kind profiles on Linux AMD64. Keep the native runbook supported.
-- Stage the selected tracked inputs from reviewed Git `HEAD` and save the same
-  private evidence for either interface.
-- Use the pinned upstream release and run both interfaces in offline fixtures.
-
-The [current registered kind runbook](../registered-kind-targets.md) documents
-the shared Bash launcher used by Just and the native commands.
+- Discover the optional recipes with `just --list kind` on Linux AMD64.
+- Use `just kind plan TARGET ENVIRONMENT` or the shared Bash launcher.
+- Review the private plan before separately approving apply. Keep the
+  original plan for verification.
 
 ## Context
 
-[ADR 0001](0001-repository-boundary-and-tooling.md) anticipated Go Task
-as an operator interface. [ADR 0013](0013-declarative-kind-provisioning.md)
-established the registered kind profiles with separate state and saved-plan
-review. Operators need recipe discovery and a short planning invocation.
-[Issue #81](https://github.com/stanimirivanov/k8s-infrastructure/issues/81)
-counts executable logic embedded in a task file as scripting.
+[ADR 0001](0001-repository-boundary-and-tooling.md) anticipated Go Task.
+[ADR 0013](0013-declarative-kind-provisioning.md) proposes OpenTofu for
+new registrations. Operators need discovery without duplicating lifecycle
+logic in a task file. [Issue #81](https://github.com/stanimirivanov/k8s-infrastructure/issues/81)
+counts embedded orchestration as scripting.
 
 ## Decision
 
-Use an optional `justfile` for these registered kind profiles. Bare `just`
-lists the available recipes. `just plan` takes the profile and intent as
-positional arguments. The recipe contains the Bash orchestration for the
-existing native tools. The Markdown procedure uses the same target lock,
-backend, archive inputs and review evidence. An operator can apply a plan
-from either planning interface. Either verification interface can use the
-shared apply receipt and the original staged inputs after registration.
+Offer these optional [recipes](../../clusters/local-kind/registered-kind/mod.just)
+for [registered targets](../registered-kind-targets.md).
+
+| Operation | Invocation |
+|:--|:--|
+| Save a private plan | `just kind plan TARGET ENVIRONMENT` |
+| Apply an approved plan | `just kind apply TARGET ABSOLUTE_PLAN_PATH SHA256 APPROVER APPROVAL_UTC` |
+| Resume verification | `just kind verify TARGET ABSOLUTE_PLAN_PATH` |
+
+`TARGET` is the registered owner/target key. `ENVIRONMENT` is the reviewed
+environment checkout. The [root aliases](../../justfile) use the same
+arguments. The [adapter](../../clusters/local-kind/registered-kind/adapter.just)
+preserves the caller's working directory and sources the shared
+[launcher](../../clusters/local-kind/registered-kind/run.sh).
+Without Just, run `bash clusters/local-kind/registered-kind/run.sh plan TARGET ENVIRONMENT`.
+Both routes [dispatch](../../clusters/local-kind/registered-kind/lib/registration.sh)
+to the reviewed [registered provider](../../src/k8s_infrastructure_provider/registered/__init__.py)
+for locking, identity checks and saved-plan evidence. Use the same plan
+and apply receipt across interfaces.
+
+The [legacy procedure](../local-kind-opentofu.md) applies only to
+[revision 86ddee7](https://github.com/stanimirivanov/k8s-infrastructure/tree/86ddee734de4903136459f7c6369d3610c1f7242).
 
 Pin the maintained `casey/just` 1.59.0 Linux AMD64 musl archive to the
 repository's SHA-256. It is distributed under CC0-1.0. The installation
@@ -45,18 +55,14 @@ replacement path. [Release](https://github.com/casey/just/releases/tag/1.59.0) Â
 
 ## Alternatives
 
-The Markdown-only procedure has one fewer prerequisite and requires the
-operator to repeat the entire command block. GNU Make already serves
-repository verification. Go Task provides required inputs and task discovery.
-Both runners would still need a Bash sequence to hold the target lock and
-check identity through the final evidence write. `just` supplies discovery
-and a single Bash recipe with native positional arguments.
+Direct Bash invocation keeps Just optional. GNU Make serves engineering
+checks. Adding Go Task would require another installation and another
+set of forwarding commands.
 
 ## Consequences and verification
 
-The task file and runbook must stay compatible as the procedure evolves.
-The GitHub-hosted `make kind-plan-check` job exercises both interfaces against
-dedicated scratch paths. The native hosted lifecycle rehearsal covers the kind
-substrate. Operations holds the private plan and source revision for
-separate approval of the absolute path and SHA-256. [Issue #87](https://github.com/stanimirivanov/k8s-infrastructure/issues/87) Â·
-[Issue #88](https://github.com/stanimirivanov/k8s-infrastructure/issues/88).
+Run `make kind-plan-check` with the pinned Just binary. The
+[route fixtures](../../tests/test_kind_just_routes.py) compare recipe
+discovery to launcher help and exercise argument forwarding without
+touching a cluster. See the [offline gate](../development/registered-kind-lifecycle.md#run-the-offline-gate)
+and [qualification limits](../../README.md#status).

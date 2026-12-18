@@ -1,6 +1,6 @@
 # Minimal-demo namespace and operation delegation
 
-Status: installed qualification requires a separately authorized disposable run.
+- Status: [Implemented](../README.md#status). Require live authorization and withdrawal evidence on the selected target.
 
 ## TL;DR
 

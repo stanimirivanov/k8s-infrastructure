@@ -1,8 +1,6 @@
 # Disposable kind rehearsal
 
-Status: The hosted rehearsal qualifies the disposable lifecycle in GitHub
-Actions. The #74 laptop rehearsal informs the retained provisioning decision
-for Environment #434.
+- Status: [Implemented](../README.md#status). Historical pilot evidence covers only the rehearsed targets.
 
 ## TL;DR
 

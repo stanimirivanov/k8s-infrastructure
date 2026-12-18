@@ -1,6 +1,6 @@
 # Delegated Argo capabilities for isolated consumers
 
-- Status: I02; report live qualification separately for each selected revision
+- Status: [Implemented](../README.md#status). Qualify execution and denial on the selected revision.
 - Profile: `local-kind/isolated-argo-local` (explicit 4-CPU/8-GiB selection)
 
 ## TL;DR

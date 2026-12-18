@@ -16,7 +16,7 @@
 
 ## Context
 
-Perfeng [ADR 0014](https://github.com/stanimirivanov/perfeng-environment/blob/main/docs/decisions/0014-separate-release-and-run-orchestration.md) assigns finite release operations to Argo Workflows, continuous workload reconciliation to Argo CD and performance Runs to the control plane. The cluster and Argo CD installation precede any release workflow. This repository already owns those reusable substrate operations but has no Workflows capability.
+Perfeng [ADR 0014](https://github.com/stanimirivanov/perfeng-environment/blob/490b650dc8ea9a53fe98003693bab502ad021539/docs/adr/0014-separate-release-and-run-orchestration.md) assigns finite release operations to Argo Workflows, continuous workload reconciliation to Argo CD and performance Runs to the control plane. The cluster and Argo CD installation precede any release workflow. At proposal time the provider owned those substrate operations and lacked a Workflows installer. See the [implemented add-on](../local-argo-workflows.md).
 
 ## Decision
 

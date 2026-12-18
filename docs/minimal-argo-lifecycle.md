@@ -1,6 +1,6 @@
 # Minimal-demo Argo lifecycle
 
-Status: installed qualification requires separate authorization for the selected disposable target.
+- Status: [Implemented](../README.md#status). Require live cycle evidence for the selected disposable target.
 
 ## TL;DR
 

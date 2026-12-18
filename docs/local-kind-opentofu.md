@@ -1,11 +1,8 @@
 # Local kind deployment with OpenTofu
 
-[#81](https://github.com/stanimirivanov/k8s-infrastructure/issues/81)
-qualifies the procedure on the disposable pilot. Environment #434 has a
-separate cutover.
-
-Run this legacy procedure from the
-[reviewed infrastructure revision](https://github.com/stanimirivanov/k8s-infrastructure/tree/86ddee734de4903136459f7c6369d3610c1f7242).
+**Archived procedure.** Use the profile and intent arguments only at
+[revision `86ddee734de4903136459f7c6369d3610c1f7242`](https://github.com/stanimirivanov/k8s-infrastructure/tree/86ddee734de4903136459f7c6369d3610c1f7242).
+The current planning interface takes a target and environment checkout.
 For a new target, use [registered kind targets](registered-kind-targets.md).
 
 ## TL;DR

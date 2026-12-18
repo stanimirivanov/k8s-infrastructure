@@ -5,24 +5,15 @@ capability qualification.
 
 ## TL;DR
 
-- Development and CI require Linux; see [host support](docs/decisions/0012-support-linux-development-hosts.md).
-- This repository will own reusable local and cloud Kubernetes substrates.
-- It will install and qualify Argo CD, but it will not own applications that
-  Argo CD reconciles for consuming projects.
-- The imported local-kind and Argo CD lifecycles are cutover-ready, preserve
-  the existing Perfeng identities and require explicit live execution.
-- A pinned, namespace-scoped Argo Workflows add-on is available for an explicit
-  local-kind release pilot; it does not install consumer workflows.
-- Consumer Applications and repository credentials remain outside this
-  repository.
-- Perfeng records its provider cutover as accepted and remains the operator entry
-  point through its immutable provider selection. Workspace changes do not update it.
-- A project-neutral [isolated consumer profile](docs/isolated-local-consumers.md)
-  adds explicit identities for FleetIQ and future projects, with separate
-  qualification for networking, controllers and storage.
+- Use Linux for [development and CI](docs/decisions/0012-support-linux-development-hosts.md).
+- Start with the [operator quickstart](#operator-quickstart) for offline
+  previews and choosing the right lifecycle.
+- Check [status and evidence](#status) for the exact profile and revision
+  before relying on a capability.
+- Perfeng operates its existing cluster through its own pinned provider.
+  A provider merge never updates a consumer selection.
+- Consumers own Applications, credentials, data recovery and release decisions.
 - Run `make verify` while editing and `make validate` before handoff.
-- [Delegated Argo](docs/delegated-argo.md) adds opt-in isolated controllers and
-  constrained release permissions, with native qualification separate from rollout.
 
 ## Operator quickstart
 
@@ -71,31 +62,47 @@ in the installed environment for the same interface.
 
 ## Status
 
-The opt-in [database/storage capability](docs/database-and-storage.md) adds pinned
-CloudNativePG, Barman Cloud Plugin and cert-manager, explicit database namespace
-authority and a non-default local Retain class. Native persistence/retention
-qualification is separate from consumer backup/restore acceptance.
+Read the [decision index](docs/decisions/README.md) for **Proposed** and
+**Accepted** decisions. Track delivery separately.
 
-The opt-in [network profile](docs/networking-and-ingress.md) supplies Cilium and
-Gateway APIs on fresh isolated targets, with explicit loopback HTTPS selection
-and separate native traffic/TLS qualification. It does not migrate existing CNIs
-or install consumer routing, certificates or host trust.
+| Term | Evidence required |
+|:--|:--|
+| Implemented | A usable provider operation exists in this revision. |
+| Offline verified | The named checks passed for the selected revision. Linked tests below show what to run with [the harness](docs/development/harness.md). |
+| Live qualified | An authorized run passed for the recorded revision, profile, target and specific operation. Treat missing evidence as unqualified for that use. |
+| Adopted | The consumer records its own selection or cutover. Check its lock before operating. |
 
-The opt-in [resource metrics capability](docs/resource-metrics.md) adds a
-verified-TLS Metrics Server chart and explicit node/serving-certificate
-operations. It does not deploy an Application or change the existing cluster.
-Consumer selection must pin its merged provider revision and real public CA.
+### Capability evidence
 
-The repository contains its contributor harness, the initial
-[substrate capability boundary](docs/architecture/substrate-capability.md), the
-[local-kind lifecycle](docs/local-kind.md) and the
-[Argo CD bootstrap](docs/local-argocd.md), plus the
-[Argo Workflows add-on](docs/local-argo-workflows.md). Their CLIs provide offline previews
-and explicit live execution with target, ownership and timeout checks.
-`perfeng-environment` records the cutover as accepted on 2026-09-17 and selects
-provider `5970bffa1f3d200e73d5a55e0cd4ef34ed9ef3b7`. It remains the supported
-operator entry point for its existing cluster and Argo CD installation; a new
-provider merge never changes that selection automatically.
+| Implemented capability | Offline checks | Live evidence and adoption limits |
+|:--|:--|:--|
+| [kind](docs/local-kind.md), [Argo CD](docs/local-argocd.md) and [verified TLS metrics](docs/resource-metrics.md) on `perfeng-local` | [Lifecycle](tests/test_local_kind.py), [bootstrap](tests/test_argocd_provider.py), [metrics](tests/test_metrics_provider.py) | Perfeng adopted the provider. See the [selection below](#perfeng-selection). A pin alone cannot establish fresh metrics or controller readiness. |
+| [Namespaced Workflows](docs/local-argo-workflows.md) on `perfeng-local` | [Installer](tests/test_workflows_provider.py) | Verify installation and restart separately. Consumer templates and submission authority require their own handoff. |
+| [Isolated cluster](docs/isolated-local-consumers.md), [delegated Argo](docs/delegated-argo.md), [network](docs/networking-and-ingress.md) and [database](docs/database-and-storage.md) | [Identity](tests/test_consumer_kind.py), [permissions](tests/test_delegated_argo.py), [traffic](tests/test_network.py), [storage](tests/test_database.py) | Qualify delegated access on `isolated-argo-local`. On fresh `isolated-network-local` targets, verify Cilium, Gateway TLS and retained storage independently. Consumers own routes, trust and restore drills. |
+| [Full-size profile](docs/isolated-local-consumers.md#full-installation-profile) and [retained transitions](docs/retained-profile-transition.md) | [Handoff](tests/test_consumer_kind.py), [capacity](tests/test_node_capacity.py), [transition](tests/test_profile_transition.py), [interruptions](tests/test_transition_drill.py) | **Implemented, unqualified** for full installation on `isolated-network-full-local`. The [live memory-only run](docs/transition-interruption-qualification.md#evidence-and-remaining-gates) at `fe0da10fe630c961f7f18cc0fd4e1ccf32be43aa` used `isolated-network-transition-test-local`. Interrupted recovery remains pending. |
+| [Direct minimal-demo](docs/fleetiq-demo-target-contract.md) | [Host admission](tests/test_host_admission.py), [bootstrap](tests/test_minimal_bootstrap.py), [network](tests/test_minimal_network.py), [database](tests/test_minimal_database.py), [delegation](tests/test_minimal_delegation.py), [Argo cycle](tests/test_minimal_argo_cycle.py) | Require the contract's private receipts at `db9f01b7db30a4a72581781af35c04f38f9a1ec7`. A registered recovery target cannot substitute for the capped direct profile. |
+| [OpenTofu rehearsal](docs/kind-iac-rehearsal.md) and [registered targets](docs/registered-kind-targets.md) | [Pilot](tests/test_iac_pilot.py), [routes](tests/test_kind_just_routes.py), [audit](tests/test_registered_audit.py), [withdrawal](tests/test_withdrawal_audit.py) | [PR #75](https://github.com/stanimirivanov/k8s-infrastructure/pull/75) records historical laptop runs for `pilot` and `retained-434`. Require separate receipts for each registration. See [FleetIQ recovery evidence](#fleetiq-recovery) for the limits of the registered rehearsal. |
+
+### Perfeng selection
+
+[Perfeng's release record](https://github.com/stanimirivanov/perfeng-environment/blob/490b650dc8ea9a53fe98003693bab502ad021539/docs/local-infrastructure-release.md)
+dates the initial ownership cutover to 2026-09-17. Its
+[lock at consumer revision 490b650](https://github.com/stanimirivanov/perfeng-environment/blob/490b650dc8ea9a53fe98003693bab502ad021539/deployments/local-infrastructure.json)
+selects provider [`59b175492aad9d4b0900d03fe04dd0b2ff60c8eb`](https://github.com/stanimirivanov/k8s-infrastructure/commit/59b175492aad9d4b0900d03fe04dd0b2ff60c8eb)
+for `local-kind/perfeng-local`. Use `perfeng-environment` for operations.
+[Archive replay](docs/development/provider-consumer-pin-qualification.md)
+checks compatibility without changing the lock or inspecting a running cluster.
+
+### FleetIQ recovery
+
+The [recovery contract](docs/fleetiq-demo-target-contract.md#qualification-evidence-and-limits)
+identifies `kind-recovery-qualification` at
+`e63865a8b02074ebc979b15e270c7b627e6fa64e`.
+The [original #156 denial](docs/decisions/0015-close-expired-delegation-attempt-without-job.md#context)
+proves neither successful recovery nor safe closure. The later
+[installed rehearsal](https://github.com/stanimirivanov/fleetiq-deploy/issues/156#issuecomment-7446504896)
+recovered an accepted Job after a lost response. Closing a window without
+an accepted Job requires separate audit evidence.
 
 ## Responsibility
 

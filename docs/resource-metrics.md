@@ -1,6 +1,6 @@
 # Verified-TLS resource metrics capability
 
-- Status: Opt-in provider package; consumer selection and live acceptance are separate
+- Status: [Implemented](../README.md#status). Perfeng selects the chart. Verify serving certificates and live scrapes separately.
 - Upstream: Metrics Server 0.9.0; Kubernetes 1.34 or newer
 
 ## TL;DR

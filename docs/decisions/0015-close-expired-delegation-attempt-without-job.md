@@ -11,7 +11,7 @@
 - On the opted-in registered kind profile, verify audit coverage before
   starting the launch window.
 - Operations records the outcome through the existing withdrawal flow.
-- Qualify withdrawal on a fresh disposable target before rerunning #156.
+- Require separate proof of withdrawal on a fresh disposable target.
 
 ## Context
 
@@ -21,9 +21,21 @@ admitted before cutoff could still produce a Job. The retained observer
 blocks a fresh attempt. In the FleetIQ rehearsal, Kubernetes rejected the
 operator's only observed CREATE because it arrived after cutoff.
 
+The original #156 late denial is a regression fixture. It proves neither
+safe closure of the complete window nor recovery of an accepted Job.
+[Later #189 evidence](https://github.com/stanimirivanov/fleetiq-deploy/issues/156#issuecomment-7446504896)
+records a different case on disposable targets. A lost response followed
+an accepted CREATE and the operator recovered that same Job. The reported
+integration commit `26a020afd65f16d2c00ad3bbf2e53438e3e2fb32` belongs to
+FleetIQ Deploy. That exercise cannot validate the no-Job rule or authorize
+consumer cutover.
+
 ## Decision
 
-The provider will support closing an expired attempt without an accepted Job.
+The [implemented withdrawal path](../minimal-delegation.md#close-an-expired-registered-attempt)
+can close an expired attempt without an accepted Job on an opted-in target.
+[Offline fixtures](../../tests/test_withdrawal_audit.py) exercise the rule.
+The decision to adopt it remains open.
 After cutoff and confirmed withdrawal of launch access, it may close the
 attempt only when it can prove that no Job was accepted and no eligible
 CREATE could still produce one. The provider records that outcome before
