@@ -244,10 +244,15 @@ operation and prints the same kind of private receipt:
 just bootstrap stargazer/sandbox "$ENVIRONMENT"
 ```
 
+With the installed CLI, use
+`k8s-infrastructure bootstrap --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$ENVIRONMENT"`.
+All three commands reconcile the live target.
+
 The command takes the target lock, checks the registered state and dedicated
 kubeconfig, and checks the daemon and the live `kube-system` UID. It stages the
-overlay from the exact pinned Git commit and renders it once. The render needs
-access to the upstream Argo CD manifest at its pinned Git commit, and the cluster
+overlay from the exact pinned Git commit. It downloads the commit-pinned
+installer with a 2,000,000-byte limit and verifies SHA-256 before one local
+Kustomize render. Only the download needs upstream manifest access. The cluster
 needs access to the controller images. An absent `argocd` namespace is acceptable.
 An existing namespace must have the provider's ownership labels. Before apply,
 the command also checks that each existing object in the rendered inventory,
@@ -261,6 +266,14 @@ attempt has the rendered `argocd.yaml`, `SHA256SUMS`, apply and rollout logs, an
 empty `diff.log`, and the final UID in the receipt. A second run produces its
 own receipt with the same manifest digest and an empty diff when the pinned
 inputs and target remain stable.
+
+If bootstrap stops, keep the attempt directory. Apply and rollout logs record
+sanitized outcomes. Raw native output and diff contents can include private
+data and are discarded. A failed or nonempty diff, failed rollout, changed
+manifest or changed UID prevents a success receipt. Check the target identity,
+ownership labels and pin before retrying the same command. A retry creates a
+fresh attempt and checks ownership again. Never force conflicts or edit the
+previous checksum to resume.
 
 ## Configure minimal-demo delegation
 

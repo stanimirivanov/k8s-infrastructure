@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -56,6 +57,26 @@ class KindBaselineArgoCDTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+        # Compare the real provider's one local render with the independent
+        # overlay reference. Supply only staged, digest-checked upstream bytes.
+        from src.k8s_infrastructure_provider.registered import _bootstrap
+
+        with tempfile.TemporaryDirectory() as directory:
+            attempt = Path(directory).resolve()
+            home = attempt / ".runtime"
+            home.mkdir(mode=0o700)
+            (home / "kubectl").symlink_to(kubectl)
+            selected = Mock()
+            selected.source.side_effect = lambda name: (REPO / name).read_bytes()
+            with (
+                patch.dict(os.environ, PATH=str(home)),
+                patch.object(_bootstrap, "fetch_assets", return_value=[upstream]) as fetch,
+            ):
+                actual = _bootstrap._render(selected, attempt, home)
+            fetch.assert_called_once_with([(UPSTREAM, UPSTREAM_SHA256)], limit=2_000_000)
+            self.assertEqual(actual, result.stdout)
+            self.assertEqual((attempt / "argocd.yaml").read_bytes(), result.stdout)
 
         expected = {
             (doc["kind"], doc["metadata"]["name"]): doc for doc in yaml.safe_load_all(upstream)

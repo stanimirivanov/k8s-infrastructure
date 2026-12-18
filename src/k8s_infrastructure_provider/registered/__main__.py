@@ -12,6 +12,7 @@ from ..declarations import (  # noqa: TID252  Bind to the selected source tree.
     DeclarationError,
     validate_declaration,
 )
+from ._bootstrap import reconcile
 from ._create import RepeatStatus, create_plan, database_precondition, saved_operation
 from ._destroy import destroy, plan_destroy
 from ._files import Refusal, mapping, read_receipt, write_receipt
@@ -71,6 +72,9 @@ def _records(provider: Path, action: str, *args: str) -> bytes:
 
 def _bridge(provider: Path, action: str, *args: str) -> bytes:
     match action, args:
+        case "bootstrap", (revision, folder, home):
+            selection = select(provider, mapping(sys.stdin.buffer.read()), revision)
+            return bytes(reconcile(selection, Path(folder), Path(home))) + b"\n"
         case "root", (target,):
             prepare_root(_location(target) / ".plans" / target)
         case "approval", (name, time):

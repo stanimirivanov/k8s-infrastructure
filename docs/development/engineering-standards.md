@@ -53,7 +53,7 @@ qualification package and engineering checks in `harness/`. Use the
 binding. Put optional task dispatch outside `clusters/`. Do not recreate
 the removed implementation in `scripts/`, Just or runbook fences.
 
-The [six frozen paths](../../harness/cluster_tree.py) under
+The [five frozen paths](../../harness/cluster_tree.py) under
 `clusters/local-kind/registered-kind/` serve existing direct and Just
 callers. Their contents must match the comparison base until retirement.
 The schema remains declarative input.
@@ -62,7 +62,6 @@ The schema remains declarative input.
 | --- | --- |
 | `lib/registration.sh` | Remaining bootstrap, qualification and delegation callers hold FD 9. Retire their identity adapters by #326. |
 | `lib/plans.sh` | Only private directory setup, evidence, pending-operation guards, runtime cleanup and qualification adapters remain. Retire them with their callers by #326. |
-| `lib/argocd.sh` | #325 reuses #278 and proves ownership, rollout, empty diff and UID parity. |
 | `run.sh`, `adapter.just`, `mod.just` | #326 proves direct, alias, recipe and pinned caller parity, moves dispatch out and deletes remaining libraries. #327 removes the exception mechanism before #305. |
 
 In each migration PR remove the replaced path and its inventory and guard

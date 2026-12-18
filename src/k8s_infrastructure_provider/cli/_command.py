@@ -32,6 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(required=True, dest="command")
     routes = {
         "register": ("target", "environment", "candidate"),
+        "bootstrap": ("target", "environment"),
         "plan": ("target", "environment"),
         "apply": ("target", "plan", "sha256", "approver", "approval_utc"),
         "plan-destroy": ("target", "environment"),

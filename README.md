@@ -57,7 +57,7 @@ in the installed environment for the same interface.
   `just --list kind`. For registration the installed command also accepts
   `k8s-infrastructure register --provider CHECKOUT TARGET ENVIRONMENT CANDIDATE`.
   This observes Docker and writes a private reservation. The installed
-  `plan`, `apply`, `verify`, `plan-destroy` and `destroy` commands also require
+  `plan`, `apply`, `verify`, `bootstrap`, `plan-destroy` and `destroy` commands also require
   `--provider CHECKOUT` and take the same positional arguments as the
   launcher. A registered
   plan accesses the host and saves private evidence. Apply and destroy
