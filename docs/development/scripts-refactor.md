@@ -116,9 +116,16 @@ Argo renderer's minimal-demo branch. Preserve the legacy adapters,
 documented commands, generated Docker wrapper and worker invocation
 paths, and the [Perfeng source and archive contract](provider-consumer-pin-qualification.md).
 
+The [host admission package](harness.md#verify-physical-host-admission)
+owns accounting, measurement and CLI behavior. The three
+`scripts/capabilities/host_admission/` bindings keep `evaluate`, `host_id`,
+the CLI and shared observation state available to preparation, peak
+collection and existing imports. Audit those consumers and pins in #305
+before retiring compatibility names. Keep the documented routes supported.
+
 The minimal-bootstrap source digest includes the paths and bytes of
-Python files under `scripts/`, so the import changes produce a new
-digest. Use the original reviewed revision for in-flight requests and
+Python files under `scripts/` and package code and data under `src/`.
+Changes to these inputs produce a new digest. Use the original reviewed revision for in-flight requests and
 receipts. Generate a fresh request for a new run on the new revision.
 See the [minimal bootstrap runbook](../minimal-bootstrap.md).
 

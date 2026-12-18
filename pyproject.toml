@@ -15,6 +15,7 @@ k8s-infrastructure = "k8s_infrastructure_provider.cli:main"
 [project.optional-dependencies]
 tls = ["cryptography>=50.0.2,<51"]
 registered-declarations = ["jsonschema>=4.26,<5", "referencing>=0.37,<1"]
+host-admission = ["jsonschema>=4.26,<5", "referencing>=0.37,<1"]
 
 [dependency-groups]
 dev = [
@@ -56,6 +57,7 @@ namespaces = false
 [tool.setuptools.package-data]
 k8s_infrastructure_provider = [
     "py.typed",
+    "host_admission/request.schema.json",
     "assets/kind-storage.yaml",
     "assets/cnpg-1.30.1.sig",
     "assets/database/*.yaml",
@@ -148,6 +150,18 @@ protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
 allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
 
 [[tool.importlinter.contracts]]
+name = "Use the physical host admission package boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.host_admission.*"]
+allowed_importers = ["k8s_infrastructure_provider.host_admission"]
+
+[[tool.importlinter.contracts]]
+name = "Admission policy cannot observe the host"
+type = "forbidden"
+source_modules = ["k8s_infrastructure_provider.host_admission._policy", "k8s_infrastructure_provider.host_admission._request"]
+forbidden_modules = ["k8s_infrastructure_provider.host_admission._observation", "k8s_infrastructure_provider.runtime", "platform", "signal", "time"]
+
+[[tool.importlinter.contracts]]
 name = "Enter the namespaced Workflows pilot through its operator"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.argo_workflows.*"]
@@ -218,6 +232,8 @@ source_modules = [
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
+    "k8s_infrastructure_provider.host_admission._policy",
+    "k8s_infrastructure_provider.host_admission._request",
     "k8s_infrastructure_provider.argo_cd",
     "k8s_infrastructure_provider.argo_workflows._namespace",
     "k8s_infrastructure_provider.argo_workflows._plan",

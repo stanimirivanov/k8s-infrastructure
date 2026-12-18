@@ -834,6 +834,10 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+host-admission = [
+    { name = "jsonschema" },
+    { name = "referencing" },
+]
 registered-declarations = [
     { name = "jsonschema" },
     { name = "referencing" },
@@ -877,11 +881,13 @@ mutation = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", marker = "extra == 'tls'", specifier = ">=50.0.2,<51" },
+    { name = "jsonschema", marker = "extra == 'host-admission'", specifier = ">=4.26,<5" },
     { name = "jsonschema", marker = "extra == 'registered-declarations'", specifier = ">=4.26,<5" },
     { name = "pyyaml", specifier = ">=6.0.3,<7" },
+    { name = "referencing", marker = "extra == 'host-admission'", specifier = ">=0.37,<1" },
     { name = "referencing", marker = "extra == 'registered-declarations'", specifier = ">=0.37,<1" },
 ]
-provides-extras = ["tls", "registered-declarations"]
+provides-extras = ["tls", "registered-declarations", "host-admission"]
 
 [package.metadata.requires-dev]
 audit = [{ name = "pip-audit", specifier = ">=2.10,<3" }]

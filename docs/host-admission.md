@@ -124,6 +124,13 @@ uv run --locked --offline python -m scripts.host_admission_cli preview --request
 
 Use only the nested `observation` object from the live receipt as that file.
 Offline evaluation remains `liveAdmission:false`, even if `admitted:true`.
+The installed `k8s_infrastructure_provider.host_admission` package uses
+the `host-admission` extra for request validation. Locked bootstrap supplies
+these dependencies. The [local schema](../src/k8s_infrastructure_provider/host_admission/request.schema.json)
+requires version 1. Versions and counters must be exact integers, even
+when a floating-point value has no fractional part. An empty host ID
+cannot establish boot identity.
+
 The pure Python consumer boundary is `scripts.host_admission.evaluate(request,
 observation, host_id=current_host_id, now=current_epoch_seconds)`. Observations
 must match the full request digest, target, current boot identity and all account
@@ -138,8 +145,11 @@ request digests, target label, hashed boot/filesystem/account identities, timest
 measured resident bytes, incremental requirements, remaining memory/disk and
 refusal reasons. They omit absolute paths, host names, cgroup paths, credentials
 and private Docker state. Keep the original input privately to reproduce its digest.
-The source digest covers the exact bytes of the policy, observation and CLI
-implementations in `scripts/capabilities/host_admission`. Record the Git
+The source digest covers the exact Python and schema bytes of the
+[admission package](../src/k8s_infrastructure_provider/host_admission/__init__.py)
+and the [bounded disk-scan runner](../src/k8s_infrastructure_provider/runtime/_processes.py).
+The workload artifact digest separately binds the provider checkout. A new
+tooling digest requires fresh evidence. Record the Git
 revision and dirty state alongside qualification evidence. Replay earlier
 evidence using its reviewed checkout, matching request and observation.
 

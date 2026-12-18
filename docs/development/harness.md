@@ -142,9 +142,9 @@ The wheel exposes the same implementation under its installed package name.
 `source_paths` includes Python under `scripts/` and nested code and data
 under `src/`, excluding bytecode caches and build metadata. Minimal-demo
 hashes these inputs with its profiles, release selections and lock.
-The host admission CLI measures only its policy, observation and CLI bytes.
-A provider-only change therefore invalidates the workload request without
-claiming the host measurement tool changed.
+The [admission tooling digest](../host-admission.md#results-qualification-and-recovery)
+covers the admission package including its request schema and the bounded
+scan runner. Unrelated provider edits change the workload digest alone.
 
 `extract_reviewed_archive` checks the selected Git blobs with
 `archive_errors` before preparation runs the original digest command.
@@ -157,6 +157,25 @@ For a new provider revision, generate a fresh digest and admission request.
 Keep the original checkout, selection, private state and receipts for
 recovery. Never edit a receipt to adopt a different revision. Follow the
 [pinned replay](provider-consumer-pin-qualification.md) before proposing a pin.
+
+### Verify physical host admission
+
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_host_admission.py tests/test_host_policy.py tests/test_host_observer.py tests/test_minimal_preparation.py`.
+Use synthetic boot and cgroup data, temporary directories and GNU `du`.
+No Docker daemon or Kubernetes credentials are required.
+
+The [installed API](../../src/k8s_infrastructure_provider/host_admission/__init__.py)
+uses `validate` and `evaluate` for offline decisions. Callers supply the
+current boot ID and epoch time. `observe` and `host_id` are explicit Linux
+reads. `main` preserves the CLI status and JSON receipt. `source_digest`
+identifies the admission tooling. The core wheel can report boot identity.
+Install the `host-admission` extra to evaluate requests. Missing validators
+or schema data refuse admission with `missing-prerequisite`.
+
+`make package-check` compares editable and wheel installs with the selected
+checkout, tests missing modules and schema, and changes each measured file
+independently. Replay prior receipts using their original archive. Keep
+the host tooling digest separate from the minimal-bootstrap source digest.
 
 ### Registered declaration contract
 

@@ -743,7 +743,9 @@ def physical_engine(target: Target, endpoint: str) -> dict[str, list[Path]]:
     }
 
 
-def verify_stores(request: dict, observation: dict | None, stores: dict[str, list[Path]]) -> None:
+def verify_stores(
+    request: dict, observation: host.Observation | None, stores: dict[str, list[Path]]
+) -> None:
     """Charge shared cache through free space; never credit its existing images."""
     if observation is not None:
         accounts = [observation["disk"][item["id"]]["physicalId"] for item in request["disk"]]

@@ -134,6 +134,9 @@ for error, remedy in ((FileNotFoundError(), "Install kubectl"), (ValueError("pri
         raise AssertionError("Creation accepted an unavailable kubectl")
 from k8s_infrastructure_provider import argo_cd, rollout
 from k8s_infrastructure_provider import argo_workflows, resource_metrics
+from k8s_infrastructure_provider import host_admission
+check_exports(host_admission, {"Decision","Observation","evaluate","validate","main","host_id","observe","Refusal","source_digest","compat"})
+check_exports(host_admission.compat, {"CATEGORIES","GIB","MAX_AGE_SECONDS","POLICY","integer","digest","read_json","observation"})
 check_exports(argo_workflows, {"Workflows"})
 check_exports(resource_metrics, {"Metrics","verify_chart","compat"})
 check_exports(resource_metrics.compat, {
@@ -337,6 +340,13 @@ except DeclarationError as exc:
 else:
     raise AssertionError("core wheel unexpectedly validated without its optional dependencies")
 
+from k8s_infrastructure_provider import host_admission
+try:
+    host_admission.validate({})
+except host_admission.Refusal as error:
+    assert error.code == "missing-prerequisite"
+else:
+    raise AssertionError("Admission without its local validator was accepted")
 from k8s_infrastructure_provider.resource_metrics import Metrics
 from unittest.mock import Mock
 kind = Mock(NAME="perfeng-local", CONTEXT="kind-perfeng-local")
@@ -634,6 +644,42 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+ADMISSION_REPLAY = """
+import sys, unittest
+from pathlib import Path
+from unittest.mock import patch
+from k8s_infrastructure_provider import host_admission as installed
+root = Path(sys.argv.pop(1))
+sys.path.insert(0, str(root))
+from scripts import host_admission, host_observation, host_admission_cli
+from src.k8s_infrastructure_provider import host_admission as selected
+from tests import test_host_policy as policy, test_host_observer as observer, test_host_admission as legacy
+
+assert host_admission.evaluate is selected.evaluate is not installed.evaluate
+assert host_observation.host_id is selected.host_id is not installed.host_id
+assert host_admission_cli.main is selected.main is not installed.main
+assert installed.source_digest() == selected.source_digest()
+with patch("platform.system", return_value="Linux"), patch.object(Path, "read_text", return_value="fixture"):
+    assert installed.host_id() == selected.host_id() == host_admission.digest("fixture")
+
+class Policy(policy.PolicyTests):
+    api = installed
+
+class Observer(observer.ObserverTests):
+    api = installed
+
+class Linux(observer.LinuxTests):
+    api = installed
+
+loader = unittest.defaultTestLoader
+tests = unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in (Policy, Observer, Linux))
+assert tests.countTestCases() > 0
+for module in (policy, observer, legacy):
+    tests.addTests(loader.loadTestsFromModule(module))
+result = unittest.TextTestRunner().run(tests)
+assert result.wasSuccessful() and not result.skipped
+"""
+
 WORKFLOWS_REPLAY = """
 import sys, unittest
 from pathlib import Path
@@ -751,6 +797,10 @@ if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
     modules = ("scripts.providers.local_kind.perfeng",)
+if ".host_admission." in sys.argv[2]:
+    modules = ("scripts.host_admission", "scripts.host_admission_cli", "scripts.host_observation")
+if sys.argv[2].endswith("._processes"):
+    modules += ("scripts.host_observation",)
 if ".argo_workflows." in sys.argv[2]:
     modules = ("scripts.workflows",)
 elif sys.argv[2].endswith(("._workflows", "._argo", "._transport")):
@@ -768,8 +818,11 @@ for module in modules:
         assert error.name == sys.argv[2], error
     except ImportError as error:
         # A missing package-relative "from . import _compat" reports its parent.
-        assert sys.argv[2] == "src.k8s_infrastructure_provider.resource_metrics._compat", error
-        assert error.name == sys.argv[2].rsplit(".", 1)[0] and "'_compat'" in str(error), error
+        parent, name = sys.argv[2].rsplit(".", 1)
+        assert sys.argv[2] == "src.k8s_infrastructure_provider.resource_metrics._compat" or (
+            parent == "src.k8s_infrastructure_provider.host_admission" and name in {"_compat", "_policy", "_observation"}
+        ), error
+        assert error.name == parent and repr(name) in str(error), error
     else:
         raise AssertionError("Missing reviewed source was accepted")
 """
@@ -909,6 +962,9 @@ class InstallablePackageTests(unittest.TestCase):
             "test_perfeng_discovery.py",
             "test_iac_pilot.py",
             "test_argocd_diagnostics.py",
+            "test_host_policy.py",
+            "test_host_admission.py",
+            "test_host_observer.py",
             "test_workflows.py",
             "test_workflows_provider.py",
             "test_resource_metrics.py",
@@ -923,7 +979,13 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
-        for replay in (WORKFLOWS_REPLAY, METRICS_REPLAY, ARGO_CD_REPLAY, PILOT_REPLAY):
+        for replay in (
+            ADMISSION_REPLAY,
+            WORKFLOWS_REPLAY,
+            METRICS_REPLAY,
+            ARGO_CD_REPLAY,
+            PILOT_REPLAY,
+        ):
             self.command(
                 environment / "bin/python",
                 "-I",
@@ -997,7 +1059,35 @@ class InstallablePackageTests(unittest.TestCase):
             cwd=self.caller,
             environment=environment,
         )
+        schema = reviewed / "src/k8s_infrastructure_provider/host_admission/request.schema.json"
+        schema.unlink()
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            """
+import contextlib, io, json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from scripts import host_admission_cli as cli
+from tests.test_host_admission import request
+Path("valid-request.json").write_text(json.dumps(request()))
+with contextlib.redirect_stdout(io.StringIO()) as output:
+    assert cli.main(["preview", "--request", "valid-request.json"]) == 1
+assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
+""",
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
+        shutil.copyfile(ROOT / schema.relative_to(reviewed), schema)
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/host_admission/_policy.py",
+            reviewed / "src/k8s_infrastructure_provider/host_admission/_request.py",
+            reviewed / "src/k8s_infrastructure_provider/host_admission/_observation.py",
+            reviewed / "src/k8s_infrastructure_provider/host_admission/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/host_admission/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/argo_workflows/_namespace.py",
             reviewed / "src/k8s_infrastructure_provider/argo_workflows/_operator.py",
             reviewed / "src/k8s_infrastructure_provider/argo_workflows/_plan.py",
@@ -1111,6 +1201,13 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/host_admission/__init__.py",
+                    "k8s_infrastructure_provider/host_admission/_policy.py",
+                    "k8s_infrastructure_provider/host_admission/_request.py",
+                    "k8s_infrastructure_provider/host_admission/_observation.py",
+                    "k8s_infrastructure_provider/host_admission/_cli.py",
+                    "k8s_infrastructure_provider/host_admission/_compat.py",
+                    "k8s_infrastructure_provider/host_admission/request.schema.json",
                     "k8s_infrastructure_provider/argo_workflows/__init__.py",
                     "k8s_infrastructure_provider/argo_workflows/_namespace.py",
                     "k8s_infrastructure_provider/argo_workflows/_operator.py",
@@ -1260,6 +1357,8 @@ class InstallablePackageTests(unittest.TestCase):
             "tls",
             "--extra",
             "registered-declarations",
+            "--extra",
+            "host-admission",
             "--no-install-project",
             "--inexact",
             cwd=self.source,

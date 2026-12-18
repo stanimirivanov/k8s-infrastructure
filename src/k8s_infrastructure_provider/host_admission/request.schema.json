@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["target", "version", "artifactDigest", "memory", "disk"],
+  "properties": {
+    "target": {"$ref": "#/$defs/name"},
+    "version": {"type": "integer", "const": 1},
+    "artifactDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"},
+    "memory": {
+      "$ref": "#/$defs/accounts",
+      "items": {
+        "if": {"properties": {"kind": {"const": "tooling"}}, "required": ["kind"]},
+        "then": {
+          "required": ["cpuMillicores"],
+          "properties": {"cpuMillicores": {"$ref": "#/$defs/metric"}}
+        }
+      }
+    },
+    "disk": {"$ref": "#/$defs/accounts", "items": {"required": ["path"]}}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}(?![\\s\\S])"},
+    "metric": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "accounts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["id", "limitBytes"],
+        "properties": {
+          "id": {"$ref": "#/$defs/name"},
+          "limitBytes": {"$ref": "#/$defs/metric"},
+          "kind": {"type": "string"},
+          "category": {"type": "string"},
+          "path": {"type": "string"},
+          "cgroup": {"type": "string"}
+        }
+      }
+    }
+  }
+}
