@@ -8,9 +8,8 @@
   container-aware. The scheduler uses **Allocatable**, not the raw capacity field.
 - New isolated targets configure a safe allocatable envelope before readiness.
   Existing targets require a separately approved explicit repair; health never repairs.
-- [The approved FleetIQ resource design](capacity/fleetiq-full-installation.yaml) uses a
-  4-CPU/6Gi control plane and 4-CPU/14Gi worker, with an 8-CPU/24Gi engine.
-  It is selectable for fresh targets, remains unqualified and does not authorize resizing.
+- Check [reviewed profile budgets](#reviewed-profile-budgets) before selecting a target.
+  The full design remains unqualified. Fresh selection does not authorize resizing.
 - This change does not mutate Perfeng, existing profile identities or retained data.
 
 ## Root cause and policy
@@ -38,8 +37,8 @@ The repair preserves those disk settings and explicitly adds `memory.available:
 does not assert that a retained node's private config is unchanged; apply still
 needs specific authorization for its bounded private-config inspection/write.
 
-For a 2-CPU/4Gi node the Pod envelope is **1750m/3484Mi**. System Pods (API server,
-etcd, DNS, CNI and controllers) consume that envelope alongside consumer Pods.
+System Pods (API server, etcd, DNS, CNI and controllers) share the scheduler
+envelope with consumer Pods.
 The kubelet still reports host-derived raw capacity. The handoff labels that
 field `rawMachineCapacity` and reports `schedulerEnvelope` separately. It never
 patches Node status or asserts that raw capacity represents a dedicated machine.
@@ -47,17 +46,44 @@ patches Node status or asserts that raw capacity represents a dedicated machine.
 The [quantity comparison](development/dependency-policy.md#kubernetes-quantity-decision)
 explains the accepted resource units. The [offline accounting tests](../tests/test_resource_quantities.py)
 recompute every role in the six isolated profiles, including the minimal
-demo. They check the following distinct caps and reject observations off
-by one millicore or byte. Live qualification remains separate.
+demo. They reject observations off by one millicore or byte.
 
-| Docker CPUs | Docker memory | Pod CPU | Pod memory |
-| ---: | ---: | ---: | ---: |
-| 1 | 2 GiB | 750m | 1436 MiB |
-| 2 | 4 GiB | 1750m | 3484 MiB |
-| 2 | 5 GiB | 1750m | 4508 MiB |
-| 2 | 8 GiB | 1750m | 7580 MiB |
-| 4 | 6 GiB | 3750m | 5532 MiB |
-| 4 | 14 GiB | 3750m | 13724 MiB |
+## Reviewed profile budgets
+
+Read each pair as CPU / memory. Caps and Docker engine minima use whole CPUs
+and GiB. Pod columns show the exact scheduler envelope in millicores and Mi
+after reserves, shared by system and consumer Pods. The engine minimum applies
+to the whole profile. Check free resources separately before concurrent use.
+
+| Profile | Control-plane cap | Control-plane Pods | Worker cap | Worker Pods | Minimum engine |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `isolated-local` | 1 / 2 GiB | 750m / 1436Mi | 2 / 4 GiB | 1750m / 3484Mi | 4 / 12 GiB |
+| `isolated-argo-local` | 2 / 4 GiB | 1750m / 3484Mi | 2 / 4 GiB | 1750m / 3484Mi | 4 / 12 GiB |
+| `isolated-network-local` | 2 / 4 GiB | 1750m / 3484Mi | 2 / 4 GiB | 1750m / 3484Mi | 4 / 12 GiB |
+| `isolated-network-full-local` | 4 / 6 GiB | 3750m / 5532Mi | 4 / 14 GiB | 3750m / 13724Mi | 8 / 24 GiB |
+| `isolated-network-transition-test-local` | 2 / 5 GiB | 1750m / 4508Mi | 2 / 5 GiB | 1750m / 4508Mi | 4 / 14 GiB |
+| `minimal-demo` | 2 / 4 GiB | 1750m / 3484Mi | 2 / 8 GiB | 1750m / 7580Mi | 4 / 14 GiB |
+
+The [approved FleetIQ design](capacity/fleetiq-full-installation.yaml) also
+requires these **physical host** checks before full installation. Measure
+available RAM and free space on the volume backing Docker at the idle window.
+
+| Profile | Installed RAM | Available RAM | Free backing storage | Idle window |
+| --- | ---: | ---: | ---: | --- |
+| `isolated-network-full-local` | 32 GiB | 24 GiB | 30 GiB | Required |
+
+For `minimal-demo`, use [physical host admission](host-admission.md) and
+[bounded bootstrap](minimal-bootstrap.md). The transition test requires a
+[separate disposable plan](retained-profile-transition.md#minimal-disposable-testing).
+Neither qualifies a full installation.
+
+To propose a profile, submit a new `clusters/local-kind/<name>/profile.yaml`
+with role caps and an engine minimum, a sizing ledger and host assumptions.
+Include the reviewed loader allowlist, intended command routes, table row,
+offline tests and a disposable qualification plan in the provider PR. Run
+`make docs-check` to compare these tables with the profiles, scheduler policy
+and host ledger. Preserve existing profile identities. Consumers retain their
+workloads, placement, credentials and acceptance decisions.
 
 Budgets, requested resources and node-role placement are separate gates. This
 fix does not guarantee that limits cannot contend, that disk requests are physical
@@ -114,8 +140,6 @@ FleetIQ charts at `7c516856` add backend 256Mi, static edge 128Mi and PostgreSQL
 
 | Item | Control plane | Worker |
 |:--|--:|--:|
-| Approved design Docker cap | 4 CPUs / 6Gi | 4 CPUs / 14Gi |
-| Pod allocatable after daemon/eviction reserves | 3750m / 5532Mi | 3750m / 13724Mi |
 | Provider main-container memory limits | 1664Mi | 5632Mi |
 | Consumer steady main-container limits | 0 | 1408Mi |
 | System Pod allowance | 2048Mi | Included in provider/application rows; inspect actual placement |
@@ -139,9 +163,8 @@ placement is not guaranteed by this document; re-render consumer placement and
 quotas against the approved nodes. Backups, new device workers, replicas or added
 controllers require a new ledger.
 
-The design's 20Gi node caps need an engine with at least 8 CPUs/24Gi and a host
-with at least 32Gi physical RAM, **24Gi actually available** and 30Gi free backing
-storage at the reviewed startup window. Existing project demand counts against
+Use the [full profile row and physical host checks](#reviewed-profile-budgets)
+for admission. Existing project demand counts against
 that headroom. These are admission prerequisites, not resource reservations or
 permission to alter Docker Desktop. The observed 4-CPU/15.4Gi engine does not meet
 them. Stop rather than borrowing another project's capacity.
@@ -154,7 +177,7 @@ them. Stop rather than borrowing another project's capacity.
    restart/idempotence and original node/cluster identity. Legacy retained-target
    repair and injected partial-failure recovery remain separate acceptance work.
 3. Separately approve correcting the retained target's **current** envelope.
-   Keep its original profile, 2-CPU/4Gi node caps, node IDs and retained storage.
+   Keep its original profile, node caps, node IDs and retained storage.
 4. The larger resource design is approved; follow the
    [full-installation transition plan](migrations/fleetiq-full-installation-transition.md).
    The versioned full profile now supports fresh targets. Host eligibility, live

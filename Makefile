@@ -45,6 +45,7 @@ fmt-check:
 
 docs-check:
 	$(UV_RUN) python -m scripts.repository_policy
+	$(UV_RUN) python -B -m pytest -q --disable-socket -p no:cacheprovider harness/tests/test_capacity_docs.py
 
 docs: docs-check
 

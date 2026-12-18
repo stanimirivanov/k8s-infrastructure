@@ -10,8 +10,8 @@
   private-file access, node enlargement and restart scope are approved.
 - Use `scripts.consumer_transition`; changing `--profile` or editing owner state
   is not a migration. This command never resizes/restarts Docker or replaces nodes.
-- The full-profile engine must already meet eight CPUs/24Gi. Reconcile other clusters' capacity
-  effects separately; this command does not grant engine-change authority.
+- Check the [full profile engine minimum](node-capacity.md#reviewed-profile-budgets).
+  Account for other clusters separately. Engine changes need their own approval.
 - Preserve the private journal and both original/versioned backups on failure.
   Review the recorded phase before explicitly using `recover`.
 - This tooling is not live qualification or Stage B/D06 acceptance. Follow the
@@ -19,24 +19,18 @@
 
 ## Minimal disposable testing
 
-For protocol testing on a four-CPU engine, explicitly select
+For disposable protocol testing, explicitly select
 `--successor-profile isolated-network-transition-test-local`. The consumer must
 start with `qual-`; a normal consumer, including `fleetiq`, is refused. There is
-no automatic fallback from the full profile. The approved full profile and its
-8-CPU/24Gi engine requirement remain unchanged.
+no automatic fallback from the full profile. Compare `isolated-network-local` with
+`isolated-network-transition-test-local` in the
+[profile budgets](node-capacity.md#reviewed-profile-budgets). Use the successor
+engine minimum even though the predecessor fits a smaller engine.
 
-| Budget | Predecessor (each node) | Test successor (each node) |
-|:--|--:|--:|
-| Docker cap | 2 CPUs / 4Gi | 2 CPUs / 5Gi |
-| Pod envelope | 1750m / 3484Mi | 1750m / 4508Mi |
-| Minimum engine | 4 CPUs / 12Gi | 4 CPUs / 14Gi |
-
-The final test node caps total 10Gi; the engine minimum includes another 4Gi.
 Creation/bootstrap remains temporarily uncapped. Check actual available host and
 guest memory, free backing storage and other project demand before requesting
-live approval. A configured 14Gi engine is not a reservation or proof of free
-memory. The full-design 24Gi available-host-memory/30Gi disk admission ledger is
-not rewritten by this separate test; a bounded disposable test needs its own
+live approval. An engine minimum cannot prove free host memory. The full
+design retains its own physical host requirements. A disposable test needs a
 reviewed demand and disk plan. Current free space alone does not authorize it.
 
 Example **offline** transition preview with a prepared private state directory:

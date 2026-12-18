@@ -18,13 +18,13 @@
 ## Scope and prerequisites
 
 This implements [issue 60](https://github.com/stanimirivanov/k8s-infrastructure/issues/60)
-using [physical host admission](host-admission.md). The profile has a 2 CPU/4GiB
-control plane and a 2 CPU/8GiB worker. Both enclosing containers have swap disabled
+using [physical host admission](host-admission.md). See the `minimal-demo` row
+for [node caps, Pod envelopes and engine minimum](node-capacity.md#reviewed-profile-budgets).
+Both enclosing containers have swap disabled
 and 2048 PID limits from their first process. Bootstrap/system Pods consume these
 same enclosing budgets. The adapter also caps `/tmp` at 256MiB, `/run` at 128MiB,
 and local log rotation at three 10MiB files per node. It disables automatic
-container restart. [The capacity policy](node-capacity.md) supplies 1750m/3484Mi
-and 1750m/7580Mi scheduler envelopes, including system Pods.
+container restart.
 
 Supported execution requires native Linux amd64, unified cgroup v2 with the
 systemd Docker cgroup driver, working memory/swap/CPU/PID controllers, and ext4

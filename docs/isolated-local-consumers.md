@@ -42,17 +42,16 @@ One control plane and one worker carry `k8s-infrastructure.io/consumer` and
 `k8s-infrastructure.io/role` labels. No workload namespace, host mount or
 application host port is provisioned.
 
-Creation requires a Linux Docker engine with at least four CPUs and 12 GiB RAM.
-After kind bootstrap, the owned control plane is limited to one CPU/2 GiB,
-the worker to two CPUs/4 GiB, and each to 2048 PIDs with no container swap.
+Check the Linux Docker engine and both node caps against the
+[`isolated-local` row](node-capacity.md#reviewed-profile-budgets).
+After kind bootstrap each node also has a 2048 PID limit and no container swap.
 These limits are inspected before success. Existing or unrelated containers are
 never updated. Initial kind bootstrap precedes these limits and can transiently
 use more resources; coordinate an idle host window before execution.
 
-Select `--profile isolated-argo-local` explicitly for the delegated Argo capability:
-its control plane uses two CPUs/4 GiB and its worker two CPUs/4 GiB (4 CPUs/8 GiB
-total). Native I02 testing found that the smaller base control plane failed
-liveness during Argo OpenAPI schema discovery. Both profiles keep the same engine
+Select `--profile isolated-argo-local` explicitly for the delegated Argo capability.
+Use its larger control-plane budget. Native I02 testing found that the smaller base
+control plane failed liveness during Argo OpenAPI schema discovery. Both profiles keep the same engine
 minimum, node-image pin, PID and swap restrictions. The profile name and budget
 digest are part of the ownership record: switching profiles refuses existing
 state rather than resizing/adopting it. Recreate only an explicitly authorized
@@ -73,16 +72,10 @@ repair. Consumer workload budgets and placement still need their own acceptance.
 the existing network profile. It requires explicit `--https-port` and keeps the
 same loopback-only API/HTTPS bindings, PID limit and no-swap policy.
 
-| Resource | Control plane | Worker |
-|:--|--:|--:|
-| Docker cap | 4 CPUs / 6Gi | 4 CPUs / 14Gi |
-| Verified Pod envelope | 3750m / 5532Mi | 3750m / 13724Mi |
-
-Creation refuses engines below eight CPUs/24Gi before reserving state or creating
-nodes. The operator must additionally verify the
-[host prerequisites and transition gates](migrations/fleetiq-full-installation-transition.md):
-32Gi physical RAM, 24Gi actually available, 30Gi free backing storage and an idle
-window. The runtime engine minimum is not a free-host-capacity sensor. Bootstrap
+Creation checks the [full profile engine minimum](node-capacity.md#reviewed-profile-budgets)
+before reserving state or creating nodes. Verify the separate physical host
+requirements in that guide and the
+[transition gates](migrations/fleetiq-full-installation-transition.md). Bootstrap
 is temporarily uncapped, as for existing profiles. Live full-stack capacity and
 performance qualification are pending; health proves the declared foundation
 checks and explicitly reports full-installation acceptance as unqualified.
