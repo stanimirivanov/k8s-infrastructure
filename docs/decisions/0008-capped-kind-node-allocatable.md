@@ -65,3 +65,19 @@ Pure accounting and refusal regressions, mocked ownership/race/recovery tests,
 Linux real-shell atomic-write fixtures and the existing repository gates.
 Live disposable qualification and retained repair remain separately authorized;
 offline tests do not prove live scheduler enforcement or complete-stack capacity.
+
+## Creation-time alternative (#259)
+
+**No-go for rollout.** Retain observed-capacity reconciliation for every
+profile. The [offline experiment](../node-capacity.md#creation-time-reservation-experiment)
+shows that separate kubeadm patches can express unequal reservations. It
+also demonstrates that a stale machine sample changes the resulting Pod
+envelope. Neither Docker's budget nor a host minimum establishes what the
+kubelet will report. The initial Node observation arrives too late to use
+as an input to its own first configuration.
+
+Reconsider only with matched pre-init and Node observations on approved
+disposable targets, exact first allocatable before scheduling, unchanged
+Docker limits, scheduler proof and restart evidence. Do not select the
+candidate and silently repair it after a mismatch. Preserve the failed
+attempt and use the original path for a separately approved fresh run.

@@ -34,7 +34,7 @@ _INTEGRATION = frozenset(
     test_delegated_argo test_delegation_refresh test_host_admission test_host_observer test_kind_baseline_argocd
     test_kind_just test_kind_just_create test_kind_just_destroy test_kind_just_registry test_kind_just_routes test_kind_just_baseline_qualification test_kind_just_declaration_preflight
     test_kind_just_declarations test_kind_just_plan_contract test_kind_storage
-    test_kubernetes test_local_kind test_perfeng_discovery test_minimal_argo_cycle test_minimal_bootstrap
+    test_kubeadm_reservations test_kubernetes test_local_kind test_perfeng_discovery test_minimal_argo_cycle test_minimal_bootstrap
     test_minimal_database test_minimal_delegation test_minimal_delegation_storage
     test_minimal_network test_minimal_preparation test_minimal_staging test_network
     test_network_entrypoints test_network_pins test_network_tls test_node_capacity

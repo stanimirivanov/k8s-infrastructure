@@ -1,0 +1,24 @@
+# Test-only kind node fragments. Resolve host paths relative to each profile fixture.
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        apiVersion: kubeadm.k8s.io/v1beta3
+        kind: InitConfiguration
+        patches:
+          directory: /kind/reservations/control-plane
+    extraMounts:
+      - hostPath: ./control-plane
+        containerPath: /kind/reservations/control-plane
+        readOnly: true
+  - role: worker
+    kubeadmConfigPatches:
+      - |
+        apiVersion: kubeadm.k8s.io/v1beta3
+        kind: JoinConfiguration
+        patches:
+          directory: /kind/reservations/worker
+    extraMounts:
+      - hostPath: ./worker
+        containerPath: /kind/reservations/worker
+        readOnly: true

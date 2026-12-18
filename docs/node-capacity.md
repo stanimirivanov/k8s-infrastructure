@@ -48,6 +48,70 @@ explains the accepted resource units. The [offline accounting tests](../tests/te
 recompute every role in the six isolated profiles, including the minimal
 demo. They reject observations off by one millicore or byte.
 
+## Creation-time reservation experiment
+
+**No-go for rollout ([#259](https://github.com/stanimirivanov/k8s-infrastructure/issues/259)).**
+Keep the existing [observed-capacity decision](decisions/0008-capped-kind-node-allocatable.md#creation-time-alternative-259).
+No profile selects these inputs. The pinned APIs support per-node routing,
+but the pre-init machine sample and later Node capacity have no proven
+equivalence here.
+
+### Two distinct patch stages
+
+1. [kind v0.31.0](https://github.com/kubernetes-sigs/kind/blob/v0.31.0/pkg/cluster/internal/create/actions/config/config.go#L224-L240)
+   applies node patches after cluster patches. Its [v1beta3 template](https://github.com/kubernetes-sigs/kind/blob/v0.31.0/pkg/cluster/internal/kubeadm/config.go#L373-L446)
+   contains both bootstrap documents. The [test fragments](../tests/fixtures/kubeadm/nodes.yaml)
+   select `InitConfiguration` on the control plane and `JoinConfiguration`
+   on the worker. Each points `patches.directory` at its own read-only mount.
+   Resolve the relative host paths against the selected fixture profile.
+2. Kubernetes v1.35.0 [init](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/cmd/phases/init/kubelet.go#L91)
+   and [join](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/cmd/phases/join/kubelet.go#L210)
+   pass that directory to the [local kubelet config writer](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/phases/kubelet/config.go#L47-L77).
+   Each directory supplies `kubeletconfiguration+merge.yaml` over the common
+   configuration. The existing minimal-demo HTTPS foundation already owns
+   the init patch directory. Its Docker protocol rejects additional mounts.
+   Do not replace its directory or relax first-start caps for this experiment.
+
+### Offline results
+
+Run `uv run --locked --offline --no-sync python -m pytest -q --disable-socket tests/test_kubeadm_reservations.py`.
+The [fixture](../tests/test_kubeadm_reservations.py) checks the pinned node
+image digest and routing, then uses kubectl v1.35.0 local JSON merge on
+the relevant kubelet fields. It compares with the current policy and models
+allocatable for a synthetic 4 CPU / 16 GiB machine. It never starts kubeadm.
+
+| Profile and role | Assumed Docker cap | Machine gap | Modeled Pod envelope |
+| --- | --- | --- | --- |
+| isolated-argo-local, both roles | 2 CPU / 4 GiB | 2 CPU / 12 GiB | 1750m / 3484Mi |
+| isolated-local, control plane | 1 CPU / 2 GiB | 3 CPU / 14 GiB | 750m / 1436Mi |
+| isolated-local, worker | 2 CPU / 4 GiB | 2 CPU / 12 GiB | 1750m / 3484Mi |
+
+Each merge preserves all three zero disk thresholds and reserves 250m /
+512Mi for daemons plus 100Mi for memory eviction. Reusing the worker patch
+overstates the smaller control plane by 1000m / 2048Mi. If the worker later
+reports 5 CPUs or 16383Mi instead, the stale patch yields 2750m or 3483Mi
+respectively. Both fail the exact handoff gate. Recomputing from the later
+sample restores the modeled envelope.
+
+### Evidence still required
+
+No live limits, pre-init samples, first Node reports, scheduling outcomes,
+restart counts or reboot behavior were measured. For a separately approved
+comparison, use fresh named disposable targets with sufficient headroom or
+an idle window. Compare the current and candidate paths for both profiles
+under different host headroom. Record the version, sample source and timing,
+node and container identities, enforced CPU, memory, swap and PID limits,
+first capacity and allocatable, and when scheduling became possible.
+Require exact agreement before scheduling or handoff. Count provider-induced
+post-create kubelet restarts separately from bootstrap and the intentional
+[qualification restarts and scheduler probes](capacity-qualification.md).
+Require zero corrective restarts on the candidate and recheck after any
+separately approved reboot. Never reboot a shared host for this proof.
+
+On mismatch stop and retain private evidence. Do not fall back to a rewrite,
+repair a retained target or change profiles. Keep the current provider
+revision and procedure for new attempts. Cleanup requires separate approval.
+
 ## Reviewed profile budgets
 
 Read each pair as CPU / memory. Caps and Docker engine minima use whole CPUs
