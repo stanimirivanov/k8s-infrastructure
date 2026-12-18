@@ -148,10 +148,19 @@ refused. Only the original pilot can recover an older receipt without
 `statePath`. A retained destroy record cannot authorize recovery or local
 cleanup. Leave it intact for the separate retirement review.
 
+Before teardown, the operator verifies an owner-only copy of the state,
+revision, receipts and approvals outside Git, the disposable target and any
+scratch directory scheduled for cleanup. Keep kubeconfig and plans private.
+Confirm that the consumer has preserved any required data and release records
+[separately](database-and-storage.md#retention-and-recovery-semantics).
+Stop if required evidence is missing. Local custody supports inspection after
+teardown but cannot survive host loss. Encrypted off-host DR is
+**production-optional**. Saved state cannot recreate deleted data or authorize
+a replacement cluster.
+
 To retire the pilot, run `plan-destroy --execute`, review the single
 target deletion and explicitly run `apply-destroy --execute --plan-sha256
-"$PLAN_SHA256"` with its digest. Preserve any state or evidence that must
-survive in encrypted off-host storage before teardown. Retained provisioning
+"$PLAN_SHA256"` with its digest. Retained provisioning
 and its release, evidence and UID binding are reviewed through Environment
 #434, #407 and #408.
 

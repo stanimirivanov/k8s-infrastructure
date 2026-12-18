@@ -222,8 +222,13 @@ Provider recovery information lives outside the database: reviewed Git revision,
 asset inventory and infrastructure configuration, plus a protected private
 ownership journal/kubeconfig. Back these up independently when retaining a target.
 Lost ownership evidence does not authorize adopting matching container names.
-Rebuilding after kind/host loss requires fresh infrastructure and external
-consumer recovery records/backups. A local PVC is not that external recovery store.
+Before disposable teardown the consumer keeps a private, independently
+readable backup and release record outside the target and its volumes. A
+separate directory on the laptop can survive target deletion. Verify a seeded
+restore into a separately approved fresh target before claiming recovery.
+A retained PVC alone cannot rebuild a deleted kind node. Loss of the host
+can also destroy every local copy. Off-host DR is **production-optional** and
+requires a separately tested copy and access to its recovery keys.
 
 ## Backup, evidence and identity handoff
 
@@ -236,10 +241,11 @@ Infrastructure does not create a bucket, read credentials or schedule backups.
 Local operator readiness does not prove remote connectivity, sidecar backup
 execution, successful WAL archival, production workload identity or restore.
 The consuming deployment must perform its seeded backup/restore drill and retain
-release/recovery evidence outside the database being restored. Off-host object
-storage, encryption/key custody, production CSI and cloud identity need their
-own provider profile and authorization; no paid or local-endpoint fallback is
-implicit.
+release/recovery evidence outside the database being restored. A private local
+backup does not qualify the Barman object-store path. Off-host object storage,
+production CSI and hosted identity are **production-optional** and require
+separate review. The consumer protects recovery keys independently of the
+database and its [application credentials](delegated-argo.md#local-credential-delivery).
 
 ## Native qualification and disposal
 

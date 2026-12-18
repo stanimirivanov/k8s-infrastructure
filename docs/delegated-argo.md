@@ -151,6 +151,47 @@ credentials. Default admin/anonymous access is disabled; trusted sign-in/expirin
 Argo API identity delivery must be configured/qualified before API/UI use. No
 usable login or SSO trust is created here. Perfeng settings/access are unchanged.
 
+## Local credential delivery
+
+For the [local handoff](architecture/substrate-capability.md#local-handoff),
+keep two independent paths. The following is an operator and consumer
+procedure. The installer neither issues these credentials nor supplies a login.
+
+1. **Application input.** The consumer obtains an application credential from
+   its service owner. Use an owner-only directory outside all checkouts and
+   the disposable cluster (0700 directory, 0600 files). Have the consumer
+   administrator provision the Secret and grant its dedicated writer only
+   `update` on that named Secret in `example-apps`. Use
+   private file input and expose only a Secret reference to the Deployment.
+   Exclude that Secret from GitOps reconciliation and pruning. Restrict who
+   can deploy Pods or read Secrets there, including trusted CD controllers.
+2. **Workflow access.** For a read-only check, the operator verifies the
+   dedicated context, cluster UID and `release-viewer` ServiceAccount UID in
+   `example-releases`. An approved requester needs only namespace-local
+   `create` on `serviceaccounts/token` for that named account. The Kubernetes
+   API server issues the short-lived TokenRequest credential for its API
+   audience. Check the returned expiry and intended recipient before private
+   delivery through a protected channel to the viewer process alone. Verify Workflow reads succeed and creation
+   is denied. Use separate releaser and approver identities for a release.
+   Never substitute the operator kubeconfig, an Argo CD login or an app key.
+3. **Renew or retire.** Recheck target, grant, audience and recipient before
+   requesting a replacement. Stop on expiry or changed identity. At completion
+   stop the process, remove temporary grants and private copies, and allow for
+   outstanding tokens to remain valid until expiry. Preserve provider-owned
+   accounts and bindings. For application rotation, verify the rollout with
+   the replacement before the service owner revokes the old credential.
+   Remove obsolete private files and retire any temporary writer access.
+4. **Keep a redacted receipt.** Record the target UID, role, attempt,
+   audience, effective expiry, allow/deny results and cleanup outcome privately.
+   Keep payloads out of Git, command arguments, shell history, logs and receipts.
+   Use metadata-only auditing for credential requests.
+
+[Issue #207](https://github.com/stanimirivanov/k8s-infrastructure/issues/207)
+tracks a separate disposable registered-target proof for a designated status
+process, test audience, private delivery and independent TokenReview. This
+example grants no authority for that proof, a validator choice or an installed
+rehearsal. Keep status, launcher and Job observer credentials separate.
+
 ## Native disposable qualification
 
 The controller restart uses native rollout status. The neutral Workflow

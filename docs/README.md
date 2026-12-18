@@ -17,6 +17,7 @@
 | Running optional mutation tests | [Mutation testing and qualification](development/mutation-testing-qualification.md) |
 | Adding or upgrading dependencies | [Dependency policy](development/dependency-policy.md) |
 | Changing infrastructure code or target safety | [Engineering standards](development/engineering-standards.md) |
+| Hand off local addons, credentials and recovery | [Local handoff](architecture/substrate-capability.md#local-handoff) |
 | Changing the substrate/consumer handoff | [Capability contract](architecture/substrate-capability.md) and [ADR index](decisions/README.md) |
 | Reviewing the provider target for the FleetIQ demo book | [FleetIQ demo target contract](fleetiq-demo-target-contract.md) |
 | Prepare a reviewed private minimal-demo attempt | [Cold-host preparation](minimal-preparation.md) |

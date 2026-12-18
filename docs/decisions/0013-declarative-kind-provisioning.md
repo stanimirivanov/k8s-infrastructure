@@ -30,8 +30,11 @@ available for their registered targets.
 Record the live Kubernetes UID after provisioning. Argo CD bootstrap verifies
 that UID and applies the pinned installation declaratively with the
 infrastructure field manager. Consumers own application definitions and
-release selection. Preserve state and evidence that must survive in encrypted
-off-host storage.
+release selection. Before teardown, preserve private state and evidence
+[on the laptop outside the disposable target](../kind-iac-rehearsal.md#recovery-and-teardown)
+and outside Git. Consumers retain their own backups and release records.
+Local copies support recovery from target loss only while the host storage
+survives. Encrypted off-host DR is **production-optional**.
 
 ## Alternatives
 
