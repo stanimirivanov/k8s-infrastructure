@@ -27,7 +27,34 @@ class MetricsTests(unittest.TestCase):
             self.assertIn(f"Preview only: {action}.", self.output.getvalue())
         for action in ("enable-serving", "approve", "serving-tls"):
             self.assertEqual(self.metrics.main([action, "--execute"]), 1)
+        for args in (
+            ["approve", "--confirm", "perfeng-local"],
+            ["health", "--namespace", "bad!"],
+        ):
+            self.assertEqual(self.metrics.main([*args, "--execute"]), 1)
         self.assertEqual(self.kind.method_calls, [])
+
+    def test_inspect_reports_only_public_fields_and_bounds_the_inventory(self):
+        selected = request()
+        selected["metadata"]["creationTimestamp"] = datetime.now(UTC).isoformat()
+        for items, status in (([selected], 0), ([{}] * 257, 1)):
+            self.kind.run.side_effect = [*self.inventory(), json.dumps({"items": items})]
+            self.assertEqual(self.metrics.main(["inspect", "--execute"]), status)
+        output = self.output.getvalue()
+        self.assertIn("csr-reviewed", output)
+        self.assertIn("CSR inventory exceeds its bound", output)
+        self.assertNotIn(selected["spec"]["request"], output)
+        for call in self.kind.run.call_args_list:
+            self.assertIn("get", call.args[0])
+
+    def test_enable_refuses_foreign_container_before_docker_exec(self):
+        self.kind.NODE_IMAGE = "kindest/node:v1@sha256:" + "a" * 64
+        foreign = {"cluster": "other", "image": self.kind.NODE_IMAGE, "id": "b" * 64}
+        self.kind.run.side_effect = [*self.inventory(), json.dumps(foreign)]
+        args = ["enable-serving", "--execute", "--confirm", "perfeng-local"]
+        self.assertEqual(self.metrics.main(args), 1)
+        self.assertIn("kind ownership differs", self.output.getvalue())
+        self.assertEqual(self.kind.run.call_args.args[0][:2], ["docker", "inspect"])
 
     def inventory(self):
         items = []
@@ -84,7 +111,7 @@ class MetricsTests(unittest.TestCase):
             "--request",
             "csr-reviewed",
         ]
-        for case in ("username", "stale", "name", "replacement", "valid"):
+        for case in ("username", "stale", "name", "unversioned", "replacement", "valid"):
             with self.subTest(case=case):
                 selected = request()
                 now = datetime.now(UTC)
@@ -92,6 +119,8 @@ class MetricsTests(unittest.TestCase):
                     selected["spec"]["username"] = "system:node:other"
                 if case == "name":
                     selected["metadata"]["name"] = "other"
+                if case == "unversioned":
+                    del selected["metadata"]["resourceVersion"]
                 if case == "stale":
                     now -= timedelta(hours=2)
                 selected["metadata"]["creationTimestamp"] = now.isoformat()
