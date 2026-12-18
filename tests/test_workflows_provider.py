@@ -96,12 +96,29 @@ class WorkflowsTests(unittest.TestCase):
         self.assertEqual(writes[1].kwargs["input_data"], data)
         self.assertTrue(all("--force-conflicts" not in c.args[0] for c in writes))
 
+    def test_namespace_recheck_stops_before_controller_apply(self):
+        self.stage()
+        for response in ([], {"metadata": []}, {"metadata": {"labels": []}}):
+            with self.subTest(response=response):
+                self.kind.run.reset_mock()
+                self.kind.run.side_effect = [self.namespace, "", json.dumps(response)]
+                self.assertEqual(self.operator.main(["bootstrap", "--execute"]), 1)
+                calls = self.kind.run.call_args_list
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(calls[1].args[0][-1], str(self.folder / "namespace.yaml"))
+                self.assertEqual(calls[2].args, calls[0].args)
+                self.assertFalse(any("input_data" in call.kwargs for call in calls))
+        self.assertIn("Invalid Argo Workflows namespace response", self.output.getvalue())
+
     def test_invalid_identity_stops_before_transfer_or_host_access(self):
         self.stage()
         (self.folder / "namespace.yaml").write_text("{}")
         with patch("subprocess.Popen", side_effect=AssertionError("unexpected transfer")):
             for action in ("bootstrap", "health", "asset-check", "validate"):
                 self.assertEqual(self.operator.main([action, "--execute"]), 1)
+            (self.folder / "namespace.yaml").write_text(self.namespace)
+            with self.assertRaisesRegex(ValueError, "Unknown Argo Workflows action"):
+                self.operator.execute("delete")
             self.kind.execute.assert_not_called()
             self.kind.run.assert_not_called()
             self.kind.CONTEXT = "other"
