@@ -223,6 +223,35 @@ allowed_importers = ["k8s_infrastructure_qualification"]
 as_packages = false
 
 [[tool.importlinter.contracts]]
+name = "Enter the registered audit witness through its facade"
+type = "protected"
+protected_modules = ["k8s_infrastructure_qualification.registered_audit.*"]
+allowed_importers = ["k8s_infrastructure_qualification.registered_audit"]
+
+[[tool.importlinter.contracts]]
+name = "Native audit uses injected operations and local URL parsing"
+type = "forbidden"
+source_modules = ["k8s_infrastructure_qualification.registered_audit"]
+forbidden_modules = [
+    "subprocess", "socket", "http", "requests", "httpx", "asyncio",
+    "k8s_infrastructure_provider",
+]
+
+[[tool.importlinter.contracts]]
+name = "Native audit policy and projection stay independent of collection"
+type = "forbidden"
+source_modules = [
+    "k8s_infrastructure_qualification.registered_audit._scope",
+    "k8s_infrastructure_qualification.registered_audit._projection",
+]
+forbidden_modules = [
+    "k8s_infrastructure_qualification.registered_audit._source",
+    "k8s_infrastructure_qualification.registered_audit._witness",
+    "k8s_infrastructure_qualification.registered_audit._evidence",
+    "os", "pathlib", "tempfile",
+]
+
+[[tool.importlinter.contracts]]
 name = "Offline policy and injected runners cannot acquire process or network adapters"
 type = "forbidden"
 source_modules = [

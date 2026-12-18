@@ -405,6 +405,18 @@ pin admission and refuses unexpected fields with process creation trapped.
 The matching preview and original worker cases live in
 `tests/test_network_pins.py`.
 
+For the [native audit witness](scripts-refactor.md#registered-native-audit),
+the gate replays synthetic creation, collection and refusal through the
+installed and staged packages. It checks the registered collection command's
+exit status and diagnostic, and removes reviewed modules one at a time
+with the installed package present. Import Linter protects the offline
+projection and scope. Ruff excludes `urllib.request` while allowing local
+URL parsing. The focused fixtures cover
+[private collection](../../tests/test_registered_audit.py),
+[the witness](../../tests/test_audit_witness.py),
+[qualification](../../tests/test_registered_qualification.py) and
+[delegation withdrawal](../../tests/test_withdrawal_audit.py).
+
 When adding a capability, update the exact wheel inventory and both
 installed export probes in [the package tests](../../harness/tests/installable_package.py).
 Add a protected contract in `pyproject.toml` for the new package's private

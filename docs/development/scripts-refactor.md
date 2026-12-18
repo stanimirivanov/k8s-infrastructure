@@ -449,6 +449,28 @@ Preserve namespace ownership checks, the pinned release and Redis
 selection, bounded rollouts, and redacted diagnostics. See the
 [Perfeng Argo CD contract](provider-consumer-pin-qualification.md#argo-cd-source-and-command).
 
+### Registered native audit
+
+The installed `k8s_infrastructure_qualification.registered_audit` package
+owns the neutral Job witness. `audit_scope` validates the policy object and
+`approved_scope` reads its private bytes and returns the same `AuditScope`
+with their digest. `verify_capture` projects a bounded JSONL slice against
+that scope and a live Job UID without calling Kubernetes. Invalid stages,
+identities or windows raise `ValueError` without including event bodies.
+
+Under the registered lock, `NativeSource` uses the caller's bounded Docker
+and Kubernetes operations and private writer. `Witness.qualify` returns the
+redacted receipt after UID-bound cleanup. `collect` checks the retained
+proof before copying the private slice. Keep the existing kubectl client,
+namespace identity check, RoleBinding builder and atomic registered writer.
+See [audit custody](../registered-kind-targets.md#audit-scope-and-custody).
+
+`scripts/providers/local_kind/registered_audit.py` binds those adapters for
+`registered_qualification.py` and exposes the reviewed source and `compat`
+aliases used by `minimal_demo/delegation/withdrawal_audit.py`. Migrate
+qualification composition in #297. Retire the shim and compatibility exports
+only after both callers migrate and their archived routes pass replay (#305).
+
 ## Q18. Verify pinned launcher changes with the real Perfeng caller
 
 **Agreed.** For each pinned launcher PR, validate the original pin and

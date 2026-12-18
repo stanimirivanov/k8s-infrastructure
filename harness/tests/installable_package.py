@@ -189,6 +189,11 @@ else:
     raise AssertionError("Missing command failure")
 assert runtime.checked_output([sys.executable, "-c", "print(42)"], Path.cwd(), env={}, timeout=5, limit=3) == b"42\\n"
 check_exports(qualification, {"assert_job_completed"})
+from k8s_infrastructure_qualification import registered_audit
+check_exports(registered_audit, {"AuditScope", "audit_scope", "verify_capture", "approved_scope",
+                                "NativeSource", "Witness", "collect", "compat"})
+check_exports(registered_audit.compat, {"MAX_LOG_BYTES", "MAX_SLICE_BYTES", "AUDIT_FILE", "AUDIT_FLAGS",
+    "POLICY_FILE", "LogSnapshot", "audit_metrics", "read_private", "is_uid", "timestamp"})
 check_exports(declarations, {"DeclarationError", "validate_declaration"})
 for text, field in json.loads(Path("declarations.json").read_text()):
     source = text.encode()
@@ -644,6 +649,27 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+AUDIT_REPLAY = """
+import sys, unittest
+from k8s_infrastructure_qualification import registered_audit as installed
+sys.path.insert(0,sys.argv.pop(1))
+from src.k8s_infrastructure_qualification import registered_audit as selected
+from scripts.providers.local_kind import registered_audit as adapter
+from tests import test_registered_audit as legacy, test_audit_witness as witness
+
+assert adapter.verify_capture is selected.verify_capture is not installed.verify_capture
+assert adapter.collect.func is selected.collect is not installed.collect
+assert adapter.qualify.__func__ is selected.Witness.qualify is not installed.Witness.qualify
+assert adapter._read_range.__func__ is selected.NativeSource.read_range
+class Installed(witness.WitnessTest):
+    api = installed
+
+loader = unittest.defaultTestLoader
+suite = unittest.TestSuite([loader.loadTestsFromTestCase(Installed),
+                            loader.loadTestsFromModule(witness), loader.loadTestsFromModule(legacy)])
+assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 ADMISSION_REPLAY = """
 import sys, unittest
 from pathlib import Path
@@ -793,6 +819,9 @@ sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if ".registered_audit." in sys.argv[2]:
+    from k8s_infrastructure_qualification import registered_audit
+    modules = ("scripts.providers.local_kind.registered_audit",)
 if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
@@ -819,7 +848,8 @@ for module in modules:
     except ImportError as error:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
-        assert sys.argv[2] == "src.k8s_infrastructure_provider.resource_metrics._compat" or (
+        assert sys.argv[2] in {"src.k8s_infrastructure_provider.resource_metrics._compat",
+                                "src.k8s_infrastructure_qualification.registered_audit._compat"} or (
             parent == "src.k8s_infrastructure_provider.host_admission" and name in {"_compat", "_policy", "_observation"}
         ), error
         assert error.name == parent and repr(name) in str(error), error
@@ -962,6 +992,8 @@ class InstallablePackageTests(unittest.TestCase):
             "test_perfeng_discovery.py",
             "test_iac_pilot.py",
             "test_argocd_diagnostics.py",
+            "test_audit_witness.py",
+            "test_registered_audit.py",
             "test_host_policy.py",
             "test_host_admission.py",
             "test_host_observer.py",
@@ -980,6 +1012,7 @@ class InstallablePackageTests(unittest.TestCase):
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
+            AUDIT_REPLAY,
             ADMISSION_REPLAY,
             WORKFLOWS_REPLAY,
             METRICS_REPLAY,
@@ -1083,6 +1116,12 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
         )
         shutil.copyfile(ROOT / schema.relative_to(reviewed), schema)
         for missing in (
+            reviewed / "src/k8s_infrastructure_qualification/registered_audit/_scope.py",
+            reviewed / "src/k8s_infrastructure_qualification/registered_audit/_projection.py",
+            reviewed / "src/k8s_infrastructure_qualification/registered_audit/_source.py",
+            reviewed / "src/k8s_infrastructure_qualification/registered_audit/_evidence.py",
+            reviewed / "src/k8s_infrastructure_qualification/registered_audit/_witness.py",
+            reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/host_admission/_policy.py",
             reviewed / "src/k8s_infrastructure_provider/host_admission/_request.py",
             reviewed / "src/k8s_infrastructure_provider/host_admission/_observation.py",
@@ -1279,12 +1318,33 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/declarations/_validation.py",
                     "k8s_infrastructure_provider/py.typed",
                     "k8s_infrastructure_qualification/__init__.py",
+                    "k8s_infrastructure_qualification/registered_audit/__init__.py",
+                    "k8s_infrastructure_qualification/registered_audit/_scope.py",
+                    "k8s_infrastructure_qualification/registered_audit/_projection.py",
+                    "k8s_infrastructure_qualification/registered_audit/_source.py",
+                    "k8s_infrastructure_qualification/registered_audit/_evidence.py",
+                    "k8s_infrastructure_qualification/registered_audit/_witness.py",
+                    "k8s_infrastructure_qualification/registered_audit/_compat.py",
                     "k8s_infrastructure_qualification/_jobs.py",
                     "k8s_infrastructure_qualification/py.typed",
                 },
             )
             unpacked = self.root / "unpacked"
             archive.extractall(unpacked)
+        # Import Linter resolves external packages only at the top level.
+        # Allow urllib.parse for request matching while excluding network clients.
+        self.command(
+            Path(sys.executable).with_name("ruff"),
+            "check",
+            "--isolated",
+            "--select",
+            "TID251",
+            "--config",
+            'lint.flake8-tidy-imports.banned-api."urllib.request".msg = "Inject audit I/O"',
+            unpacked / "k8s_infrastructure_qualification/registered_audit",
+            cwd=self.caller,
+            environment=environment,
+        )
         self.command(
             Path(sys.executable).with_name("lint-imports"),
             "--no-cache",
