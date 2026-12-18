@@ -17,20 +17,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from src.k8s_infrastructure_provider.bounded_docker import compat, create_node
+
 from ....local_kind import ROOT
 from ....runtime import diagnostics as failure
 from ..profile import MINIMAL_PROFILE, Target, load_profile
 from ..state import read_bounded
 
-INSPECT = (
-    '{"id":{{json .Id}},"name":{{json .Name}},'
-    '"cluster":{{json (index .Config.Labels "io.x-k8s.kind.cluster")}},'
-    '"role":{{json (index .Config.Labels "io.x-k8s.kind.role")}},'
-    '"image":{{json .Config.Image}},"memory":{{json .HostConfig.Memory}},'
-    '"swap":{{json .HostConfig.MemorySwap}},"cpu":{{json .HostConfig.NanoCpus}},'
-    '"pids":{{json .HostConfig.PidsLimit}},"running":{{json .State.Running}},'
-    '"startedAt":{{json .State.StartedAt}},"restartCount":{{json .RestartCount}}}'
-)
+INSPECT = compat.INSPECT
+node_arguments = compat.node_arguments
+write_receipt = compat.write_receipt
 
 
 def policy(target: Target, nonce: str, journal_dir: Path) -> dict[str, Any]:
@@ -52,167 +48,13 @@ def policy(target: Target, nonce: str, journal_dir: Path) -> dict[str, Any]:
     }
 
 
-def write_receipt(path: Path, value: dict, *, exclusive: bool = False) -> None:
-    """Flush evidence before start; atomic replacement never truncates prior evidence."""
-    if exclusive:
-        with path.open("x", encoding="utf-8") as stream:
-            path.chmod(0o600)
-            json.dump(value, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-    else:
-        temporary = path.with_suffix(".pending")
-        write_receipt(temporary, value, exclusive=True)
-        os.replace(temporary, path)
-    descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def read_journals(directory: Path) -> list[dict]:
     return [json.loads(read_bounded(path)) for path in sorted(directory.glob("*-local-*.json"))]
 
 
-def node_arguments(args: list[str], selection: dict) -> tuple[str, list[str]]:
-    """Accept the exact native Linux IPv4, no-proxy, two-node pinned protocol."""
-    if len(args) < 4 or args[:2] != ["run", "--name"]:
-        raise ValueError("Unsupported Docker creation protocol")
-    name = args[2]
-    if name not in selection["nodes"]:
-        raise ValueError("Foreign or helper container creation refused")
-    node = selection["nodes"][name]
-    expected = [
-        "run",
-        "--name",
-        name,
-        "--hostname",
-        name,
-        "--label",
-        f"io.x-k8s.kind.role={node['role']}",
-        "--privileged",
-        "--security-opt",
-        "seccomp=unconfined",
-        "--security-opt",
-        "apparmor=unconfined",
-        "--tmpfs",
-        "/tmp",
-        "--tmpfs",
-        "/run",
-        "--volume",
-        "/var",
-        "--volume",
-        "/lib/modules:/lib/modules:ro",
-        "-e",
-        "KIND_EXPERIMENTAL_CONTAINERD_SNAPSHOTTER",
-        "--detach",
-        "--tty",
-        "--label",
-        f"io.x-k8s.kind.cluster={selection['target']}",
-        "--net",
-        "kind",
-        "--restart=on-failure:1",
-        "--init=false",
-        "--cgroupns=private",
-    ]
-    if node["role"] == "control-plane":
-        index = len(expected)
-        if (
-            len(args) <= index
-            or not re.fullmatch(r"--publish=127\.0\.0\.1:[1-9][0-9]{0,4}:6443/tcp", args[index])
-            or int(args[index].split(":")[1]) > 65535
-        ):
-            raise ValueError("Unexpected API listener protocol")
-        expected += [args[index], "-e", "KUBECONFIG=/etc/kubernetes/admin.conf"]
-    elif "httpsPort" in selection:
-        expected.append(f"--publish=127.0.0.1:{selection['httpsPort']}:8443/tcp")
-    expected.append(selection["image"])
-    if args != expected:
-        raise ValueError("Pinned kind node creation protocol changed; no uncapped fallback")
-    converted = ["create", *args[1:-1]]
-    converted.remove("--detach")
-    converted[converted.index("--restart=on-failure:1")] = "--restart=no"
-    converted[converted.index("/tmp")] = "/tmp:size=268435456"
-    converted[converted.index("/run")] = "/run:size=134217728"
-    converted += [
-        "--pull=never",
-        "--cpus",
-        str(node["cpus"]),
-        "--memory",
-        str(node["memoryBytes"]),
-        "--memory-swap",
-        str(node["memoryBytes"]),
-        "--pids-limit",
-        "2048",
-        "--log-driver",
-        "local",
-        "--log-opt",
-        "max-size=10m",
-        "--log-opt",
-        "max-file=3",
-        selection["image"],
-    ]
-    return name, converted
-
-
 def intercept(args: list[str], selection: dict, invoke: Callable[[list[str]], str]) -> str:
-    with failure.phase("adapter-protocol", "unsupported-capability"):
-        name, create = node_arguments(args, selection)
-    directory = Path(selection["journalDirectory"])
-    node = selection["nodes"][name]
-    base = {
-        "target": selection["target"],
-        "nonce": selection["nonce"],
-        "name": name,
-        "role": node["role"],
-        "caps": node,
-    }
-    write_receipt(
-        directory / f"{name}.claim", {**base, "phase": "create-requested"}, exclusive=True
-    )
-    with failure.phase("docker-create", "dependency-failure"):
-        container_id = invoke(create).strip()
-    if not re.fullmatch(r"[a-f0-9]{64}", container_id):
-        raise ValueError("Creation returned no immutable identity; retain claim for diagnosis")
-    path = directory / f"{name}.json"
-    receipt = {**base, "id": container_id, "phase": "created"}
-    write_receipt(path, receipt, exclusive=True)
-    inspect = INSPECT
-    if "httpsPort" in selection:
-        inspect = INSPECT[:-1] + ',"ports":{{json .HostConfig.PortBindings}}}'
-    with failure.phase("docker-inspect", "dependency-failure"):
-        observed = json.loads(invoke(["inspect", "--format", inspect, container_id]))
-    expected = {
-        "id": container_id,
-        "name": f"/{name}",
-        "cluster": selection["target"],
-        "role": node["role"],
-        "image": selection["image"],
-        "memory": node["memoryBytes"],
-        "swap": node["memoryBytes"],
-        "cpu": node["cpus"] * 10**9,
-        "pids": 2048,
-        "running": False,
-        "startedAt": "0001-01-01T00:00:00Z",
-        "restartCount": 0,
-    }
-    if "httpsPort" in selection:
-        publish = next(part for part in create if part.startswith("--publish="))
-        _, host_port, container_port = publish.split(":")
-        ports = {container_port: [{"HostIp": "127.0.0.1", "HostPort": host_port}]}
-        if observed.get("ports") != ports:
-            raise ValueError("Stopped node listener differs from the reviewed loopback mapping")
-        expected["ports"] = ports
-    if observed != expected:
-        raise ValueError("Stopped node identity or creation limits mismatch; start refused")
-    receipt.update(beforeStart=observed, phase="prestart-verified", startRequestedAt=time.time_ns())
-    write_receipt(path, receipt)
-    with failure.phase("docker-start", "dependency-failure"):
-        invoke(["start", container_id])
-    receipt.update(phase="started", startCompletedAt=time.time_ns())
-    write_receipt(path, receipt)
-    if "httpsPort" in selection and node["role"] == "control-plane":
+    container_id = create_node(args, selection, invoke)
+    if "httpsPort" in selection and args[2] == selection["target"] + "-control-plane":
         from .foundation import prepare_control_plane
 
         # kind waits for this intercepted run to return before invoking kubeadm.
