@@ -61,7 +61,7 @@ operations = {
     "network_assets", "database_assets", "delegated_argo_assets", "parse_database_asset",
     "parse_delegated_asset", "download_manifest", "validate_manifest", "validate_selection",
     "render_argo_controllers", "shared_argo_apis", "render_database", "database_labels",
-    "DatabaseRelease", "DownloadError", "Failure", "failure_evidence",
+    "DatabaseRelease", "DownloadError", "Failure", "failure_evidence", "workflow_crd_names",
 }
 compatibility = {
     "database_worker_output", "network_worker_output", "write_database_worker",
@@ -133,7 +133,8 @@ for error, remedy in ((FileNotFoundError(), "Install kubectl"), (ValueError("pri
     else:
         raise AssertionError("Creation accepted an unavailable kubectl")
 from k8s_infrastructure_provider import argo_cd, rollout
-from k8s_infrastructure_provider import resource_metrics
+from k8s_infrastructure_provider import argo_workflows, resource_metrics
+check_exports(argo_workflows, {"Workflows"})
 check_exports(resource_metrics, {"Metrics","verify_chart","compat"})
 check_exports(resource_metrics.compat, {
     "NAME","NODE_NAMES","csr_nodes","document","identities","validate_health","window_seconds",
@@ -386,6 +387,7 @@ for operation in (
     else:
         raise AssertionError("Installed database API accepted an empty document")
 chart, crds, documents = cases["expected"]
+assert assets.workflow_crd_names() == tuple(sorted(assets.compat.CRDS))
 assert assets.validate_selection(workflows) == workflows
 assets.validate_manifest(Path("workflows.yaml").read_bytes(), workflows)
 assert assets.shared_argo_apis(cases["shared"], workflows=False) == cases["shared"][:-1]
@@ -432,7 +434,7 @@ def stage_asset_cases(directory: Path) -> None:
     selected = workflows.load_selection()
     _, chart, crds = asset_http.stage_network(directory, net, network.GATEWAY_CRDS)
     _, documents = asset_http.stage_database(directory, db)
-    resources = asset_http.workflow_resources(selected["version"], workflows.CRDS)
+    resources = asset_http.workflow_resources(workflows.CRDS)
     manifest = "\n---\n".join(map(json.dumps, resources)).encode()
     (directory / "workflows.yaml").write_bytes(manifest)
     asset_http.stage(directory, selected, manifest)
@@ -632,6 +634,30 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+WORKFLOWS_REPLAY = """
+import sys, unittest
+from pathlib import Path
+from k8s_infrastructure_provider import argo_workflows, assets
+root = Path(sys.argv.pop(1))
+sys.path.insert(0, str(root))
+from scripts import workflows
+from tests import test_workflows_provider as suite, test_workflows as legacy
+
+assert type(workflows.main.__self__) is suite.Workflows is not argo_workflows.Workflows
+assert workflows.download_manifest is suite.assets.download_manifest is not assets.download_manifest
+
+class Installed(suite.WorkflowsTests):
+    api = argo_workflows.Workflows
+    transport = assets
+
+tests = unittest.defaultTestLoader.loadTestsFromTestCase(Installed)
+assert tests.countTestCases() > 0
+for module in (suite, legacy):
+    tests.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))
+result = unittest.TextTestRunner().run(tests)
+assert result.wasSuccessful() and not result.skipped
+"""
+
 METRICS_REPLAY = """
 import sys, unittest
 from pathlib import Path
@@ -725,6 +751,10 @@ if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
     modules = ("scripts.providers.local_kind.perfeng",)
+if ".argo_workflows." in sys.argv[2]:
+    modules = ("scripts.workflows",)
+elif sys.argv[2].endswith(("._workflows", "._argo", "._transport")):
+    modules += ("scripts.workflows",)
 if ".resource_metrics." in sys.argv[2]:
     modules = ("scripts.resource_metrics", "scripts.metrics_chart")
 if ".argo_cd." in sys.argv[2]:
@@ -875,9 +905,12 @@ class InstallablePackageTests(unittest.TestCase):
             shutil.copyfile(ROOT / path, reviewed / path)
         for name in (
             "fixtures/asset_http.py",
+            "fixtures/argo-workflows.yaml",
             "test_perfeng_discovery.py",
             "test_iac_pilot.py",
             "test_argocd_diagnostics.py",
+            "test_workflows.py",
+            "test_workflows_provider.py",
             "test_resource_metrics.py",
             "test_metrics_provider.py",
             "test_argocd_provider.py",
@@ -890,36 +923,17 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
-        self.command(
-            environment / "bin/python",
-            "-I",
-            "-B",
-            "-c",
-            METRICS_REPLAY,
-            reviewed,
-            cwd=self.caller,
-            environment=environment,
-        )
-        self.command(
-            environment / "bin/python",
-            "-I",
-            "-B",
-            "-c",
-            ARGO_CD_REPLAY,
-            reviewed,
-            cwd=self.caller,
-            environment=environment,
-        )
-        self.command(
-            environment / "bin/python",
-            "-I",
-            "-B",
-            "-c",
-            PILOT_REPLAY,
-            reviewed,
-            cwd=self.caller,
-            environment=environment,
-        )
+        for replay in (WORKFLOWS_REPLAY, METRICS_REPLAY, ARGO_CD_REPLAY, PILOT_REPLAY):
+            self.command(
+                environment / "bin/python",
+                "-I",
+                "-B",
+                "-c",
+                replay,
+                reviewed,
+                cwd=self.caller,
+                environment=environment,
+            )
         # Run the same fakes against the installed API with only the four archive
         # literals as input. Import it before selecting the checkout.
         self.command(
@@ -984,6 +998,11 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/argo_workflows/_namespace.py",
+            reviewed / "src/k8s_infrastructure_provider/argo_workflows/_operator.py",
+            reviewed / "src/k8s_infrastructure_provider/argo_workflows/_plan.py",
+            reviewed / "src/k8s_infrastructure_provider/assets/_workflows.py",
+            reviewed / "src/k8s_infrastructure_provider/assets/_argo.py",
             reviewed / "src/k8s_infrastructure_provider/resource_metrics/_certificates.py",
             reviewed / "src/k8s_infrastructure_provider/resource_metrics/_chart.py",
             reviewed / "src/k8s_infrastructure_provider/resource_metrics/_compat.py",
@@ -1092,6 +1111,10 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/argo_workflows/__init__.py",
+                    "k8s_infrastructure_provider/argo_workflows/_namespace.py",
+                    "k8s_infrastructure_provider/argo_workflows/_operator.py",
+                    "k8s_infrastructure_provider/argo_workflows/_plan.py",
                     "k8s_infrastructure_provider/resource_metrics/__init__.py",
                     "k8s_infrastructure_provider/resource_metrics/_certificates.py",
                     "k8s_infrastructure_provider/resource_metrics/_chart.py",

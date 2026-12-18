@@ -7,7 +7,20 @@ from copy import deepcopy
 
 from ._kustomize import digest, render_local
 from ._manifests import Manifest
-from ._workflows import CRDS
+
+WORKFLOW_CRDS = frozenset(
+    f"{name}.argoproj.io"
+    for name in (
+        "clusterworkflowtemplates",
+        "cronworkflows",
+        "workflowartifactgctasks",
+        "workfloweventbindings",
+        "workflows",
+        "workflowtaskresults",
+        "workflowtasksets",
+        "workflowtemplates",
+    )
+)
 
 _CD_CRDS = {"applications.argoproj.io", "applicationsets.argoproj.io", "appprojects.argoproj.io"}
 _SHARED = {"CustomResourceDefinition", "PriorityClass"}
@@ -25,13 +38,23 @@ _OUTPUT = {
 }
 
 
+def workflow_crd_names() -> tuple[str, ...]:
+    """Return the exact ordered cluster-wide preflight inventory for the Workflows pilot."""
+    return tuple(sorted(WORKFLOW_CRDS))
+
+
 def shared_argo_apis(upstream: list[Manifest], *, workflows: bool) -> list[Manifest]:
     """Select only the reviewed shared APIs, never the cluster-wide CD installer."""
+    return deepcopy(checked_apis(upstream, workflows=workflows))
+
+
+def checked_apis(upstream: list[Manifest], *, workflows: bool) -> list[Manifest]:
+    """Check the shared APIs without copying schemas when only verifying a release."""
     if workflows:
         _reviewed_inputs(upstream, "workflows")
     shared = [doc for doc in upstream if doc["kind"] in _SHARED]
     crds = [doc for doc in shared if doc["kind"] == "CustomResourceDefinition"]
-    expected = CRDS if workflows else _CD_CRDS
+    expected = WORKFLOW_CRDS if workflows else _CD_CRDS
     if len(crds) != len(expected) or {doc["metadata"]["name"] for doc in crds} != expected:
         raise ValueError("Shared Argo CRD inventory differs")
     for doc in crds:
@@ -56,7 +79,7 @@ def shared_argo_apis(upstream: list[Manifest], *, workflows: bool) -> list[Manif
     }
     if priorities != ([expected_priority] if workflows else []):
         raise ValueError("Shared Argo priority class differs")
-    return deepcopy(shared)
+    return shared
 
 
 def _reviewed_inputs(upstream: list[Manifest], component: str) -> list[Manifest]:

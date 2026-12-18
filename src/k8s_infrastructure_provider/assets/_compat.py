@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from ._argo import WORKFLOW_CRDS as CRDS
 from ._manifests import GATEWAY_CRDS, MANIFEST_MAX_BYTES, NETWORK_MAX_BYTES
 from ._transport import AssetWorkerError
 from ._workers import (
@@ -12,7 +13,9 @@ from ._workers import (
     write_database_worker,
     write_network_worker,
 )
-from ._workflows import CRDS, KINDS, MAX_MANIFEST_BYTES
+from ._workflows import KINDS
+
+MAX_MANIFEST_BYTES = MANIFEST_MAX_BYTES
 
 # Historical staging tuple for callers pinned to the assets interface.
 # Runtime discovery belongs to sources.source_paths.

@@ -2,26 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import Counter
 
-from ._manifests import Manifest, _load_documents
-from ._transport import DownloadError, Failure, fetch_assets
+from ._argo import WORKFLOW_CRDS, checked_apis
+from ._manifests import MANIFEST_MAX_BYTES, Manifest, _load_documents
+from ._transport import DownloadError, Failure, fetch_assets, verify_bytes
 
-CRDS = frozenset(
-    f"{name}.argoproj.io"
-    for name in (
-        "clusterworkflowtemplates",
-        "cronworkflows",
-        "workflowartifactgctasks",
-        "workfloweventbindings",
-        "workflows",
-        "workflowtaskresults",
-        "workflowtasksets",
-        "workflowtemplates",
-    )
-)
 KINDS = Counter(
     {
         "CustomResourceDefinition": 8,
@@ -34,7 +21,6 @@ KINDS = Counter(
         "ServiceAccount": 2,
     }
 )
-MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 
 
 def validate_selection(selection: object) -> dict[str, str]:
@@ -56,10 +42,12 @@ def validate_selection(selection: object) -> dict[str, str]:
 
 def validate_manifest(data: bytes, selection: dict[str, str]) -> None:
     """Check the pinned asset's topology after its byte identity is proven."""
-    if len(data) > MAX_MANIFEST_BYTES:
-        raise DownloadError(Failure.SIZE)
-    if hashlib.sha256(data).hexdigest() != selection["sha256"]:
-        raise DownloadError(Failure.DIGEST, message="Argo Workflows manifest SHA-256 mismatch")
+    verify_bytes(
+        data,
+        selection.get("sha256", ""),
+        MANIFEST_MAX_BYTES,
+        digest_message="Argo Workflows manifest SHA-256 mismatch",
+    )
     _validate_topology(data, selection)
 
 
@@ -67,6 +55,13 @@ def _validate_topology(data: bytes, selection: dict[str, str]) -> None:
     documents = _load_documents(data)
     try:
         _check_inventory(documents, selection)
+        checked_apis(documents, workflows=True)
+    except DownloadError:
+        raise
+    except ValueError:
+        raise DownloadError(
+            Failure.INVENTORY, message="Argo Workflows manifest resource inventory changed"
+        ) from None
     except (KeyError, IndexError, TypeError, AttributeError):
         raise DownloadError(Failure.DOCUMENT) from None
 
@@ -77,7 +72,7 @@ def _check_inventory(documents: list[Manifest], selection: dict[str, str]) -> No
             Failure.INVENTORY, message="Argo Workflows manifest resource inventory changed"
         )
     resources = {(item["kind"], item["metadata"]["name"]): item for item in documents}
-    if {name for kind, name in resources if kind == "CustomResourceDefinition"} != CRDS:
+    if {name for kind, name in resources if kind == "CustomResourceDefinition"} != WORKFLOW_CRDS:
         raise DownloadError(Failure.INVENTORY, message="Argo Workflows CRD inventory changed")
     if {name for kind, name in resources if kind == "Role"} != {
         "argo-role",
@@ -132,7 +127,7 @@ def download_manifest(selection: dict[str, str]) -> bytes:
     selection = validate_selection(selection)
     (data,) = fetch_assets(
         [(selection["url"], selection["sha256"])],
-        limit=MAX_MANIFEST_BYTES,
+        limit=MANIFEST_MAX_BYTES,
         operation_timeout=120,
         transfer_timeout=120,
     )

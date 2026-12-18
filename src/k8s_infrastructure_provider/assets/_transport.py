@@ -174,11 +174,18 @@ def _fetch(
         raise DownloadError(_TRANSFER_REASON.get(process.returncode, Failure.WORKER))
     # Python startup hooks can write to the same pipe as the asset.
     # Check the bytes the parser will receive, even after worker success.
-    if len(process.stdout) > limit:
-        raise DownloadError(Failure.SIZE)
-    if hashlib.sha256(process.stdout).hexdigest() != digest:
-        raise DownloadError(Failure.DIGEST)
+    verify_bytes(process.stdout, digest, limit)
     return process.stdout
+
+
+def verify_bytes(
+    data: bytes, digest: str, limit: int, *, digest_message: str | None = None
+) -> None:
+    """Check staged or worker bytes before decoding any document."""
+    if len(data) > limit:
+        raise DownloadError(Failure.SIZE)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise DownloadError(Failure.DIGEST, message=digest_message)
 
 
 def fetch_assets(

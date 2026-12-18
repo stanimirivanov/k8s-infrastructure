@@ -39,7 +39,7 @@ _INTEGRATION = frozenset(
     test_minimal_network test_minimal_preparation test_minimal_staging test_network
     test_network_entrypoints test_network_pins test_network_tls test_node_capacity
     test_process_tree test_provider_helpers test_profile_transition_shell test_publisher test_resource_metrics
-    test_runtime_diagnostics test_workflows
+    test_runtime_diagnostics test_workflows test_workflows_provider
     test_cli test_cluster_tree test_doctor test_hooks test_hosted_fixtures
     test_inventory test_package_quality test_provider_independence test_repository_policy
     test_stages

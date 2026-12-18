@@ -111,7 +111,7 @@ class AssetDownloadTests(unittest.TestCase):
 
     def test_workflows_preserves_topology_checks_after_byte_verification(self):
         selected = workflows.load_selection()
-        resources = asset_http.workflow_resources(selected["version"], workflows.CRDS)
+        resources = asset_http.workflow_resources(workflows.CRDS)
         data = "\n---\n".join(map(json.dumps, resources)).encode()
         staged = asset_http.stage(self.root, selected, data)
         with asset_http.environment(self.root):

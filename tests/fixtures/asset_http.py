@@ -8,6 +8,8 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -116,47 +118,29 @@ def stage_database(directory, selection):
     return asset_files, expected
 
 
-def workflow_resources(version: str, crds) -> list[dict[str, object]]:
-    resources: list[dict[str, object]] = [
-        {"kind": "CustomResourceDefinition", "metadata": {"name": name}} for name in sorted(crds)
+def workflow_resources(crds: frozenset[str]) -> list[dict]:
+    """Use the reviewed namespaced release with reduced shared schemas."""
+    controllers = Path(__file__).with_name("argo-workflows.yaml")
+    return [
+        *(
+            {
+                "apiVersion": "apiextensions.k8s.io/v1",
+                "kind": "CustomResourceDefinition",
+                "metadata": {"name": name},
+                "spec": {
+                    "group": "argoproj.io",
+                    "scope": "Cluster"
+                    if name == "clusterworkflowtemplates.argoproj.io"
+                    else "Namespaced",
+                },
+            }
+            for name in sorted(crds)
+        ),
+        {
+            "apiVersion": "scheduling.k8s.io/v1",
+            "kind": "PriorityClass",
+            "metadata": {"name": "workflow-controller"},
+            "value": 1_000_000,
+        },
+        *yaml.safe_load_all(controllers.read_bytes()),
     ]
-    resources.extend(
-        {"kind": kind, "metadata": {"name": name}}
-        for kind, name in (
-            ("ConfigMap", "workflow-controller-configmap"),
-            ("PriorityClass", "workflow-controller"),
-            ("Role", "argo-role"),
-            ("Role", "argo-server-role"),
-            ("ServiceAccount", "argo"),
-            ("ServiceAccount", "argo-server"),
-        )
-    )
-    resources.append({"kind": "Service", "metadata": {"name": "argo-server"}, "spec": {}})
-    for name, role, account in (
-        ("argo-binding", "argo-role", "argo"),
-        ("argo-server-binding", "argo-server-role", "argo-server"),
-    ):
-        resources.append(
-            {
-                "kind": "RoleBinding",
-                "metadata": {"name": name},
-                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": role},
-                "subjects": [{"kind": "ServiceAccount", "name": account}],
-            }
-        )
-    for name, image, account, args in (
-        ("workflow-controller", "workflow-controller", "argo", ["--namespaced"]),
-        ("argo-server", "argocli", "argo-server", ["server", "--namespaced"]),
-    ):
-        pod = {
-            "serviceAccountName": account,
-            "containers": [{"image": f"quay.io/argoproj/{image}:{version}", "args": args}],
-        }
-        resources.append(
-            {
-                "kind": "Deployment",
-                "metadata": {"name": name},
-                "spec": {"template": {"spec": pod}},
-            }
-        )
-    return resources

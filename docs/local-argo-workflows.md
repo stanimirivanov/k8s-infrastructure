@@ -14,6 +14,12 @@
 
 `clusters/local-kind/perfeng-local/addons/argo-workflows/release.json` selects the official `namespace-install.yaml` from the upstream release and its published SHA-256. The installer downloads no more than 16 MiB and verifies the exact hash and resource inventory before applying anything. The manifest contains eight Workflow CRDs, a PriorityClass, two namespace-scoped Roles and bindings, two ServiceAccounts, an internal ClusterIP server and the controller/server Deployments. It has no ClusterRole or ClusterRoleBinding. Both Deployments use `--namespaced` and the reviewed image tag. The default Argo Server authentication mode is `client`; no ingress or port-forward is created by this add-on.
 
+Staged manifests and downloads use the same 16 MiB limit. The installer
+also checks the parsed namespaced objects against the reviewed Argo
+release, including Role rules and binding subjects. If these differ,
+review the upstream permissions and shared API scope before changing
+either pin. Updating only the download digest cannot authorize new rules.
+
 The installation owns only the `argo-workflows` namespace and upstream controller resources. A future `perfeng-environment` change will own release templates, step identities, request validation, receipts and access to any workload namespace. Do not grant the controller or default Workflow ServiceAccount Perfeng permissions as a shortcut. [ADR 0003](decisions/0003-install-namespaced-argo-workflows.md) records the decision.
 
 ## Offline validation and preview
@@ -39,7 +45,7 @@ uv run --locked python -m scripts.workflows health --execute \
   --state-root ../perfeng-environment
 ```
 
-The installer first uses the substrate's dedicated kubeconfig and context checks, verifies node/CoreDNS health, reads namespace identity and checks the release bytes. A missing namespace is acceptable only when the eight Workflow CRDs and controller PriorityClass are also absent. The installer then applies the owned Namespace and verified official manifest through server-side apply without force, checks namespace identity again and waits up to 300 seconds per Deployment. An existing namespace must have this repository's complete labels and exact release version. `health` only reads namespace and rollout status.
+The installer first uses the substrate's dedicated kubeconfig and context checks, verifies node/CoreDNS health, reads namespace identity and checks for conflicting shared resources before downloading the release. A missing namespace is acceptable only when the eight Workflow CRDs and controller PriorityClass are also absent. The installer then applies the owned Namespace and verified official manifest through server-side apply without force, checks namespace identity again and waits up to 300 seconds per Deployment. An existing namespace must have this repository's complete labels and exact release version. `health` only reads namespace and rollout status.
 
 The command prints no kubeconfig bytes, tokens or downloaded manifest. If apply or readiness fails, it leaves partial resources for inspection. Repeat only with the same reviewed release and owned namespace; an upgrade or foreign installation needs its own plan. This add-on does not migrate the existing M04 release or activate child Applications.
 
