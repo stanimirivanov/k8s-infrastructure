@@ -26,7 +26,7 @@ and a proportionate replacement boundary. Keep dependency-only updates focused
 and run `make verify` and `make supply-chain` after each update.
 
 The development group uses Typeshed's Apache-2.0 `types-jsonschema`
-stubs for strict checks of the registered declaration API. Keep them
+stubs for strict checks of registered declarations and host admission. Keep them
 aligned with the locked `jsonschema` release and remove them when it
 ships equivalent typing. They add no runtime code or download step.
 
@@ -306,7 +306,7 @@ Preview commands do not call the advisory service.
 
 1. `uv lock --check` rejects a missing or stale lock. Pinned uv 0.12.5
    exports with `--locked --offline --all-groups --all-extras --no-emit-project`.
-   Keep the default hashes. Include runtime, TLS, registered declarations,
+   Keep the default hashes. Include runtime, TLS, registered declarations, host admission,
    build, development, audit and mutation dependencies. Omit only this
    project. An empty or failed export stops the check.
 2. Run locked pip-audit 2.10.1 in an isolated audit environment. The

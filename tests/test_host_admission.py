@@ -192,8 +192,7 @@ class HostAdmissionTests(unittest.TestCase):
                 patch.object(live, "collector_cgroup", return_value=cgroup),
                 patch.object(live, "CGROUP_ROOT", root),
                 patch.object(live, "mem_available", return_value=19 * GIB),
-                patch.object(live, "mount_points", return_value=[]),
-                patch.object(live, "physical_filesystem"),
+                patch.object(live, "mount_records", return_value=[(root, "ext4")]),
             ):
                 observed = live.observe(value, expected_host_id="host")
             self.assertEqual(observed["memory"]["tools"]["residentBytes"], 1048576)
@@ -240,8 +239,7 @@ class HostAdmissionTests(unittest.TestCase):
                 patch.object(live, "host_id", return_value="host"),
                 patch.object(live, "memory_observation", return_value={}),
                 patch.object(live, "mem_available", return_value=19 * GIB),
-                patch.object(live, "mount_points", return_value=[]),
-                patch.object(live, "physical_filesystem"),
+                patch.object(live, "mount_records", return_value=[(root, "ext4")]),
             ):
                 observed = live.observe(value, expected_host_id="host")
             self.assertEqual(
@@ -499,28 +497,23 @@ time.time = lambda: 1001
         self.assertRegex(receipt["sourceDigest"], r"^sha256:[0-9a-f]{64}$")
 
     def test_tooling_digest_binds_the_bytes_of_each_measurement_implementation(self):
-        from scripts.capabilities.host_admission import cli as host_admission_cli
-        from scripts.capabilities.host_admission import observation as host_observation
-
         checkout = self.root / "checkout"
-        shutil.copytree(
-            self.checkout / "scripts",
-            checkout / "scripts",
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
+        package = Path("src/k8s_infrastructure_provider")
+        for folder in (Path("scripts"), package / "host_admission", package / "runtime"):
+            shutil.copytree(
+                self.checkout / folder,
+                checkout / folder,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
         receipt = self.preview(checkout=checkout)
-        package = checkout / "src/k8s_infrastructure_provider"
-        package.mkdir(parents=True)
-        (package / "_objects.py").write_text("raise AssertionError('provider imported')")
+        (checkout / package / "_objects.py").write_text("raise AssertionError('provider imported')")
         self.assertEqual(self.preview(checkout=checkout), receipt)
         original_digest = receipt.pop("sourceDigest")
-        for module in (admission, host_observation, host_admission_cli):
-            assert module.__file__ is not None
-            original = Path(module.__file__).relative_to(self.checkout)
-            with self.subTest(implementation=original):
-                source_path = checkout / original
+        inputs = sorted((checkout / package / "host_admission").iterdir())
+        inputs.append(checkout / package / "runtime/_processes.py")
+        for source_path in inputs:
+            with self.subTest(implementation=source_path.name):
                 content = source_path.read_bytes()
-                # An equivalent newline tests byte coverage without changing behavior.
                 source_path.write_bytes(content.replace(b"\n", b"\r\n", 1))
                 try:
                     changed = self.preview(checkout=checkout)
