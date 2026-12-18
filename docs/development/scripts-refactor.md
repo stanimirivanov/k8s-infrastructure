@@ -269,7 +269,10 @@ The inventory currently proposes zero retirement candidates.
   selections were present at Perfeng `origin/main` revision `58ab60e`. Argo CD
   imports `scripts.argocd_status`. The metrics command reaches
   `scripts.kubelet_serving` and `scripts.metrics_certificates` inside the
-  original pin. At the audit baseline metrics uses the canonical modules.
+  original pin. The current checkout binds those imports and the separate
+  `scripts.metrics_chart` verification route to the
+  [installed metrics API](harness.md#verify-the-resource-metrics-package).
+  Keep the adapters until #305 checks all pins and fixture imports.
   The [pinned source contract](provider-consumer-pin-qualification.md)
   describes the literal reader and checkout, state and archive behavior.
   The real lock reader accepted the original pin. The real archive launcher

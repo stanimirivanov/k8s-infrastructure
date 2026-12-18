@@ -21,6 +21,8 @@ from scripts.capabilities.resource_metrics import certificates as metrics_certif
 from scripts.capabilities.resource_metrics import chart as metrics_chart
 from scripts.capabilities.resource_metrics import cli as resource_metrics
 from scripts.capabilities.resource_metrics import serving as kubelet_serving
+from src.k8s_infrastructure_provider.resource_metrics import Metrics, compat
+from src.k8s_infrastructure_provider.resource_metrics import _certificates as certificates
 
 NOW = datetime(2026, 10, 14, 12, tzinfo=UTC)
 
@@ -86,7 +88,14 @@ def request(
     }
 
 
-class CertificateTests(unittest.TestCase):
+class OfflineTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(
+            patch("subprocess.Popen", side_effect=AssertionError("unexpected external command"))
+        )
+
+
+class CertificateTests(OfflineTests):
     def test_both_supported_serving_usage_sets_work_for_ec_and_rsa_keys(self) -> None:
         for key in (
             ec.generate_private_key(ec.SECP256R1()),
@@ -181,7 +190,7 @@ class CertificateTests(unittest.TestCase):
         selected = request()
         with (
             patch.object(
-                metrics_certificates,
+                certificates,
                 "review_request",
                 side_effect=ValueError("untrusted-library-error-not-for-output"),
             ),
@@ -327,19 +336,17 @@ class CertificateTests(unittest.TestCase):
         verify.assert_not_called()
 
     def test_secret_is_created_only_through_private_stdin_and_reused(self) -> None:
-        secret = metrics_certificates.serving_secret("monitoring", NOW)
+        secret = metrics_certificates.serving_secret("monitoring", datetime.now(UTC))
         root = Path.cwd()
         values = iter(["", ""])
         with (
             patch("scripts.local_kind.normalize_state_root", return_value=root),
             patch("scripts.local_kind.verify_local_docker"),
             patch("scripts.local_kind.verify_context"),
-            patch.object(resource_metrics, "inventory", return_value=("cluster", [node()])),
+            patch.object(Metrics, "inventory", return_value=("cluster", [node()])),
             patch("scripts.local_kind.run", side_effect=lambda *_a, **_kw: next(values)) as run,
-            patch.object(metrics_certificates, "serving_secret", return_value=secret),
-            patch.object(resource_metrics, "datetime") as clock,
+            patch.object(certificates, "serving_secret", return_value=secret),
         ):
-            clock.now.return_value = NOW
             with redirect_stdout(io.StringIO()) as output:
                 resource_metrics.execute("serving-tls", root, "monitoring", confirm="perfeng-local")
         body = run.call_args.kwargs["input_data"]
@@ -348,19 +355,17 @@ class CertificateTests(unittest.TestCase):
         self.assertNotIn(secret["data"]["tls.key"], " ".join(run.call_args.args[0]))
 
     def test_existing_secret_is_reused_without_issuance_or_write(self) -> None:
-        secret = metrics_certificates.serving_secret("monitoring", NOW)
+        secret = metrics_certificates.serving_secret("monitoring", datetime.now(UTC))
         root = Path.cwd()
         with (
             patch("scripts.local_kind.normalize_state_root", return_value=root),
             patch("scripts.local_kind.verify_local_docker"),
             patch("scripts.local_kind.verify_context"),
-            patch.object(resource_metrics, "inventory", return_value=("cluster", [node()])),
+            patch.object(Metrics, "inventory", return_value=("cluster", [node()])),
             patch("scripts.local_kind.run", return_value=json.dumps(secret)) as run,
-            patch.object(metrics_certificates, "serving_secret") as issue,
-            patch.object(resource_metrics, "datetime") as clock,
+            patch.object(certificates, "serving_secret") as issue,
             redirect_stdout(io.StringIO()) as output,
         ):
-            clock.now.return_value = NOW
             resource_metrics.execute("serving-tls", root, "monitoring", confirm="perfeng-local")
         issue.assert_not_called()
         run.assert_called_once()
@@ -368,7 +373,7 @@ class CertificateTests(unittest.TestCase):
         self.assertNotIn(secret["data"]["tls.key"], output.getvalue())
 
 
-class RolloutTests(unittest.TestCase):
+class RolloutTests(OfflineTests):
     @staticmethod
     def configuration() -> str:
         return yaml.safe_dump(
@@ -398,7 +403,7 @@ class RolloutTests(unittest.TestCase):
             return ""
 
         with (
-            patch.object(kubelet_serving, "container_id", return_value=identity),
+            patch.object(compat.Serving, "container_id", return_value=identity),
             patch("scripts.local_kind.run", side_effect=response) as run,
         ):
             kubelet_serving.enable(["kubectl"], [node()], lambda: None)
@@ -419,7 +424,7 @@ class RolloutTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 values = [content, "--tls-cert-file=/override" if failure == "flags" else ""]
                 with (
-                    patch.object(kubelet_serving, "container_id", side_effect=["c" * 64, "d" * 64]),
+                    patch.object(compat.Serving, "container_id", side_effect=["c" * 64, "d" * 64]),
                     patch("scripts.local_kind.run", side_effect=values) as run,
                 ):
                     with self.assertRaises(ValueError):
@@ -459,7 +464,7 @@ class RolloutTests(unittest.TestCase):
             return ""
 
         with (
-            patch.object(kubelet_serving, "container_id", return_value="c" * 64),
+            patch.object(compat.Serving, "container_id", return_value="c" * 64),
             patch("scripts.local_kind.run", side_effect=response) as run,
             self.assertRaisesRegex(ValueError, "Interrupted"),
         ):

@@ -28,6 +28,24 @@ it and the certificate/CSR/CLI regression tests. Rendering uses synthetic,
 non-deployable values, never live certificate material. The explicit certificate
 operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 
+### Verify the resource metrics package
+
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_resource_metrics.py tests/test_metrics_provider.py`
+and `make metrics-check` with the pinned Helm. Use `make package-check`
+to compare installed and staged chart renders and replay synthetic approvals,
+identity changes and Secret handoff from outside the checkout.
+The core wheel can preview. Live commands require the `tls` extra.
+
+The [provider API](../../src/k8s_infrastructure_provider/resource_metrics/__init__.py)
+binds `Metrics(provider, kind).main(argv)` to the selected kind identity,
+context checks and private-stdin runner. It returns the command status.
+`verify_chart(provider)` reads the selected checkout's release record,
+synthetic values and chart, runs Helm lint and template and returns the
+verified objects. It never deploys them. The `compat` namespace exists only
+for the four historical modules and their fixtures. Retire those bindings
+after the [Perfeng replay](provider-consumer-pin-qualification.md#metrics-preview)
+and caller audit in #305.
+
 ## Verification tiers
 
 | Tier | Command | Evidence and prerequisites |
