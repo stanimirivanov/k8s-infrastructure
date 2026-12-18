@@ -58,6 +58,9 @@ class PackageQualityTests(unittest.TestCase):
             )
 
         for module, dependency in (
+            (f"../{QUALIFICATION}/_jobs", f"{QUALIFICATION}.registered_audit._source"),
+            (f"../{QUALIFICATION}/registered_audit/_projection", "pathlib"),
+            (f"../{QUALIFICATION}/registered_audit/_witness", "subprocess"),
             ("_objects", "subprocess"),
             ("registered/_policy", "subprocess"),
             ("registered/_plan_policy", "subprocess"),

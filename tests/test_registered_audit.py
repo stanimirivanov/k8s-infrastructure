@@ -1,16 +1,23 @@
 """Exercise the private native audit evidence contract."""
 
 import hashlib
+import io
 import json
 import unittest
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 from scripts.providers.local_kind import registered_qualification as qualification
-from scripts.providers.local_kind.registered_audit import AuditScope, verify_capture
+from src.k8s_infrastructure_qualification.registered_audit import (
+    AuditScope,
+    NativeSource,
+    verify_capture,
+)
 
 NAMESPACE = "qualification-audit"
 READER = f"system:serviceaccount:{NAMESPACE}:neutral-reader"
@@ -116,6 +123,34 @@ class NativeAuditEvidenceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_capture(native.replace(b"timeout=5s", b"timeout=6s"), SCOPE, UID)
 
+    def test_malformed_stage_and_identity_gaps(self):
+        data = native_capture()
+        for malformed in (
+            b"",
+            data[:-1],
+            data + data,
+            data.replace(b"audit.k8s.io/v1", b"unknown"),
+            data.replace(b"RequestResponse", b"Metadata"),
+            data.replace(b"00000000-", b"invalid-"),
+            data.replace(b"+00:00", b""),
+            data.replace(b"2026-", b"private-"),
+            data.replace(b'"code": 201', b'"code": 403'),
+            data.replace(b'"kind": "Job"', b'"kind": "Pod"'),
+            data.replace(UID.encode(), b"invalid"),
+            data.replace(b"controller-uid", b"other"),
+            data.replace(b"00:00:07.020000", b"00:00:27.020000"),
+            data.replace(b"00:00:03.020000", b"00:00:04.020000"),
+        ):
+            with self.assertRaises(ValueError) as error:
+                verify_capture(malformed, SCOPE, UID)
+            self.assertNotIn("private-", str(error.exception))
+
+    def test_read_must_finish_inside_its_window(self):
+        rows = [json.loads(row) for row in native_capture().splitlines()]
+        rows[9]["stageTimestamp"] = rows[-1]["stageTimestamp"]
+        with self.assertRaises(ValueError):
+            verify_capture(b"".join(json.dumps(row).encode() + b"\n" for row in rows), SCOPE, UID)
+
     def test_changed_uid_or_incomplete_scoped_windows_refuse_evidence(self):
         for variant in ("missing completion", "unexpected mutation", "metadata body"):
             with self.subTest(variant=variant), self.assertRaises(ValueError) as failure:
@@ -123,6 +158,31 @@ class NativeAuditEvidenceTest(unittest.TestCase):
             self.assertNotIn("body-must-stay-private", str(failure.exception))
         with self.assertRaises(ValueError):
             verify_capture(native_capture(), SCOPE, "0d160890-4b54-4fdc-b989-221ae0594d18")
+
+
+def policy_file(directory: Path) -> Path:
+    policy_path = directory / "policy.json"
+    policy = json.dumps(
+        {
+            "apiVersion": "audit.k8s.io/v1",
+            "kind": "Policy",
+            "omitManagedFields": True,
+            "rules": [
+                {"level": "Metadata", "users": [READER]},
+                {
+                    "level": "RequestResponse",
+                    "verbs": ["create"],
+                    "namespaces": [NAMESPACE],
+                    "userGroups": [GROUP],
+                    "resources": [{"group": "batch", "resources": ["jobs"]}],
+                },
+                {"level": "None"},
+            ],
+        }
+    ).encode()
+    policy_path.write_bytes(policy)
+    policy_path.chmod(0o600)
+    return policy_path
 
 
 class RegisteredAuditTest(unittest.TestCase):
@@ -149,51 +209,65 @@ class RegisteredAuditTest(unittest.TestCase):
         audit = qualification.registered_audit
         with TemporaryDirectory() as path:
             target = self.target(path)
+            delete = Mock()
+            witness = replace(
+                audit.witness,
+                source=replace(audit.source, get=Mock(return_value={})),
+                create_identified=Mock(return_value=namespace),
+                kube=Mock(),
+                token_client=Mock(side_effect=ValueError("token request failed")),
+                uid_delete=delete,
+            )
             with (
-                patch.object(audit, "approved_scope", return_value=(SCOPE, "f" * 64)),
-                patch.object(audit, "_control_plane", return_value="a" * 64),
-                patch.object(audit, "_check_apiserver", return_value=UID),
+                patch.object(NativeSource, "control_plane", return_value="a" * 64),
+                patch.object(NativeSource, "check_apiserver", return_value=UID),
                 patch.object(audit.runtime, "incarnation", return_value=target.expected_uid),
-                patch.object(audit, "get", return_value={}),
-                patch.object(audit, "kube", side_effect=[json.dumps(namespace), "", ""]),
-                patch.object(
-                    audit, "_token_client", side_effect=ValueError("token request failed")
-                ),
-                patch.object(audit, "uid_delete") as delete,
+                self.assertRaisesRegex(ValueError, "token request failed"),
             ):
-                with self.assertRaisesRegex(ValueError, "token request failed"):
-                    audit.qualify(target, Path("/fixture/audit-policy.json"))
-                delete.assert_called_once_with(target, namespace)
+                witness.qualify(target, policy_file(target.directory))
+            delete.assert_called_once_with(target, namespace)
+
+    def run_collection(self, target, policy, destination, expected):
+        argv = [
+            "registered_qualification",
+            target.name,
+            target.registration,
+            target.provider_revision,
+            str(target.directory),
+            str(target.selected_kubeconfig),
+            target.expected_uid,
+            target.docker_host,
+            str(target.https_port),
+            target.consumer,
+            str(policy),
+            "[]",
+            str(destination),
+        ]
+        with (
+            patch("sys.argv", argv),
+            patch.object(qualification.runtime, "registered_operation", return_value=nullcontext()),
+            redirect_stdout(io.StringIO()) as out,
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(qualification.main(), expected)
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(
+            err.getvalue(),
+            "Registered substrate qualification refused. Inspect private evidence.\n"
+            if expected
+            else "",
+        )
 
     def test_collection_writes_exact_private_snapshot_and_refuses_tampering(self):
         with TemporaryDirectory() as path:
             target = self.target(path)
-            policy_path = target.directory / "policy.json"
-            policy = json.dumps(
-                {
-                    "apiVersion": "audit.k8s.io/v1",
-                    "kind": "Policy",
-                    "omitManagedFields": True,
-                    "rules": [
-                        {"level": "Metadata", "users": [READER]},
-                        {
-                            "level": "RequestResponse",
-                            "verbs": ["create"],
-                            "namespaces": [NAMESPACE],
-                            "userGroups": [GROUP],
-                            "resources": [{"group": "batch", "resources": ["jobs"]}],
-                        },
-                        {"level": "None"},
-                    ],
-                }
-            ).encode()
-            policy_path.write_bytes(policy)
-            policy_path.chmod(0o600)
+            policy_path = policy_file(target.directory)
+            policy = policy_path.read_bytes()
             data = native_capture()
             source = target.directory / "native-audit.jsonl"
             source.write_bytes(data)
             source.chmod(0o600)
-            receipt = {
+            receipt: dict = {
                 **qualification.target_identity(target),
                 "approvedAuditPolicySha256": hashlib.sha256(policy).hexdigest(),
                 "outcome": "qualified",
@@ -206,6 +280,12 @@ class RegisteredAuditTest(unittest.TestCase):
                         "policySha256": hashlib.sha256(policy).hexdigest(),
                         "nativeLog": {
                             "controlPlaneId": "a" * 64,
+                            "privateSlice": "native-audit.jsonl",
+                            "path": qualification.registered_audit.AUDIT_FILE,
+                            "apiServerUid": UID,
+                            "fileIdentity": "1:123",
+                            "auditFailuresObserved": 0,
+                            "rotationDuringCapture": False,
                             "startByte": 7,
                             "endByte": len(data) + 7,
                             "sliceSha256": hashlib.sha256(data).hexdigest(),
@@ -229,19 +309,45 @@ class RegisteredAuditTest(unittest.TestCase):
                 patch.object(
                     qualification.runtime, "incarnation", return_value=target.expected_uid
                 ),
-                patch.object(
-                    qualification.registered_audit, "_control_plane", return_value="a" * 64
-                ),
-                patch.object(qualification.registered_audit, "_check_apiserver"),
+                patch.object(NativeSource, "control_plane", return_value="a" * 64),
+                patch.object(NativeSource, "check_apiserver", return_value=UID),
             ):
-                result = qualification.collect_audit(target, policy_path, destination)
+                self.run_collection(target, policy_path, destination, 0)
+                result = json.loads((destination / "audit-collection.json").read_bytes())
                 self.assertEqual((destination / "native-audit.jsonl").read_bytes(), data)
                 self.assertEqual((destination / "native-audit.jsonl").stat().st_mode & 0o777, 0o600)
                 self.assertEqual(
                     result["capabilities"]["audit"]["nativeLog"]["sliceSha256"],
                     hashlib.sha256(data).hexdigest(),
                 )
+                audit = result["capabilities"]["audit"]
+                native = audit["nativeLog"]
+                for change in (
+                    {"startByte": -1, "endByte": len(data) - 1},
+                    {"startByte": True, "endByte": len(data) + 1},
+                    {"endByte": len(data) + 8},
+                    {"fileIdentity": "unknown"},
+                    {"apiServerUid": target.expected_uid},
+                    {"controlPlaneId": "b" * 64},
+                    {"rotationDuringCapture": True},
+                    {"auditFailuresObserved": 1},
+                    {"path": "other"},
+                    {"requestObject": "body-must-stay-private"},
+                ):
+                    with self.subTest(change=change), self.assertRaises(ValueError) as error:
+                        qualification.registered_audit.collect(
+                            target, policy_path, audit | {"nativeLog": native | change}, destination
+                        )
+                    self.assertNotIn("body-must-stay-private", str(error.exception))
+                with (
+                    patch("os.replace", side_effect=InterruptedError),
+                    self.assertRaises(InterruptedError),
+                ):
+                    qualification.collect_audit(target, policy_path, destination)
+                self.assertEqual((destination / "native-audit.jsonl").read_bytes(), data)
+                self.assertFalse(list(destination.glob(".record.*")))
                 source.write_bytes(data.replace(b"neutral-audit-job", b"edited-audit-job"))
+                self.run_collection(target, policy_path, destination, 1)
                 with self.assertRaisesRegex(ValueError, "digest"):
                     qualification.collect_audit(target, policy_path, destination)
 
@@ -250,7 +356,7 @@ class CaptureBoundaryTest(unittest.TestCase):
     def test_exact_native_policy_precedence(self):
         from scripts.providers.local_kind.registered_audit import audit_scope
 
-        expected = {
+        expected: dict = {
             "apiVersion": "audit.k8s.io/v1",
             "kind": "Policy",
             "omitManagedFields": True,
@@ -267,6 +373,20 @@ class CaptureBoundaryTest(unittest.TestCase):
             ],
         }
         self.assertEqual(audit_scope(expected), SCOPE)
+        for change in (
+            {"extra": True},
+            {"rules": [{"namespaces": ["default"]}, *expected["rules"]]},
+        ):
+            with self.assertRaises(ValueError):
+                audit_scope(expected | change)
+        for previous, new in (
+            (NAMESPACE, "default"),
+            (GROUP, "system:serviceaccounts:kube-system"),
+            (READER, "reviewed-reader"),
+            (GROUP, "unexpected"),
+        ):
+            with self.assertRaises(ValueError):
+                audit_scope(json.loads(json.dumps(expected).replace(previous, new)))
         changed = json.loads(json.dumps(expected))
         changed["rules"][0]["namespaces"] = [NAMESPACE]
         with self.assertRaises(ValueError):

@@ -642,7 +642,15 @@ bash "$REGISTERED_KIND" collect-audit "$TARGET" "$ENVIRONMENT"
 ```
 
 The command acquires the target lock and checks the registered target, live
-policy and retained snapshot. It prints only the path to the private
+policy and retained snapshot. It checks the recorded control-plane ID and
+API-server Pod UID before and after reading the slice. The end offset is
+exclusive. The byte count, SHA-256 and projected events must match the
+private receipt. Rotation during capture or a read completing after its
+end marker invalidates the interval. Later rotation does not require the
+original log to remain available. Collection relies on custody of the
+original receipt and slice and cannot reconstruct lost evidence.
+
+It prints only the path to the private
 `audit-collection.json` receipt. The verified bytes are held alongside it in
 `native-audit.jsonl`. Operations retains custody of both files. Keep audit
 bodies and Kubernetes authentication data out of routine logs, Git, and
