@@ -356,6 +356,7 @@ class DockerProtocolTests(unittest.TestCase):
             "running": False,
             "startedAt": "0001-01-01T00:00:00Z",
             "restartCount": 0,
+            "ports": {"6443/tcp": [{"HostIp": "127.0.0.1", "HostPort": "34567"}]},
         }
 
     def test_first_process_start_follows_caps_inspection_and_durable_identity(self):
@@ -397,6 +398,8 @@ class DockerProtocolTests(unittest.TestCase):
         from scripts.providers.local_kind.minimal_demo import docker as adapter
 
         for changed in (
+            {"ports": {}},
+            {"ports": {"6443/tcp": [{"HostIp": "0.0.0.0", "HostPort": "34567"}]}},
             {"memory": 0},
             {"swap": -1},
             {"cpu": 0},
@@ -565,6 +568,7 @@ class DockerProtocolTests(unittest.TestCase):
         node = {
             **self.node,
             "name": "/" + worker,
+            "ports": {},
             "role": "worker",
             "memory": 8589934592,
             "swap": 8589934592,

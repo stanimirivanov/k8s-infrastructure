@@ -31,7 +31,12 @@ systemd Docker cgroup driver, working memory/swap/CPU/PID controllers, and ext4
 physical stores. Rootless Docker, user namespace remapping, Docker Desktop,
 remote sockets, proxy-dependent kind invocations, alternate mounts, and unknown
 Docker protocols are refused. The shim implements the pinned kind v0.31.0 Docker
-CLI protocol; it is a repository integration adapter, not an upstream kind API.
+CLI protocol. Before first start it checks the exact loopback API mapping
+even when HTTPS is disabled. A worker must have no bindings unless the
+reviewed HTTPS mapping was requested. A lost start response leaves a durable
+intent and an uncertain outcome. Preserve the journal and inspect the node
+by immutable ID before recovery. See [ADR 0016](decisions/0016-bounded-kind-prestart.md)
+for the protocol replay and cold qualification requirements.
 
 Both the pinned node image and the shared `kind` Docker network must already
 exist on the selected daemon. Preflight inspects the exact digest-qualified image
@@ -64,7 +69,7 @@ uv run --locked --offline python -m scripts.minimal_bootstrap source-digest
 ```
 
 This digest binds relative paths and bytes for provider Python under
-`scripts/`, including nested capability packages, plus kind profiles, pinned
+`scripts/` and `src/`, including nested capability packages, plus kind profiles, pinned
 provider release inventories and the dependency lock. It includes uncommitted
 changes. Keep the reviewed provider revision, its request and its receipts
 together. Resume an in-flight run with the revision that issued them. When

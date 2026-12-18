@@ -78,6 +78,9 @@ def check_exports(module, expected):
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered
+from k8s_infrastructure_provider import bounded_docker
+check_exports(bounded_docker, {"create_node", "compat"})
+check_exports(bounded_docker.compat, {"INSPECT", "node_arguments", "write_receipt"})
 check_exports(registered, {"plan_destroy","destroy","create_plan","saved_operation","Refusal","config_identity","live_uid","locked_target","observe_daemon","read_receipt","register","write_receipt"})
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)/"receipt.json"
@@ -649,6 +652,25 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+BOUNDED_REPLAY = """
+import sys, unittest
+from k8s_infrastructure_provider import bounded_docker as installed
+sys.path.insert(0, sys.argv.pop(1))
+from src.k8s_infrastructure_provider import bounded_docker as selected
+from scripts.providers.local_kind.minimal_demo import docker as adapter
+from tests import test_bounded_creation as replay
+from tests.test_bounded_bootstrap import DockerProtocolTests
+assert adapter.create_node is selected.create_node is not installed.create_node
+
+class Installed(replay.CreationTests):
+    create = staticmethod(installed.create_node)
+
+loader = unittest.defaultTestLoader
+suite = unittest.TestSuite([loader.loadTestsFromTestCase(Installed), loader.loadTestsFromModule(replay)])
+suite.addTest(DockerProtocolTests("test_private_executable_preserves_docker_streams_and_context_without_global_install"))
+assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 AUDIT_REPLAY = """
 import sys, unittest
 from k8s_infrastructure_qualification import registered_audit as installed
@@ -819,6 +841,9 @@ sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if ".bounded_docker." in sys.argv[2]:
+    from k8s_infrastructure_provider import bounded_docker
+    modules = ("scripts.bounded_docker",)
 if ".registered_audit." in sys.argv[2]:
     from k8s_infrastructure_qualification import registered_audit
     modules = ("scripts.providers.local_kind.registered_audit",)
@@ -848,7 +873,8 @@ for module in modules:
     except ImportError as error:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
-        assert sys.argv[2] in {"src.k8s_infrastructure_provider.resource_metrics._compat",
+        assert sys.argv[2] in {"src.k8s_infrastructure_provider.bounded_docker._compat",
+            "src.k8s_infrastructure_provider.resource_metrics._compat",
                                 "src.k8s_infrastructure_qualification.registered_audit._compat"} or (
             parent == "src.k8s_infrastructure_provider.host_admission" and name in {"_compat", "_policy", "_observation"}
         ), error
@@ -971,6 +997,7 @@ class InstallablePackageTests(unittest.TestCase):
     ) -> None:
         """Replay the original entrypoints with a competing provider in this test's venv."""
         for name in (
+            "minimal-demo/profile.yaml",
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
@@ -994,6 +1021,8 @@ class InstallablePackageTests(unittest.TestCase):
             "test_argocd_diagnostics.py",
             "test_audit_witness.py",
             "test_registered_audit.py",
+            "test_bounded_bootstrap.py",
+            "test_bounded_creation.py",
             "test_host_policy.py",
             "test_host_admission.py",
             "test_host_observer.py",
@@ -1012,6 +1041,7 @@ class InstallablePackageTests(unittest.TestCase):
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
+            BOUNDED_REPLAY,
             AUDIT_REPLAY,
             ADMISSION_REPLAY,
             WORKFLOWS_REPLAY,
@@ -1122,6 +1152,9 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_evidence.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_witness.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/bounded_docker/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/bounded_docker/_creation.py",
+            reviewed / "src/k8s_infrastructure_provider/bounded_docker/_protocol.py",
             reviewed / "src/k8s_infrastructure_provider/host_admission/_policy.py",
             reviewed / "src/k8s_infrastructure_provider/host_admission/_request.py",
             reviewed / "src/k8s_infrastructure_provider/host_admission/_observation.py",
@@ -1240,6 +1273,10 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/bounded_docker/__init__.py",
+                    "k8s_infrastructure_provider/bounded_docker/_compat.py",
+                    "k8s_infrastructure_provider/bounded_docker/_creation.py",
+                    "k8s_infrastructure_provider/bounded_docker/_protocol.py",
                     "k8s_infrastructure_provider/host_admission/__init__.py",
                     "k8s_infrastructure_provider/host_admission/_policy.py",
                     "k8s_infrastructure_provider/host_admission/_request.py",
