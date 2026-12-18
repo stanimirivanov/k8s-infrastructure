@@ -473,16 +473,10 @@ class Surface:
         )
         if path.suffix.lower() == ".md":
             try:
-                from .check_docs import ShellFenceRole, shell_fences
+                from .check_docs import ShellFenceRole, runbook_fences
             except ModuleNotFoundError as error:
                 raise InventoryUnavailable("markdown-it-py is unavailable") from error
-            archived = name in {
-                "docs/local-kind-opentofu.md",
-                "docs/development/provider-coverage-qualification.md",
-                "docs/development/mutation-testing-qualification.md",
-            }
-            default = ShellFenceRole.ARCHIVED if archived else ShellFenceRole.OPERATION
-            fences = shell_fences(path.read_text(encoding="utf-8"), default_role=default)
+            fences = runbook_fences(name, path.read_text(encoding="utf-8"))
             self.counts.update(fence.role.value for fence in fences)
             self.counts["operation_lines"] += sum(
                 len(f.text.splitlines()) for f in fences if f.role == ShellFenceRole.OPERATION

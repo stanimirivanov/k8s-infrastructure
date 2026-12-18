@@ -18,9 +18,21 @@ capability qualification.
 
 ## Operator quickstart
 
-From the checkout on Linux, use the [pinned tools](#local-setup-on-linux-amd64).
-Install the command with uv 0.12.5 and Python 3.12. The first sync may
-need registry access. These examples need no credentials or cluster.
+Choose the owner before running a command. Start in the Linux checkout.
+
+| Situation | Start here |
+| --- | --- |
+| First disposable cluster | [Install networking and database controllers](docs/isolated-local-consumers.md#first-disposable-installation) with private state, offline previews and explicit cleanup. |
+| Registered target | [Use the shared launcher](docs/registered-kind-targets.md#use-just) directly, through the installed command or with optional Just. Planning touches the host. |
+| Retained nodes or an interrupted operation | Preserve identity and state. Follow [registered recovery](docs/registered-kind-targets.md#recover-a-stopped-operation) or [isolated recovery](docs/isolated-local-consumers.md#reuse-or-recovery) for the original owner. |
+| Existing consumer | Use its pinned launcher. See [Perfeng ownership](docs/local-kind.md#current-ownership-boundary) and the [recorded selection](#perfeng-selection). |
+
+### Discover commands offline
+
+Follow [Linux setup](#local-setup-on-linux-amd64) and run `make doctor`
+first. `make bootstrap` prepares engineering dependencies. To install the
+operator command too, sync the locked project as below. The initial sync may
+need registry access. The remaining examples need no credentials or cluster.
 
 ```sh
 uv sync --locked
@@ -41,25 +53,10 @@ and `--expected-cluster-uid` have no effect in preview. The installed
 command rejects `--execute`. Use `python -m k8s_infrastructure_provider`
 in the installed environment for the same interface.
 
-- For the [base lifecycle](docs/local-kind.md), check ownership before
-  choosing a state root. For a consumer-pinned target, use the consumer's
-  immutable provider selection. Installing this CLI never updates a pin.
-- For a [registered target](docs/registered-kind-targets.md), use
-  `bash clusters/local-kind/registered-kind/run.sh --help` or optional
-  `just --list kind`. For registration the installed command also accepts
-  `k8s-infrastructure register --provider CHECKOUT TARGET ENVIRONMENT CANDIDATE`.
-  This observes Docker and writes a private reservation. The installed
-  `plan`, `apply`, `verify`, `bootstrap`, `plan-destroy` and `destroy` commands also require
-  `--provider CHECKOUT` and take the same positional arguments as the
-  launcher. A registered
-  plan accesses the host and saves private evidence. Apply and destroy
-  each require separate approval of their own exact plan and digest.
-- For [retained transitions](docs/retained-profile-transition.md),
-  follow the owning recovery procedure. The [archived OpenTofu examples](docs/local-kind-opentofu.md)
-  belong to revision `86ddee734de4903136459f7c6369d3610c1f7242`.
-- Make is for [engineering checks](#development). `make bootstrap`
-  prepares tool dependencies only. Repeat `uv sync --locked` to install
-  the operator command in that environment.
+For a retained profile change, follow the [reviewed transition](docs/retained-profile-transition.md).
+The [historical OpenTofu commands](docs/local-kind-opentofu.md) belong to
+revision `86ddee734de4903136459f7c6369d3610c1f7242`. Never use those
+argument forms for a current registration.
 
 ## Status
 

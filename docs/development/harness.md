@@ -93,8 +93,17 @@ commands continue to work. After repository policy, this target compares the
 provider inputs and runs drift tests on disposable copies. The reduced checkout
 for repository policy alone needs no provider sources.
 
-The supply-chain, PR metadata, and release asset
-checks run in separate jobs.
+The same target checks the [installation walkthrough](../isolated-local-consumers.md#first-disposable-installation)
+and the [registered routes](../registered-kind-targets.md#use-just). It reads
+active command blocks from the reviewed runbook inventory, parses arguments
+with the actual Python parsers and compares registered examples with launcher
+help. It never evaluates Markdown as shell input. Keep examples as simple
+commands and add controlled fixtures for new array or placeholder forms.
+Keep historical commands in archived blocks. Run the
+[Just gate](registered-kind-lifecycle.md#run-the-offline-gate) for actual
+recipe forwarding and wrong-target refusals.
+
+The supply-chain, PR metadata, and release asset checks run in separate jobs.
 
 Use `python -m harness list` to discover available checks and their stages.
 The [repository checks guide](../../harness/README.md) covers individual
