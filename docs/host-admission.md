@@ -1,5 +1,7 @@
 # Physical host admission
 
+- Status: [Implemented](../README.md#status). Host admission alone cannot qualify a workload.
+
 ## TL;DR
 
 - This product-neutral gate accounts incremental demand on a native Linux host;

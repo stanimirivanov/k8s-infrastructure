@@ -1,6 +1,6 @@
 # Minimal-demo database controller qualification
 
-Status: installed qualification requires an explicitly authorized disposable run.
+- Status: [Implemented](../README.md#status). Require live database evidence on the selected disposable target.
 
 ## TL;DR
 

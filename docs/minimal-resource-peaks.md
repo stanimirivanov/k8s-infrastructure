@@ -1,6 +1,6 @@
 # Minimal-demo resource peaks
 
-Status: installed comparison requires separate authorization for the selected disposable target.
+- Status: [Implemented](../README.md#status). Require a live comparison on the selected disposable target.
 
 ## TL;DR
 

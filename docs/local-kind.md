@@ -1,6 +1,6 @@
 # Local-kind lifecycle
 
-- Status: Cutover-ready provider release
+- Status: [Implemented](../README.md#status). Perfeng adopted the pinned lifecycle.
 - Profile: `perfeng-local`
 - Existing environment entry point: `perfeng-environment` through its immutable selection
 
@@ -13,21 +13,17 @@
 - `perfeng-environment` records its cutover as accepted and remains the supported
   entry point through its selected provider revision.
 - The profile preserves the cluster name, context, Kubernetes image, node
-  topology and kubeconfig filename needed for a later cutover.
+  topology and kubeconfig filename in the consumer lock.
 - Do not invoke this release against the existing environment independently of
   the reviewed consumer cutover.
 
 ## Current ownership boundary
 
-Perfeng records its ownership cutover as accepted on 2026-09-17 and selects
-provider `5970bffa1f3d200e73d5a55e0cd4ef34ed9ef3b7`. Its cluster, dedicated
-kubeconfig, Argo CD and persistent workloads remain operated through that
-immutable consumer selection. A later provider merge neither changes the
-selection nor adopts/recreates existing resources. This status is based on the
-consumer's recorded selection, not a new live inspection or cutover execution.
+Use the [recorded Perfeng selection](../README.md#perfeng-selection)
+for the cutover date and reviewed provider pin. A provider merge does
+not adopt or recreate an existing cluster.
 
-There is deliberately no Task entry in this repository during the staged
-handoff. The default state root is this checkout, so it cannot adopt the
+The default state root is this checkout, so it cannot adopt the
 existing Perfeng cluster, whose dedicated kubeconfig remains under
 `perfeng-environment`. Access to that cluster requires selecting the consumer
 state root explicitly, and the provider then verifies the kubeconfig against

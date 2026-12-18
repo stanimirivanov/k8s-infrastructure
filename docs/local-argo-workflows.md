@@ -1,6 +1,6 @@
 # Local Argo Workflows substrate
 
-- Status: Proposed local-kind add-on
+- Status: [Implemented](../README.md#status). Live installation and restart require separate evidence.
 - Profile: `local-kind/perfeng-local`
 
 ## TL;DR
@@ -20,7 +20,7 @@ release, including Role rules and binding subjects. If these differ,
 review the upstream permissions and shared API scope before changing
 either pin. Updating only the download digest cannot authorize new rules.
 
-The installation owns only the `argo-workflows` namespace and upstream controller resources. A future `perfeng-environment` change will own release templates, step identities, request validation, receipts and access to any workload namespace. Do not grant the controller or default Workflow ServiceAccount Perfeng permissions as a shortcut. [ADR 0003](decisions/0003-install-namespaced-argo-workflows.md) records the decision.
+The installation owns only the `argo-workflows` namespace and upstream controller resources. A future `perfeng-environment` change will own release templates, step identities, request validation, receipts and access to any workload namespace. Do not grant the controller or default Workflow ServiceAccount Perfeng permissions as a shortcut. [ADR 0003](decisions/0003-install-namespaced-argo-workflows.md) records the proposal.
 
 ## Offline validation and preview
 

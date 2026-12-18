@@ -31,9 +31,9 @@ both configurations before writes, refuse unknown reservation/manager policy,
 retain original node-local bytes and hash-guard atomic replacement. Recheck
 UIDs and original ownership before each restart; stop on partial failure.
 
-Preserve original profiles and ownership records. A reviewed larger profile is
-proposed in the operating guide; adding/selecting it and migrating persistent
-resources are subsequent work. No engine resize, automatic profile switch,
+Preserve original profiles and ownership records. The [larger profile](../isolated-local-consumers.md#full-installation-profile)
+is selectable for fresh targets. Full installation and migration of persistent
+resources still need separate qualification. No engine resize, automatic profile switch,
 implicit target replacement or consumer deployment follows from this ADR.
 
 ## Alternatives

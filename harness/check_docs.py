@@ -147,6 +147,30 @@ def prose_segments(text: str) -> Iterator[str]:
         yield "".join(parts)
 
 
+def table_rows(text: str) -> Iterator[list[Token]]:
+    """Yield the inline cells of each Markdown table body row."""
+    cells: list[Token] = []
+    in_body = False
+    for token in _MARKDOWN.parse(text):
+        if token.type == "tbody_open":
+            in_body = True
+        elif token.type == "tbody_close":
+            in_body = False
+        elif in_body and token.type == "inline":
+            cells.append(token)
+        elif in_body and token.type == "tr_close":
+            yield cells
+            cells = []
+
+
+def inline_code(text: str) -> Iterator[str]:
+    """Read command examples without treating fenced history as current prose."""
+    for token in _MARKDOWN.parse(text):
+        for child in token.children or ():
+            if child.type == "code_inline":
+                yield child.content
+
+
 def visible_lines(text: str) -> list[str]:
     """Blank code blocks while preserving the input line numbers."""
     lines = text.splitlines()

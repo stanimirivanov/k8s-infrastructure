@@ -1,5 +1,7 @@
 # Disposable capped-node capacity qualification
 
+- Status: [Implemented](../README.md#status). Live scheduler and restart checks require an approved disposable target.
+
 ## TL;DR
 
 - Prove scheduler rejection and restart stability on a separately approved disposable target.

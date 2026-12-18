@@ -1,5 +1,7 @@
 # Operate a registered kind target
 
+- Status: [Implemented](../README.md#status). Require live receipts for the exact registration and revision.
+
 ## TL;DR
 
 - Commit one declaration in the environment repository and reference its

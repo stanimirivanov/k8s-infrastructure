@@ -1,6 +1,6 @@
 # Local Argo CD bootstrap
 
-- Status: Cutover-ready provider release
+- Status: [Implemented](../README.md#status). Perfeng adopted the pinned bootstrap.
 - Profile: `local-kind/perfeng-local`
 - Existing environment entry point: `perfeng-environment` through its immutable selection
 

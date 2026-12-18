@@ -10,23 +10,35 @@
 
 ## Index
 
-| ADR | Status | Decision |
+**Accepted** records govern their stated scope. **Proposed** rows name the
+decision still awaiting the repository owner and any listed deciders.
+Implementation, a successful run or consumer selection cannot change a
+decision's status. See the [capability evidence](../../README.md#status).
+
+[ADR 0012](0012-support-linux-development-hosts.md) supersedes only the
+host clauses in 0001 and 0002. Linux is the supported development and CI
+host. 0001 retains its original Windows and Task references.
+Its historical Perfeng link now points to a moved record. See [Perfeng ADR 0004](https://github.com/stanimirivanov/perfeng-environment/blob/490b650dc8ea9a53fe98003693bab502ad021539/docs/adr/0004-separate-kubernetes-infrastructure.md).
+ADR 0014 proposes a change to the Task direction. The implemented Just
+interface does not settle that proposal.
+
+| ADR | Status | Governing scope or pending owner decision |
 |:--|:--|:--|
-| [0001](0001-repository-boundary-and-tooling.md) | Accepted | Establish the repository boundary and initial tool choices |
-| [0002](0002-verified-resource-metrics.md) | Proposed | Provide verified-TLS resource metrics with explicit certificate operations |
-| [0003](0003-install-namespaced-argo-workflows.md) | Proposed | Install a pinned namespaced Argo Workflows substrate for finite releases |
-| [0004](0004-isolated-local-consumer-profiles.md) | Proposed | Add project-neutral isolated local consumer identities while preserving Perfeng |
-| [0005](0005-delegated-consumer-argo.md) | Proposed | Delegate isolated Argo controllers, shared APIs and constrained release authority |
-| [0006](0006-isolated-network-and-gateway.md) | Proposed | Bootstrap fresh policy-enforcing networking and consumer-owned trusted Gateway routes |
-| [0007](0007-local-database-and-retained-storage.md) | Proposed | Qualify local retained storage and provider-owned database operators with explicit consumer namespace authority |
-| [0008](0008-capped-kind-node-allocatable.md) | Proposed | Correct capped kind scheduling envelopes and separate repair from resource enlargement |
-| [0009](0009-explicit-retained-profile-transition.md) | Proposed | Require an explicit journaled transition for enlarged retained consumer profiles |
-| [0010](0010-disposable-transition-test-profile.md) | Proposed | Separate disposable memory-transition tests from full-installation qualification |
-| [0011](0011-pin-local-argocd-redis-image.md) | Proposed | Pin the Perfeng local Argo CD Redis source and pull policy while preserving image content |
-| [0012](0012-support-linux-development-hosts.md) | Accepted | Support Linux development hosts. |
-| [0013](0013-declarative-kind-provisioning.md) | Proposed | Provision new registered kind targets with OpenTofu and bind bootstrap to the live UID |
-| [0014](0014-optional-just-for-local-kind-plans.md) | Proposed | Offer optional pinned just commands for compatible local kind plans |
-| [0015](0015-close-expired-delegation-attempt-without-job.md) | Proposed | Close an expired delegation attempt once no Job acceptance is proven |
+| [0001](0001-repository-boundary-and-tooling.md) | Accepted | Repository boundary and initial tools. [0012](0012-support-linux-development-hosts.md) supersedes host support only. |
+| [0002](0002-verified-resource-metrics.md) | Proposed | Decide verified-TLS metrics packaging and explicit certificate operations. [0012](0012-support-linux-development-hosts.md) supersedes dual-host validation only. |
+| [0003](0003-install-namespaced-argo-workflows.md) | Proposed | Approve the namespaced Workflows installation and its cluster-wide CRDs for finite releases. |
+| [0004](0004-isolated-local-consumer-profiles.md) | Proposed | Adopt isolated consumer identities while reserving the existing Perfeng profile. |
+| [0005](0005-delegated-consumer-argo.md) | Proposed | Set shared API ownership and delegated Argo release permissions. |
+| [0006](0006-isolated-network-and-gateway.md) | Proposed | Choose fresh-target Cilium and the consumer-owned HTTPS boundary. |
+| [0007](0007-local-database-and-retained-storage.md) | Proposed | Approve operator ownership, retained local storage and consumer recovery responsibilities. |
+| [0008](0008-capped-kind-node-allocatable.md) | Proposed | Adopt capped-node scheduler envelopes and separate repair from enlargement. |
+| [0009](0009-explicit-retained-profile-transition.md) | Proposed | Approve journaled retained transitions and explicit recovery. |
+| [0010](0010-disposable-transition-test-profile.md) | Proposed | Limit the disposable successor to memory-transition tests. |
+| [0011](0011-pin-local-argocd-redis-image.md) | Proposed | Ratify the local Redis digest and pull-policy exception already selected by Perfeng. |
+| [0012](0012-support-linux-development-hosts.md) | Accepted | Linux development and CI. Replaces only the host clauses of 0001 and 0002. |
+| [0013](0013-declarative-kind-provisioning.md) | Proposed | Adopt OpenTofu for new registered targets and bind bootstrap to the observed UID. |
+| [0014](0014-optional-just-for-local-kind-plans.md) | Proposed | Decide whether optional Just recipes replace the planned Task interface for registered kind. |
+| [0015](0015-close-expired-delegation-attempt-without-job.md) | Proposed | Approve proof requirements for closing an expired attempt without an accepted Job. |
 
 ## Numbering under concurrent work
 

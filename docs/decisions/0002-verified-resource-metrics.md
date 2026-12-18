@@ -5,14 +5,14 @@
 - Milestone: M04 — Kubernetes Benchmark Decision Loop
 - Deciders: Repository owner
 - Supersedes: None
-- Superseded by: None
+- Superseded by: [ADR 0012](0012-support-linux-development-hosts.md) for host support only
 
 ## TL;DR
 
 - Package a reusable Metrics Server chart; consumers own their Argo CD selection.
 - Verify both aggregation and kubelet TLS; do not introduce a kind-only bypass.
 - Keep serving bootstrap, individual CSR approval and certificate provisioning explicit.
-- Do not deploy this unmerged provider or put placeholder revisions/CAs in consumer selection.
+- Select a merged revision and real public CA. See [recorded adoption](../../README.md#status).
 
 ## Context
 
@@ -65,9 +65,8 @@ trust assumptions, not threats solved by CSR input validation.
 
 ## Compatibility, rollout and rollback
 
-Existing kind profile, infrastructure lock, consumer releases and runtime bundle bytes remain
-unchanged. Merge this provider before consumer selection. The follow-up consumer PR must pin the
-real merge revision and public CA, reconcile the chart and prove fresh node metrics before
+Keep provider delivery separate from consumer rollout. The consumer must pin a
+merged revision and public CA, reconcile the chart and prove fresh node metrics before
 benchmark qualification/promotion resumes. No synthetic CA or future commit SHA is deployable.
 
 Partial certificate operations retain backups/Secrets for safe inspection. Never force replacement,
@@ -77,7 +76,7 @@ and restart, not a hidden compensation step.
 
 ## Validation
 
-Run `make validate`, including strict Helm schema/lint/render checks on Windows and Linux,
+Run `make validate` on Linux, including strict Helm schema/lint/render checks,
 CSR/certificate tests, private-stdin and ownership refusal tests, and interrupted-rollout tests.
 Live rollout, signer issuance and scrape TLS still require explicit acceptance on the named
 cluster; mocks and a rendered chart do not prove those boundaries.

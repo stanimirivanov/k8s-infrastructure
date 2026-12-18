@@ -19,9 +19,9 @@ provider selection cannot safely become the implicit placement contract for
 FleetIQ or future projects. No inspected evidence establishes spare reserved
 capacity, cross-consumer policy enforcement or benchmark performance isolation.
 
-The consumer guide records the Perfeng cutover as accepted on 2026-09-17 and its
-lock selects provider `5970bffa1f3d200e73d5a55e0cd4ef34ed9ef3b7`. Updating this
-provider's working tree does not update that selection or change live ownership.
+The consumer accepted the Perfeng cutover on 2026-09-17. At proposal time,
+the lock selected provider `5970bffa1f3d200e73d5a55e0cd4ef34ed9ef3b7`. See the
+[consumer selection](../../README.md#status) for the later pin.
 
 ## Decision
 

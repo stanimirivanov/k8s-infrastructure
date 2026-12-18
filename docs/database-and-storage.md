@@ -1,5 +1,7 @@
 # Local database and retained storage capability
 
+- Status: [Implemented](../README.md#status). Qualify retention separately from consumer restore.
+
 ## TL;DR
 
 - The provider owns CloudNativePG, Barman Cloud Plugin, cert-manager and a named
