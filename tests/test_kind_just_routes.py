@@ -27,6 +27,9 @@ class RegisteredRoutes(unittest.TestCase):
             if not recipe["private"]
         }
         aliases = metadata["aliases"]
+        self.assertEqual(
+            recipes - aliases.keys(), {"qualify-baseline", "collect-audit", "delegation"}
+        )
         self.assertTrue(aliases.keys() <= recipes)
         help_text = subprocess.check_output(
             ["bash", ROOT / MODULE / "run.sh", "--help"], text=True, timeout=5

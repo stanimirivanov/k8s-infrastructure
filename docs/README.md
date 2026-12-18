@@ -30,7 +30,8 @@
 | Minimal disposable memory-transition tests | [Test profile scope](retained-profile-transition.md#minimal-disposable-testing), [ADR 0010](decisions/0010-disposable-transition-test-profile.md) |
 | Deliberate disposable transition interruptions and explicit recovery | [Interruption qualification](transition-interruption-qualification.md) |
 | Disposable scheduler/restart proof | [Capacity qualification](capacity-qualification.md) |
-| Local kind operations | [Local-kind guide](local-kind.md) |
+| Create, reuse or remove a first disposable cluster | [Laptop installation](isolated-local-consumers.md#first-disposable-installation) |
+| Use the existing Perfeng lifecycle | [Local-kind guide](local-kind.md) |
 | Operate or qualify a registered kind target | [Registered kind targets](registered-kind-targets.md) |
 | Reviewed legacy OpenTofu deployment | [Local kind with OpenTofu](local-kind-opentofu.md) |
 | Declarative kind pilot and retained provisioning sign-off | [Operations rehearsal](kind-iac-rehearsal.md) |

@@ -1,12 +1,12 @@
 # Isolated local consumer clusters
 
 - Status: [Implemented](../README.md#status). Qualify each selected profile separately.
-- Profile: `local-kind/isolated-local`
+- Base profile: `local-kind/isolated-local`. The walkthrough selects `isolated-network-local`.
 
 ## TL;DR
 
-- Use this profile for FleetIQ and future projects; the existing Perfeng path is
-  unchanged and `perfeng` remains a reserved consumer ID.
+- Start with the [disposable walkthrough](#first-disposable-installation).
+  Keep existing consumers on their original profiles. The ID `perfeng` is reserved.
 - Supply consumer ID, local Docker context and a private state root explicitly.
 - Preview is offline. Every live action requires `--execute`; removal additionally
   requires the exact target name and permanently destroys cluster-local data.
@@ -14,6 +14,114 @@
   persistent storage, recovery or physical-host performance isolation.
 - Run `make verify` and `make validate`; authorize a concrete disposable target
   separately before claiming live qualification.
+
+## First disposable installation
+
+Use this walkthrough to create a **new** `sandbox-local` on Linux AMD64.
+It installs networking and database controllers. It creates no application
+database. For an existing target, go straight to
+[reuse or recovery](#reuse-or-recovery) with the original inputs.
+
+### Prepare once
+
+Clone the [repository](https://github.com/stanimirivanov/k8s-infrastructure)
+and open Bash at its root. Follow [Linux setup](../README.md#local-setup-on-linux-amd64)
+through `make doctor` and `make bootstrap`. The first tool downloads and
+locked sync need network access or a populated cache. After that, previews
+below use the checkout environment offline. Doctor checks engineering tools.
+For execution also install Docker Engine with a local socket context and
+kind v0.31.0. If kind is missing, use the checksum-verified
+`python3 -m harness hosted-stage kind "$PWD/.local/renderers"` in the
+private directory on PATH from setup. Create that directory with mode
+0700 and add it to PATH if you skipped the renderer downloads.
+Check `kind version`.
+
+Review the [network profile budget](node-capacity.md#reviewed-profile-budgets),
+free disk and concurrent demand before scheduling an idle window. Bootstrap
+can temporarily exceed the node caps. Live operations need access to pinned
+upstream charts, manifests and container images. Offline Python flags do
+not disable those downloads.
+
+### Preview the target
+
+Choose an unused name and free loopback HTTPS port. Replace `default` with
+your local context if needed. Create the private directory once outside
+Git. Stop if it already exists. Keep this Bash session for the following steps.
+
+```bash
+mkdir -m 0700 "$HOME/sandbox-kind-state"
+sandbox=(
+  --profile isolated-network-local
+  --consumer sandbox
+  --docker-context default
+  --state-root "$HOME/sandbox-kind-state"
+  --https-port 18443
+)
+uv run --locked --offline --no-sync python -m scripts.consumer_kind up "${sandbox[@]}"
+uv run --locked --offline --no-sync python -m scripts.database apply "${sandbox[@]}"
+```
+
+Expect `execution: not-performed` on both previews. Review the cluster name,
+`kind-sandbox-local` context, private kubeconfig path, budgets and selected
+assets. Stop on any mismatch. No plan is saved. The
+[registered plan](registered-kind-targets.md#save-a-plan-for-review) instead
+reads live inputs and saves private evidence.
+
+### Create and install
+
+After explicit approval for this disposable target, run one command at a
+time. Stop on the first failure. Creation installs Cilium before waiting
+for Ready nodes. Require healthy nodes, CoreDNS, scheduler envelopes and
+[network controllers](networking-and-ingress.md#health-and-partial-recovery).
+
+```bash
+uv run --locked --offline --no-sync python -m scripts.consumer_kind up "${sandbox[@]}" --execute
+uv run --locked --offline --no-sync python -m scripts.consumer_kind health "${sandbox[@]}" --execute
+uv run --locked --offline --no-sync python -m scripts.network health "${sandbox[@]}" --execute
+```
+
+After reviewing and authorizing the [database installation](database-and-storage.md#preview-installation-and-health),
+check cert-manager, CloudNativePG and plugin readiness. Keep the provider
+revision, cluster UID and health results privately. Controller readiness
+alone cannot establish backup, restore or application acceptance.
+
+```bash
+uv run --locked --offline --no-sync python -m scripts.database apply "${sandbox[@]}" --execute
+uv run --locked --offline --no-sync python -m scripts.database health "${sandbox[@]}" --execute
+```
+
+### Reuse or recovery
+
+Keep the nodes and all three [identity files](#selection-and-ownership) to
+reuse this installation. Restore the same Bash array and repeat only the
+health commands with approval for that target. Check the original UID
+and node IDs. For a stopped node, preserve state and inspect the original
+Docker endpoint before any approved restart. Never recreate under a reused
+name. Use `ensure` only if creation of a fully absent target is also approved.
+
+On partial creation keep the journal, kubeconfig and nodes. Follow
+[network recovery](networking-and-ingress.md#health-and-partial-recovery)
+only with complete node and cluster identity. For a partial controller
+installation inspect the failure before repeating the same authorized
+database apply. Stop on foreign resources or missing identity. Neither
+health nor a new profile repairs retained state.
+
+### Dispose separately
+
+Preview whole-target removal first. Verify the exact name, ownership and
+[recovery copies](database-and-storage.md#retention-and-recovery-semantics).
+
+```bash
+uv run --locked --offline --no-sync python -m scripts.consumer_kind down "${sandbox[@]}"
+```
+
+Only after separate deletion approval, confirm the exact name. This destroys
+all cluster-local data, including retained volumes on the nodes. Expect
+`outcome: removed`. Preserve the journal on failure.
+
+```bash
+uv run --locked --offline --no-sync python -m scripts.consumer_kind down "${sandbox[@]}" --execute --confirm-delete sandbox-local
+```
 
 ## Selection and ownership
 

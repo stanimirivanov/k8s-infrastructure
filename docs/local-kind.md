@@ -6,7 +6,9 @@
 
 ## TL;DR
 
-- The proven kind lifecycle and its relevant Git history live here.
+- This guide covers the reserved Perfeng profile. For a new laptop target,
+  use the [disposable installation](isolated-local-consumers.md#first-disposable-installation)
+  or [registered operations](registered-kind-targets.md#use-just).
 - Commands remain offline previews unless `--execute` is supplied.
 - Live execution verifies the exact cluster, Docker endpoint, kubeconfig and
   node identity and bounds each external command to 600 seconds.
@@ -91,7 +93,9 @@ It does not delete either resource.
 
 ## Explicit execution
 
-After reviewing the preview, add `--execute` to operate the selected state root:
+For an existing consumer, operate through its selected launcher. The following
+shows the provider call for an independently authorized health check from the
+matching revision. Adding `--execute` contacts the selected target.
 
 ```bash
 uv run --locked python -m scripts.local_kind health --execute \
@@ -148,10 +152,6 @@ issue and pull request preserving these original compatibility gates:
    removed.
 5. Rollback restores one active owner without replacing the cluster, Argo CD,
    credentials, volumes or retained evidence.
-
-A top-level infrastructure Task command may be added only when a supported
-consumer or standalone operator workflow needs it. Live CI is not introduced
-for a developer-owned local cluster.
 
 ## Troubleshooting
 

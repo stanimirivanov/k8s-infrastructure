@@ -7,12 +7,12 @@
 - Commit one declaration in the environment repository and reference its
   reviewed infrastructure pin.
 - Operations uses a private registry shared by all kind targets on the Docker
-  daemon. Register the target with the Bash launcher before making a plan.
+  daemon. [Choose a route](#use-just) and register before making a plan.
 - Save a private creation plan from the selected clean environment checkout. Obtain
   separate approval for its exact absolute path and SHA-256 before applying it.
 - Use `verify` to finish identity registration, check baseline readiness, and
-  record a zero-change repeat plan after OpenTofu confirms apply. Both entry
-  points accept the same plans and receipts.
+  record a zero-change repeat plan after OpenTofu confirms apply. All
+  routes accept the same plans and receipts.
 - Reconcile the pinned Argo CD overlay with `bootstrap`. For reviewed disposable
   targets, save and approve a separate encrypted plan before `destroy`.
 - Use the baseline qualification procedure for DNS, storage, repeat bootstrap
@@ -786,15 +786,39 @@ and bootstrap evidence remains in their attempt directories.
 
 ## Use Just
 
-Install the pinned binary using the
-[Just installation procedure](local-kind-opentofu.md#install-just-on-linux-amd64).
-From the infrastructure checkout, use `just` for command discovery and
-`just --list kind` to list the grouped lifecycle recipes. The same arguments
-work with a root alias such as `just plan` or the namespaced `just kind plan`.
+From the provider root run `bash clusters/local-kind/registered-kind/run.sh --help`
+for current argument order. Use this launcher directly without Just. To use
+Just, install the [pinned binary](local-kind-opentofu.md#install-just-on-linux-amd64)
+only. The older plan examples on that page apply to its historical revision.
+Run `just --list kind` for current grouped recipes.
+
+Use `just kind COMMAND` with the same arguments as Bash. Rows marked Yes
+also support `just COMMAND` and the [installed CLI](../README.md#discover-commands-offline)
+as `k8s-infrastructure COMMAND --provider CHECKOUT` followed by those arguments.
+Choose one interface for each operation. None adds a preview step.
+
+| Command | Root alias and installed route | Effect |
+| --- | --- | --- |
+| `register` | Yes | Observe Docker and reserve names and private paths |
+| `plan` | Yes | Read live inputs and save a private create plan |
+| `apply` | Yes | Apply the exact approved plan and verify |
+| `verify` | Yes | Resume verification after a confirmed apply |
+| `bootstrap` | Yes | Reconcile the pinned Argo CD installation |
+| `qualify-baseline` | No | Exercise DNS and PVCs on a disposable target |
+| `collect-audit` | No | Copy bounded qualification evidence |
+| `delegation` | No | Manage, qualify or refresh the reviewed delegation |
+| `plan-destroy` | Yes | Save a distinct disposable teardown plan |
+| `destroy` | Yes | Retire the disposable target with separate exact approval |
+
+To keep the nodes, keep the registration, private state, kubeconfig and
+receipts. Omit both teardown commands. After an interruption,
+[inspect the pending operation](#recover-a-stopped-operation) before any
+retry. Never repeat an uncertain apply or create another registration to
+work around a mismatch.
 
 ## How it works
 
-Both interfaces run the same Bash launcher. It reads the provider inputs from
+All routes use the same Bash launcher. It reads the provider inputs from
 the reviewed Git pin and holds the selected lock through the checks and final
 evidence writes. When adopting the launcher for an existing target, use an
 infrastructure checkout that contains both the launcher and the original
