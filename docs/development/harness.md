@@ -28,6 +28,25 @@ it and the certificate/CSR/CLI regression tests. Rendering uses synthetic,
 non-deployable values, never live certificate material. The explicit certificate
 operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 
+### Verify the Workflows pilot
+
+The [installed operator](../../src/k8s_infrastructure_provider/argo_workflows/__init__.py)
+uses `Workflows(provider, kind).main(argv)` with the selected provider root
+and its kind adapter. It reads the pinned release and namespace under
+`clusters/local-kind/perfeng-local/addons/argo-workflows/`. Validation and
+previews stay offline. Health calls the selected host without fetching.
+Only bootstrap with `--execute` can apply. The CLI returns 1 for refused
+inputs and 0 on success.
+
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_workflows.py tests/test_workflows_provider.py tests/test_package_inputs.py`.
+The worker reads fixture streams with the reviewed namespaced documents
+and reduced CRD schemas. Staged bytes and worker transfers exercise the
+16 MiB limit and adjacent sizes. Matching digests with changed permissions
+or resources must fail before apply. `make package-check` repeats the
+operator tests outside the checkout with editable and wheel installs, a
+competing provider and omitted sources. Keep real upstream verification
+in the separate `workflows-asset` job.
+
 ### Verify the resource metrics package
 
 Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_resource_metrics.py tests/test_metrics_provider.py`
@@ -195,6 +214,7 @@ selections needed by a capability.
 | `validate_network_pins`, `verify_network_asset`, `network_assets` | Validate declarations offline, check a staged Cilium chart, or fetch the selected chart and Gateway/Cilium CRDs. Staging returns chart bytes and the admitted API inventory. |
 | `parse_database_asset`, `database_assets` | Verify staged bytes against a pin or stage the inventory using pins and image references. Both admit ordered, named resources after applicable publisher checks. |
 | `parse_delegated_asset`, `delegated_argo_assets`, `shared_argo_apis` | Verify and decode a pinned manifest or inventory. Select reviewed shared CRDs and applicable priority class separately from the controller install. |
+| `workflow_crd_names()` | Return the sorted tuple of eight CRD names for first-install ownership checks. The Workflows planner uses this inventory without downloading the release. |
 | `validate_selection`, `validate_manifest`, `download_manifest` | Check an Argo Workflows selection, check staged bytes and topology, or fetch and validate the namespaced manifest. |
 | `DatabaseRelease`, `database_labels`, `render_database`, `render_argo_controllers` | A database release groups artifact and image pins. Labels bind that release and consumer. Renderers turn **decoded resources** (ordered YAML mappings) and profile choices into **rendered output** (locally customized resources checked against the reviewed inventory). |
 | `DownloadError`, `Failure`, `failure_evidence` | Catch a classified failure and retain its reason and a fixed phase without raw output. Invalid selections, content or render policy can also raise `ValueError`. |
@@ -215,7 +235,7 @@ before removing old imports in #305.
 
 | Checkout caller | Compatibility names and exit condition |
 | --- | --- |
-| `scripts/capabilities/argo_workflows/cli.py` | Re-exports `CRDS`, `KINDS`, `MAX_MANIFEST_BYTES` until #280 replaces the command. |
+| `scripts/capabilities/argo_workflows/cli.py` | Preserve the `scripts.workflows` inventory imports, including `CRDS` for delegated fixtures. `MAX_MANIFEST_BYTES` aliases the common manifest bound. Audit callers in #305. |
 | `scripts/capabilities/network/assets.py`, `scripts/network_assets.py` | `GATEWAY_CRDS`, `NETWORK_MAX_BYTES`, `network_worker_output`, `write_network_worker` cover the old inventory, limit and private-file exchange through #282. The size constant remains for prior imports. |
 | `scripts/capabilities/database/assets.py`, `scripts/database_assets.py` | `database_worker_output` and `write_database_worker` preserve the JSON exchange through #283. Both worker families share `read_release_declaration` and `worker_entry` until both migrate. |
 | Database assets and `scripts/capabilities/delegated_argo/config.py` | `MANIFEST_MAX_BYTES` supplies the existing limit until #283 and #284. |

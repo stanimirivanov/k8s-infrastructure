@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.capabilities.argo_workflows import cli as workflows
+from src.k8s_infrastructure_provider import assets
 
 
 class WorkflowsSubstrateTests(unittest.TestCase):
@@ -92,7 +93,7 @@ class WorkflowsSubstrateTests(unittest.TestCase):
                     "customresourcedefinition.apiextensions.k8s.io/workflows.argoproj.io",
                 ],
             ) as run,
-            patch.object(workflows, "download_manifest", return_value=b"verified"),
+            patch.object(assets, "download_manifest", return_value=b"verified"),
         ):
             with self.assertRaisesRegex(ValueError, "already exist"):
                 workflows.execute("bootstrap")
@@ -116,7 +117,7 @@ class WorkflowsSubstrateTests(unittest.TestCase):
             ),
             patch.object(workflows.local_kind, "execute"),
             patch.object(workflows.local_kind, "run", return_value=json.dumps(foreign)) as run,
-            patch.object(workflows, "download_manifest") as download,
+            patch.object(assets, "download_manifest") as download,
         ):
             with self.assertRaisesRegex(ValueError, "unexpected owner or version"):
                 workflows.execute("bootstrap")
@@ -149,7 +150,7 @@ class WorkflowsSubstrateTests(unittest.TestCase):
                     "",
                 ],
             ) as run,
-            patch.object(workflows, "download_manifest", return_value=b"verified") as download,
+            patch.object(assets, "download_manifest", return_value=b"verified") as download,
         ):
             workflows.execute("bootstrap")
             download.assert_called_once_with(workflows.load_selection())
@@ -178,7 +179,7 @@ class WorkflowsSubstrateTests(unittest.TestCase):
             patch.object(
                 workflows.local_kind, "run", side_effect=[self.owned_namespace(), "", ""]
             ) as run,
-            patch.object(workflows, "download_manifest") as download,
+            patch.object(assets, "download_manifest") as download,
         ):
             workflows.execute("health")
             self.assertEqual(run.call_count, 3)

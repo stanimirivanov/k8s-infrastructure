@@ -148,6 +148,12 @@ protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
 allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
 
 [[tool.importlinter.contracts]]
+name = "Enter the namespaced Workflows pilot through its operator"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.argo_workflows.*"]
+allowed_importers = ["k8s_infrastructure_provider.argo_workflows"]
+
+[[tool.importlinter.contracts]]
 name = "Enter resource metrics through its operator and chart interfaces"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.resource_metrics.*"]
@@ -213,6 +219,8 @@ source_modules = [
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.argo_cd",
+    "k8s_infrastructure_provider.argo_workflows._namespace",
+    "k8s_infrastructure_provider.argo_workflows._plan",
     "k8s_infrastructure_provider.resource_metrics._certificates",
     "k8s_infrastructure_provider.resource_metrics._operations",
     "k8s_infrastructure_provider.resource_metrics._serving",

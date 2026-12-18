@@ -1,7 +1,7 @@
 """Installed asset operations. Use assets.compat for transitional checkout protocols."""
 
 from . import _compat as compat
-from ._argo import render_argo_controllers, shared_argo_apis
+from ._argo import render_argo_controllers, shared_argo_apis, workflow_crd_names
 from ._database import database_labels, render_database
 from ._manifests import (
     DatabaseRelease,
@@ -38,6 +38,7 @@ __all__ = [
     "validate_selection",
     "verify_network_asset",
     "verify_publisher_pin",
+    "workflow_crd_names",
 ]
 
 # Keep existing named imports working until the pinned callers retire in #305.

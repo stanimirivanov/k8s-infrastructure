@@ -99,6 +99,9 @@ def test_argo_shared_inventory_and_render_target_are_bound() -> None:
     [
         ("CustomResourceDefinition", "metadata", {"name": "other"}, "CRD inventory"),
         ("Role", "metadata", {"name": "other"}, "roles changed"),
+        ("Role", "rules", [{"verbs": ["*"]}], "inventory"),
+        ("ServiceAccount", "metadata", {"name": "other"}, "inventory"),
+        ("ConfigMap", "metadata", {"name": "other", "namespace": "other"}, "inventory"),
         ("RoleBinding", "metadata", {"name": "other"}, "bindings changed"),
         ("RoleBinding", "subjects", [], "namespace-scoped"),
         ("Service", "spec", {"type": "LoadBalancer"}, "remain internal"),

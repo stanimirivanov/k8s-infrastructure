@@ -382,15 +382,19 @@ code must recognize the same exception type.
 
 ## Q14. Move Argo Workflows first among controller capabilities
 
-**Agreed.** Group Argo Workflows under
-`scripts/capabilities/argo_workflows/` and keep
-`python -m scripts.workflows` as the operator entry point. Preserve
-release and manifest validation, namespace ownership checks, and
-local-kind target selection.
+**Agreed.** Keep `python -m scripts.workflows` as the operator entry
+point. [Workflows](../../src/k8s_infrastructure_provider/argo_workflows/__init__.py)
+owns the namespaced pilot. The adapter in `scripts/capabilities/argo_workflows/`
+binds the selected kind runner. Configuration verification imports its
+selection and namespace checks. Registered qualification imports its verified
+download. Keep the compatibility names until #305 checks those callers,
+existing pins and the operator guide.
 
-Replay the command from an extracted archive to verify that it finds
-the pinned release files. See the
-[Argo Workflows operator guide](../local-argo-workflows.md).
+Replay [validation and both previews](../local-argo-workflows.md#offline-validation-and-preview)
+from the extracted archive and a separate directory. Compare output with
+the base after normalizing paths. Run the
+[offline release tests](harness.md#verify-the-workflows-pilot) before a
+separate upstream check.
 
 ## Q15. Place the configuration check with provider verification
 
