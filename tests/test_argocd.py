@@ -10,9 +10,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.capabilities.argo_cd import bootstrap
+from src.k8s_infrastructure_provider.argo_cd import Bootstrap, Controllers
 
 
 class ArgoCDBootstrapTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            patch("subprocess.Popen", side_effect=AssertionError("unexpected external command"))
+        )
+
     @staticmethod
     def namespace(owner: str = bootstrap.OWNER) -> str:
         labels = {"app.kubernetes.io/managed-by": owner}
@@ -213,7 +219,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as temporary,
             patch.object(bootstrap.local_kind, "execute"),
             patch.object(bootstrap.local_kind, "run", return_value=replacement) as run,
-            patch.object(bootstrap.status, "wait_for_argocd") as wait,
+            patch.object(Controllers, "wait_for_argocd") as wait,
             redirect_stdout(io.StringIO()) as output,
         ):
             status = bootstrap.main(
@@ -252,7 +258,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                     self.namespace(),
                 ],
             ) as run,
-            patch.object(bootstrap.status, "wait_for_argocd") as wait,
+            patch.object(Controllers, "wait_for_argocd") as wait,
         ):
             args = [
                 "bootstrap",
@@ -281,7 +287,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
                 "run",
                 side_effect=[self.namespace(bootstrap.LEGACY_OWNER), "", self.namespace()],
             ) as run,
-            patch.object(bootstrap.status, "wait_for_argocd") as wait,
+            patch.object(Controllers, "wait_for_argocd") as wait,
         ):
             bootstrap.execute("bootstrap", state_root=Path(temporary))
 
@@ -295,7 +301,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as temporary,
             patch.object(bootstrap.local_kind, "execute") as cluster_health,
             patch.object(bootstrap.local_kind, "run", return_value=self.namespace()) as run,
-            patch.object(bootstrap.status, "wait_for_argocd") as wait,
+            patch.object(Controllers, "wait_for_argocd") as wait,
         ):
             bootstrap.execute("health", state_root=Path(temporary))
 
@@ -309,7 +315,7 @@ class ArgoCDBootstrapTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as temporary,
             patch.object(bootstrap.local_kind, "execute"),
             patch.object(bootstrap.local_kind, "run", return_value=self.namespace("other")) as run,
-            patch.object(bootstrap.status, "wait_for_argocd") as wait,
+            patch.object(Controllers, "wait_for_argocd") as wait,
             self.assertRaisesRegex(ValueError, "unexpected owner"),
         ):
             bootstrap.execute("bootstrap", state_root=Path(temporary))
@@ -350,8 +356,8 @@ class ArgoCDBootstrapTests(unittest.TestCase):
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch.object(bootstrap, "execute") as execute,
-            patch.object(bootstrap, "commands") as commands,
+            patch.object(Bootstrap, "execute") as execute,
+            patch.object(Bootstrap, "commands") as commands,
             redirect_stdout(output),
         ):
             result = bootstrap.main(["bootstrap", "--execute", "--state-root", temporary])
@@ -364,6 +370,9 @@ class ArgoCDBootstrapTests(unittest.TestCase):
 
     def test_production_module_has_no_consumer_gitops_behavior(self) -> None:
         source = Path(bootstrap.__file__).read_text(encoding="utf-8")
+        package = bootstrap.ROOT / "src/k8s_infrastructure_provider/argo_cd"
+        self.assertTrue((package / "__init__.py").is_file())
+        source += "".join(path.read_text(encoding="utf-8") for path in package.glob("*.py"))
         for excluded in (
             "ROOT_APPLICATION",
             "AppProject",

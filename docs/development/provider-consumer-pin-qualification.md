@@ -97,9 +97,10 @@ The runtime loads `scripts.argocd` from the extracted provider root and
 passes the same dedicated `--state-root` as local kind. The Argo CD module
 uses the kind module's kubeconfig helper, context, command execution and
 failure type. Keep `scripts.argocd_status` available to the Argo CD module
-and preserve bounded controller rollouts and diagnostic redaction. A
-future extraction can relocate those internals after demonstrating parity
-through both entry points.
+and preserve bounded controller rollouts and diagnostic redaction. Both
+entry points bind the archive's own `argo_cd.Bootstrap` and
+`argo_cd.Controllers` from `src/k8s_infrastructure_provider/`. A newer
+local installation must never supply missing code for the pin.
 
 ## Argo CD offline evidence
 

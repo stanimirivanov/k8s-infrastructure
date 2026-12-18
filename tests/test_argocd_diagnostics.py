@@ -12,6 +12,11 @@ from scripts import argocd_status as status
 
 
 class RolloutDiagnosticsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            patch("subprocess.Popen", side_effect=AssertionError("unexpected external command"))
+        )
+
     def failure(self, pods, workload=None):
         output = io.StringIO()
         failure = status.local_kind.CommandFailure("expired", exit_code=1)

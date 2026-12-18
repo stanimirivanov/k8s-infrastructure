@@ -142,6 +142,12 @@ protected_modules = ["k8s_infrastructure_provider.perfeng.*"]
 allowed_importers = ["k8s_infrastructure_provider.perfeng"]
 
 [[tool.importlinter.contracts]]
+name = "Enter Argo CD through the public installation and controller operations"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
+allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
+
+[[tool.importlinter.contracts]]
 name = "Render rollout diagnostics through the public package"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.rollout.*"]
@@ -200,6 +206,7 @@ source_modules = [
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
+    "k8s_infrastructure_provider.argo_cd",
     "k8s_infrastructure_provider.perfeng",
     "k8s_infrastructure_provider.pilot._identity",
     "k8s_infrastructure_provider.pilot._plan",
