@@ -12,7 +12,8 @@ capability qualification.
   before relying on a capability.
 - Perfeng operates its existing cluster through its own pinned provider.
   A provider merge never updates a consumer selection.
-- Consumers own Applications, credentials, data recovery and release decisions.
+- Follow the [local handoff](docs/architecture/substrate-capability.md#local-handoff)
+  from provider bootstrap to consumer credentials, releases and recovery.
 - Run `make verify` while editing and `make validate` before handoff.
 
 ## Operator quickstart

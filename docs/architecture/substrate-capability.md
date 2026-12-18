@@ -70,6 +70,50 @@ A consumer such as `perfeng-environment` owns:
 A consumer must not mutate infrastructure-owned resources as an implicit repair.
 If a capability is missing or stale, it must fail with an actionable diagnosis.
 
+## Local handoff
+
+Trace a synthetic consumer named `example` on `isolated-network-local`.
+Start with an existing owner-only state directory outside Git. Keep the
+same profile, consumer, Docker context, state root and HTTPS port throughout.
+Run the linked previews without `--execute` and check for `example-local`
+and `execution: not-performed`. Each live step needs separate approval for
+the exact target.
+
+1. **Infrastructure boots the network.** This profile disables kindnet and
+   kube-proxy. After recording node identity and applying capacity settings,
+   the provider installs the [pinned Cilium CNI and Gateway APIs](../networking-and-ingress.md#preview-and-creation)
+   before waiting for Ready nodes. Waiting for an in-cluster GitOps controller
+   to supply its own Pod network would block bootstrap. On failure keep the
+   partial record and follow [network recovery](../networking-and-ingress.md#health-and-partial-recovery).
+2. **The consumer declares the boundary.** Create and label `example-apps`
+   and `example-releases` under consumer authority. Adapt the
+   [delegation example](../delegated-argo.md#namespace-and-ownership-contract)
+   to `example` and `example-apps`. For its preview use the network target
+   above, including `--https-port`, instead of switching to the Argo-only profile.
+3. **Infrastructure checks the delegation.** Preview delegated Argo
+   `apply`, `health` and `handoff` with the same inputs. Expect
+   `example-releases` and the same delegation digest each time. Preview
+   cannot prove readiness. At execution the provider owns pins, shared
+   APIs, controllers, delegated grants and admission rules. Check the target
+   UID, provider revision, delegation digest and controller health before
+   release. Keep private access material out of this evidence. Stop on an
+   ownership mismatch. Only the provider upgrades or repairs these addons.
+4. **The consumer selects the release.** Follow [private credential delivery](../delegated-argo.md#local-credential-delivery)
+   for any required access. Use a consumer AppProject and Application to reconcile an
+   example Deployment in `example-apps` at a reviewed revision. Keep provider
+   resources out of the Application and its prune set. The consumer verifies
+   rollout and product health and decides whether to roll back.
+5. **Recover by owner.** The operator verifies the original target and private
+   state before resuming infrastructure work. A replacement needs a new UID
+   handoff and fresh access. The consumer restores its data and verifies the
+   release against [its recovery records](../database-and-storage.md#retention-and-recovery-semantics).
+
+**Production-optional** choices include addon App-of-Apps, hosted identity,
+external vaults and off-host DR. The laptop uses explicit pinned bootstrap,
+local scoped access, private consumer inputs and a separate local recovery
+copy. Moving addon reconciliation to Argo would require a reviewed transfer
+that retires the previous writer first.
+
 ## Handoff information
 
 The [isolated local consumer profile](../isolated-local-consumers.md) adds an
