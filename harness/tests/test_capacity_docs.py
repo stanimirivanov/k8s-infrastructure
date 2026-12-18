@@ -13,6 +13,11 @@ GUIDE = "docs/node-capacity.md"
 FULL = "clusters/local-kind/isolated-network-full-local/profile.yaml"
 
 
+def test_current_capacity_tables_match_reviewed_profiles() -> None:
+    errors = check_capacity(ROOT)
+    assert not errors, "\n".join(errors)
+
+
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
     for source in (

@@ -88,7 +88,12 @@ and caller audit in #305.
 | Database capability assets | `make database-asset-check` | Verify official CNPG/Barman/cert-manager and kind storage bytes, actual resource inventory, immutable images and controller bounds; included in the existing asset job. |
 
 `make docs` remains an alias for `make docs-check` so existing contributor
-commands continue to work. The supply-chain, PR metadata, and release asset
+commands continue to work. After repository policy, this target compares the
+[profile budgets](../node-capacity.md#reviewed-profile-budgets) with the local
+provider inputs and runs drift tests on disposable copies. The reduced checkout
+for repository policy alone needs no provider sources.
+
+The supply-chain, PR metadata, and release asset
 checks run in separate jobs.
 
 Use `python -m harness list` to discover available checks and their stages.

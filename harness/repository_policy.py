@@ -12,7 +12,6 @@ from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
-from .check_capacity import check_capacity
 from .check_docs import (
     inline_code,
     markdown_files,
@@ -204,7 +203,6 @@ def check_repository(root: Path) -> list[str]:
         if not (root / required).is_file():
             errors.append(f"{required}: required repository guidance or lock is missing")
     errors.extend(check_documentation(root))
-    errors.extend(check_capacity(root))
     errors.extend(check_templates(root))
     errors.extend(check_adrs(root))
     return sorted(set(errors))
