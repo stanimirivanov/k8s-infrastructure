@@ -147,18 +147,24 @@ def prose_segments(text: str) -> Iterator[str]:
         yield "".join(parts)
 
 
-def table_rows(text: str) -> Iterator[list[Token]]:
-    """Yield the inline cells of each Markdown table body row."""
+def table_rows(
+    text: str, *, heading: str | None = None, include_headers: bool = False
+) -> Iterator[list[Token]]:
+    """Yield inline table cells, optionally scoped to one Markdown heading."""
     cells: list[Token] = []
-    in_body = False
-    for token in _MARKDOWN.parse(text):
-        if token.type == "tbody_open":
-            in_body = True
-        elif token.type == "tbody_close":
-            in_body = False
-        elif in_body and token.type == "inline":
+    selected = heading is None
+    in_table = False
+    tokens = iter(_MARKDOWN.parse(text))
+    for token in tokens:
+        if heading is not None and token.type == "heading_open":
+            selected = next(tokens).content == heading
+        elif token.type == ("table_open" if include_headers else "tbody_open"):
+            in_table = selected
+        elif token.type == "table_close":
+            in_table = False
+        elif in_table and token.type == "inline":
             cells.append(token)
-        elif in_body and token.type == "tr_close":
+        elif in_table and token.type == "tr_close":
             yield cells
             cells = []
 

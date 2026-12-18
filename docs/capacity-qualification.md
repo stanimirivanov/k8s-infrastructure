@@ -20,10 +20,11 @@ Only consumer names beginning with `qual-` are accepted. This prevents accidenta
 pointing the command at `fleetiq-local`; the prefix alone never establishes ownership.
 
 Review actual free host/engine resources, existing cluster demand and an idle
-benchmark window before creation. The example adds two nodes capped at 2 CPUs/4Gi
-each after temporarily uncapped bootstrap. It needs **additional** resources while
-the retained foundation remains running. The profile's 4-CPU/12Gi engine minimum
-does not account for other clusters and is not proof of concurrent capacity.
+benchmark window before creation. The example uses the `isolated-argo-local`
+[profile budgets](node-capacity.md#reviewed-profile-budgets) after temporarily
+uncapped bootstrap. It needs **additional** resources while the retained
+foundation remains running. The engine minimum excludes other clusters.
+Check that both targets fit concurrently.
 Do not delete the persistent foundation, resize Docker or borrow another project's
 resources to make the example fit. Keep live qualification pending if it does not fit.
 
@@ -139,7 +140,7 @@ No disposal command belongs to the persistent `fleetiq-local` target.
 
 After this disposable proof passes, separately review and authorize the retained
 foundation's current-envelope repair. Preserve its original profile, node IDs,
-storage and 2-CPU/4Gi per-node Docker budgets. A healthy disposable run does not
+storage and per-node Docker budgets. A healthy disposable run does not
 prove legacy repair or permit migrating persistent resources.
 
 The [approved complete-stack resource design](node-capacity.md#approved-complete-fleetiq-resource-design)

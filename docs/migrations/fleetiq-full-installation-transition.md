@@ -5,8 +5,8 @@
 
 ## TL;DR
 
-- The owner approved the [resource ledger](../capacity/fleetiq-full-installation.yaml):
-  4 CPUs/6Gi control plane, 4 CPUs/14Gi worker; minimum engine eight CPUs/24Gi.
+- The owner approved the [resource ledger](../capacity/fleetiq-full-installation.yaml)
+  for [`isolated-network-full-local`](../node-capacity.md#reviewed-profile-budgets).
 - Preserve the retained foundation. The current profile is not an upgrade switch;
   no engine resize, node change, state rewrite or Stage B activation is authorized.
 - Resolve host eligibility, implement an explicit transition and qualify it on a
@@ -37,18 +37,19 @@ transition contract. Its implementation and exact live execution require further
 review; design approval does not grant either operation implicitly.
 
 The [minimal disposable profile](../retained-profile-transition.md#minimal-disposable-testing)
-can exercise the transition/recovery protocol on a four-CPU engine. Its evidence
+can exercise the transition/recovery protocol on a smaller engine. Its evidence
 must remain separate from full-profile qualification; it does not satisfy the
 host/engine or Stage B gates below.
 
 ## Gate 1: Eligible host and engine
 
+Use the [full profile and physical host tables](../node-capacity.md#reviewed-profile-budgets).
+Record available logical CPUs and engine memory separately from installed RAM,
+available host memory and free backing storage. Confirm guest space as well.
+CPU quotas cannot create processors.
+
 | Requirement | Required evidence before execution |
 |:--|:--|
-| Engine CPU | At least eight available logical CPUs; CPU quota totals do not create processors |
-| Engine memory | At least 24Gi, including 4Gi above the 20Gi node-cap total |
-| Host memory | At least 32Gi installed and 24Gi actually available at the idle window |
-| Backing storage | At least 30Gi free on the physical volume backing Docker and sufficient guest space |
 | Other projects | Inventory running and stopped owned clusters; agree on shared-engine effects with their owners |
 | Stable engine capacity | Record exact CPU/memory observations used to derive kubelet reservations |
 
@@ -80,15 +81,15 @@ review rather than treating older estimates as current measurements.
 - The new independently versioned profile supports fresh creation, ownership
   validation, health, networking and capability reporting for its node budgets
   and HTTPS contract. Existing profile bytes and digests remain unchanged.
-- Prove allocatable **3750m/5532Mi** on the control plane and **3750m/13724Mi** on
-  the worker. Preserve raw machine capacity as a separate observation.
+- Prove both [full profile Pod envelopes](../node-capacity.md#reviewed-profile-budgets)
+  exactly. Preserve raw machine capacity as a separate observation.
 - Account for actual system Pods, init maxima, restartable sidecars, Pod overhead,
   provider/app/database placement and rollout overlap. Bound or measure unbounded
   CNI init peaks; the ledger's contingency is not a demonstrated upper bound.
 - Reconcile normal, maintenance and release manifests and namespace quotas. Limit
   release Jobs to two concurrent 512Mi Jobs; no unreviewed replicas or controllers.
 - Measure worker CPU throttling, API/leader stability and product latency. Steady
-  CPU limits already exceed four worker CPUs; request fitting is insufficient.
+  CPU limits already exceed the worker cap even when requests fit.
 
 Any unaccounted workload or unsupported resource semantics blocks acceptance.
 Do not relax strict health or reservation checks to make a new profile pass.
