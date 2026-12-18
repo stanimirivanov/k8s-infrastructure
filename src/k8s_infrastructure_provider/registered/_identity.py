@@ -3,6 +3,7 @@
 import os
 import subprocess  # noqa: S404  Redact command failures.
 from pathlib import Path
+from typing import BinaryIO
 
 from ..runtime import checked_output  # noqa: TID252  Use the selected provider runner.
 from ._files import Refusal, locked, mapping, occupied, private, read_receipt, write_receipt
@@ -54,7 +55,12 @@ def absent(row: Record, profile: str, reason: str) -> None:
 
 
 def kubectl(
-    row: Record, home: Path, *args: str, config: Path | None = None, timeout: int = 15
+    row: Record,
+    home: Path,
+    *args: str,
+    config: Path | None = None,
+    timeout: int = 15,
+    stdin: BinaryIO | None = None,
 ) -> bytes:
     """Always select the dedicated kubeconfig and context."""
     return checked_output(
@@ -69,6 +75,7 @@ def kubectl(
         home,
         env={"PATH": os.environ["PATH"], "HOME": str(home)},
         timeout=timeout,
+        stdin=stdin,
         limit=16777216,
     )
 

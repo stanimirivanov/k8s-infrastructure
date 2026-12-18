@@ -19,7 +19,7 @@ caller’s working directory. Root aliases and `just kind` use the same
 The adapter restores the effective root Just working directory after Bash
 startup, then sources the launcher with the operation arguments in that shell.
 
-The installed `register`, `plan`, `apply`, `verify`, `plan-destroy` and `destroy` commands select the
+The installed `register`, `plan`, `apply`, `verify`, `bootstrap`, `plan-destroy` and `destroy` commands select the
 same launcher with `--provider CHECKOUT`. The [registered package](../../src/k8s_infrastructure_provider/registered/__init__.py)
 reserves targets under the registry lock. For create, verification and destroy operations the launcher
 replaces itself with the selected checkout's Python worker. `locked_target`
@@ -54,7 +54,7 @@ and exact permissions. Neither path authorizes the other's state.
 | `plan`, `plan-destroy` | The shared `Plan` stages the reviewed snapshots, writes `binding.json`, and prints `REVIEW.md` after recording the saved plan's SHA-256. [Plans](../../src/k8s_infrastructure_provider/registered/_plans.py) | `test_both_entry_points_save_independently_bound_plans_from_two_owners` |
 | `apply`, `verify` | `saved_operation` checks the attempt and confirmed receipt before recording identity. Cilium targets stop after identity until explicit verification follows bootstrap. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../src/k8s_infrastructure_provider/registered/_create.py) | `test_resumes_exact_qualified_plan_and_original_receipts_across_versions` |
 | `qualify-baseline` | The launcher checks the approved create attempt, unchanged state, registered UID and disposable declaration. The shared storage driver records the fixture UIDs and both Job outcomes, and the launcher publishes final evidence after rechecking the target. | [Baseline qualification tests](../../tests/test_kind_just_baseline_qualification.py) |
-| `bootstrap` | `bootstrap_argocd` stages the overlay from the pinned provider commit, checks rendered resource ownership, and writes `bootstrapped.json` after rollout, empty diff, and final UID checks. [Argo CD](../../clusters/local-kind/registered-kind/lib/argocd.sh) | `test_bootstrap_refuses_an_unowned_rendered_cluster_resource_before_apply` |
+| `bootstrap` | The registered worker stages the overlay from the pinned provider commit, checks rendered resource ownership, and writes `bootstrapped.json` after rollout, empty diff, and final UID checks. [Argo CD](../../src/k8s_infrastructure_provider/registered/_bootstrap.py) | `test_bootstrap_refuses_an_unowned_rendered_cluster_resource_before_apply` |
 | `destroy` | `destroy` checks a private copy of the approved ciphertext. `_confirmed` compares the original approval and journals before `_retire` checks empty state and node absence and archives the registration. [Teardown](../../src/k8s_infrastructure_provider/registered/_destroy.py) | `test_cross_interface_destroy_retires_registration_only_after_verified_removal` |
 
 The [encrypted destroy tests](../../tests/test_kind_just_destroy.py) interrupt
@@ -65,6 +65,17 @@ apply. Both routes use the [same native runner](../../src/k8s_infrastructure_pro
 Destroy suppresses native output and records only the exit status. The
 [encryption adapter](../../src/k8s_infrastructure_provider/registered/_encryption.py)
 passes a file reference to OpenTofu and validates the versioned outer envelope.
+
+For `bootstrap`, the launcher retains the target lock across pending-operation
+checks, database apply evidence and any prerequisite CNI qualification.
+The worker checks the inherited descriptor against the registered lock.
+It extracts regular Git blobs at the provider pin and checks the complete
+Kustomization digest before fetching the installer with `assets.fetch_assets`.
+A release change requires reviewing both digests, the installer URL and the
+[staged render test](../../tests/test_kind_baseline_argocd.py). The shared
+`argo_cd.Controllers.targets()` feeds one native 240-second rollout command
+with a 250-second outer deadline. The [bootstrap tests](../../tests/test_kind_just_bootstrap.py)
+exercise the installed command with a competing package and a failed diff.
 
 ## Trace a refusal and a retry
 
@@ -143,7 +154,7 @@ The gate uses two local pytest workers for the registered and legacy
 fixtures and disables worker restarts. The serial replay exceeded the
 300-second budget. Compare collection with unittest discovery when
 changing the test selection. The workflow also watches the registered,
-CLI, declaration and runtime package paths.
+CLI, declaration, Argo CD, asset and runtime package paths.
 For a harness-only change, use the local command or dispatch the workflow
 manually. To roll back the hosted invocation, restore `run: make kind-plan-check`
 in the final step and restore its [matching inventory entry](../../harness/README.md#repair-script-sprawl-violations).

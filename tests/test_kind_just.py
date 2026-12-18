@@ -476,6 +476,10 @@ if [[ $1 == kustomize ]]; then
   [[ $# == 2 && ! -v KUBECONFIG ]]
   [[ -f "$2/kustomization.yaml" && -f "$2/redis-pull-policy.yaml" ]]
   printf '%s\\n' "${2%/*}/argocd.yaml" > "$0.latest-manifest"
+  grep -q 'install.yaml' "$2/kustomization.yaml"
+  ! grep -q 'https:' "$2/kustomization.yaml"
+  [[ $(cat "$2/install.yaml") == fixture-install ]]
+  echo render >> "$0.renders"
   cat -- "$2/namespace.yaml"
   if [[ -f "$0.cluster-resource" ]]; then cat -- "$0.cluster-resource"; fi
   exit
@@ -540,6 +544,7 @@ case "$1 $2" in
       printf '%s\\n' 'argocd argocd k8s-infrastructure kubernetes-substrate' > "$0.argocd-owner"
       printf '%s\\n' 'registered-kind-argocd' > "$0.existing-owner"
     else
+      if [[ -f "$0.diff-error" ]]; then echo sensitive-output; echo sensitive-output >&2; exit 2; fi
       if [[ -f "$0.diff-changes" ]]; then printf 'drift\\n'; fi
       if [[ -f "$0.change-final-uid" ]]; then printf 'changed-uid\\n' > "$0.uid"; fi
     fi
@@ -1980,6 +1985,16 @@ esac
             REPO / BASELINE / "addons/argocd",
             self.provider / BASELINE / "addons/argocd",
         )
+        # Stub the HTTPS boundary in the disposable provider before committing its pin.
+        with (self.provider / "src/k8s_infrastructure_provider/assets/__init__.py").open(
+            "a"
+        ) as assets:
+            assets.write("""
+def fetch_assets(assets, *, limit):
+    assert assets == [("https://raw.githubusercontent.com/argoproj/argo-cd/e258ee23c3e52266d407572f4bcdfe7d9ed36cb5/manifests/install.yaml", "9a87f2b3e14c278f12501eb0ef5c3955b27cf05370ca425381c6a908cf85a5c5")]
+    assert limit == 2_000_000
+    return [b"fixture-install"]
+""")
         self.provider_revision = self.commit(self.provider)
         (self.provider / ".git/info/exclude").write_text(".venv\n", encoding="utf-8")
         (self.provider / ".venv").symlink_to(sys.prefix, target_is_directory=True)

@@ -52,7 +52,7 @@ registered() {
   [[ -f "$PROVIDER/src/__init__.py" && -f "$PROVIDER/src/k8s_infrastructure_provider/__init__.py" ]] ||
     refuse 'Restore the reviewed provider package in this checkout.'
   local -a runner=(timeout --kill-after=5s 120s)
-  case "$1" in plan|apply|verify|plan-destroy|destroy) runner=(exec) ;; esac
+  case "$1" in plan|apply|verify|plan-destroy|destroy) runner=(exec) ;; bootstrap) runner=() ;; esac
   "${runner[@]}" "$PROVIDER/.venv/bin/python" -I -B -c '
 import runpy, sys
 sys.path.insert(0, sys.argv[1])
@@ -72,19 +72,6 @@ git_at() {
   shift
   timeout --kill-after=5s 30s git --no-replace-objects --literal-pathspecs \
     -C "$checkout" -c core.fsmonitor=false "$@"
-}
-
-# Read a regular file from a reviewed commit while excluding links and submodules.
-# Globals: None.
-# Arguments: $1 is the checkout, $2 the commit, and $3 the relative file path.
-# Outputs: Exact blob bytes on STDOUT. Diagnostics on STDERR.
-# Returns: 0 on success. Exits nonzero if the blob cannot be read.
-stage_blob() {
-  local checkout=$1 revision=$2 path=$3 entry
-  entry=$(git_at "$checkout" ls-tree "$revision" -- "$path")
-  [[ "$entry" == '100644 blob '* || "$entry" == '100755 blob '* ]] &&
-    git_at "$checkout" cat-file blob "$revision:$path" ||
-    refuse "A reviewed, regular Git input is required: $path"
 }
 
 # Keep the plan and recovery callers on the same reservation policy.
@@ -107,18 +94,6 @@ path_exists() { [[ -e "$1" || -L "$1" ]]; }
 check_daemon() {
   [[ "$(observe_daemon "$DOCKER_HOST")" == "$DAEMON" ]] ||
     refuse 'Docker daemon ID differs from the registration.'
-}
-
-# Bind kubectl to the selected kubeconfig and context in an isolated environment.
-# Globals: Reads PATH, RUNTIME, and CONTEXT.
-# Arguments: $1 is the deadline, $2 the kubeconfig path, and the rest are kubectl arguments.
-# Outputs: Forwards kubectl STDOUT and STDERR.
-# Returns: kubectl status or the timeout status.
-run_kubectl() {
-  local deadline=$1 config=$2
-  shift 2
-  timeout --kill-after=5s "$deadline" env -i PATH="$PATH" HOME="$RUNTIME" \
-    kubectl --kubeconfig "$config" --context "$CONTEXT" "$@"
 }
 
 # The caller holds FD 9 through daemon, state, kubeconfig and UID checks.

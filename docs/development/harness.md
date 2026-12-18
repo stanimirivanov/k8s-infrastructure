@@ -153,9 +153,13 @@ owns the following operations. The isolated launcher selects its own
 | `Refusal` | Safe policy diagnostics. The worker withholds raw parse errors, subprocess output and private contents. |
 
 The sprawl gate accepts only the reviewed before and after Git blobs
-for `run.sh`, `lib/registration.sh` and `lib/plans.sh` in #324. The removed
-apply and teardown libraries cannot return. Retire the remaining adapters as #325–#326 move their callers, then
-remove remaining dispatch with #326. No new cluster-side entry is allowed.
+for `run.sh` and `lib/registration.sh` in #325. The apply, teardown and
+Argo CD libraries cannot return. Until #297 and #326 move qualification
+and dispatch, the launcher holds FD 9 through database and CNI prerequisites,
+the registered bootstrap worker and runtime cleanup. The installed
+`bootstrap --provider CHECKOUT TARGET ENVIRONMENT` command enters the same
+launcher. Replay the [registered gate](registered-kind-lifecycle.md#run-the-offline-gate)
+and `make kind-baseline-argo-check` with staged inputs after a pin change.
 
 ### Installed asset contract
 

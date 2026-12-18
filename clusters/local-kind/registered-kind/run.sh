@@ -107,7 +107,7 @@ NETWORK_RELEASE_PATH=clusters/local-kind/isolated-network-local/releases.json
 PROBES_PATH=clusters/local-kind/iac-pilot/rehearsal/probes.yaml
 
 # Source the helpers in this process so its locks stay held through EXIT cleanup.
-for library in registration plans argocd; do
+for library in registration plans; do
   source "$launcher_dir/lib/$library.sh"
 done
 
@@ -214,7 +214,6 @@ qualify_baseline() {
   [[ "$PROFILE" == kind-baseline && "$OWNER" != perfeng && "$CLUSTER" != perfeng-local ]] &&
     jq -e '.disposable == true' <<< "$DECLARATION" >/dev/null ||
     refuse 'Baseline qualification requires a reviewed disposable non-Perfeng baseline.'
-  check_no_pending_apply
   prepare_saved_operation
   check_managed_identity
   attempted=$(evidence "$PLAN_DIR/apply-attempted.json")
@@ -250,11 +249,9 @@ qualify_baseline() {
 collect_registered_audit() {
   [[ "$PROFILE" == kind-recovery-qualification ]] ||
     refuse 'Audit collection requires the reviewed recovery qualification profile.'
-  check_no_pending_apply
   prepare_plan_root
   PLAN_DIR=$(mktemp -d "$PLAN_ROOT/audit-collection.XXXXXX")
-  RUNTIME=$(mktemp -d "$PLAN_DIR/.runtime.XXXXXX")
-  arm_runtime_cleanup
+  prepare_saved_operation
   check_managed_identity
   check_audit_policy "$AUDIT_POLICY_PATH"
   qualification_directory
@@ -292,11 +289,9 @@ run_delegation() {
   fi
   [[ "$(ENVIRONMENT="$PROVIDER" clean_revision)" == "$PROVIDER_REVISION" ]] ||
     refuse 'Delegation requires the clean checkout of the reviewed provider pin.'
-  check_no_pending_apply
   prepare_plan_root
   PLAN_DIR=$PLAN_ROOT
-  RUNTIME=$(mktemp -d "$PLAN_ROOT/.runtime.XXXXXX")
-  arm_runtime_cleanup
+  prepare_saved_operation
   check_managed_identity
   evidence="$PLAN_ROOT/delegation.$EXPECTED_UID"
   mkdir -p -- "$evidence"
@@ -381,9 +376,17 @@ DAEMON=$(observe_daemon "$DOCKER_HOST")
 
 check_reserved_identity
 check_no_pending_destroy
+check_no_pending_apply
 
 case "$OPERATION" in
-  bootstrap) bootstrap_target ;;
+  bootstrap)
+    if [[ "$DATABASE_CAPABILITY" == true ]]; then require_database_apply; fi
+    prepare_plan_root
+    PLAN_DIR=$(mktemp -d "$PLAN_ROOT/bootstrap.XXXXXX")
+    prepare_saved_operation
+    if requires_cni_bootstrap; then run_registered_qualification; fi
+    registered bootstrap "$ENV_REVISION" "$PLAN_DIR" "$RUNTIME" <<< "$INPUT"
+    ;;
   qualify-baseline) qualify_baseline ;;
   collect-audit) collect_registered_audit ;;
   delegation) run_delegation "${@:4}" ;;

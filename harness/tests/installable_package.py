@@ -765,6 +765,7 @@ class InstallablePackageTests(unittest.TestCase):
             ),
             ("tests.test_kind_just_create",),
             ("tests.test_kind_just_destroy",),
+            ("tests.test_kind_just_bootstrap",),
         ):
             self.command(
                 python,
@@ -1051,6 +1052,7 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/registered/__init__.py",
                     "k8s_infrastructure_provider/registered/__main__.py",
                     "k8s_infrastructure_provider/registered/_create.py",
+                    "k8s_infrastructure_provider/registered/_bootstrap.py",
                     "k8s_infrastructure_provider/registered/_identity.py",
                     "k8s_infrastructure_provider/registered/_plan_policy.py",
                     "k8s_infrastructure_provider/registered/_plans.py",

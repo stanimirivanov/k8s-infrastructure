@@ -13,6 +13,8 @@ on:
       - clusters/local-kind/kind-perfeng-checkout/**
       - clusters/local-kind/registered-kind/**
       - src/k8s_infrastructure_provider/registered/**
+      - src/k8s_infrastructure_provider/argo_cd/**
+      - src/k8s_infrastructure_provider/assets/**
       - src/k8s_infrastructure_provider/cli/**
       - src/k8s_infrastructure_provider/declarations/**
       - src/k8s_infrastructure_provider/runtime/**
@@ -35,6 +37,8 @@ on:
       - clusters/local-kind/kind-perfeng-checkout/**
       - clusters/local-kind/registered-kind/**
       - src/k8s_infrastructure_provider/registered/**
+      - src/k8s_infrastructure_provider/argo_cd/**
+      - src/k8s_infrastructure_provider/assets/**
       - src/k8s_infrastructure_provider/cli/**
       - src/k8s_infrastructure_provider/declarations/**
       - src/k8s_infrastructure_provider/runtime/**

@@ -9,13 +9,14 @@ import subprocess  # noqa: S404  Only explicit argument vectors, never shell com
 from contextlib import nullcontext, suppress
 from pathlib import Path
 from time import monotonic
-from typing import NotRequired, TypedDict, Unpack
+from typing import BinaryIO, NotRequired, TypedDict, Unpack
 
 
 class _Options(TypedDict):
     env: dict[str, str]
     timeout: int
     limit: int
+    stdin: NotRequired[BinaryIO | None]
     trace: NotRequired[bool]
     log: NotRequired[Path | None]
     umask: NotRequired[int]
@@ -37,7 +38,7 @@ def checked_output(command: list[str], cwd: Path, **options: Unpack[_Options]) -
             command,
             cwd=cwd,
             env=options["env"],
-            stdin=subprocess.DEVNULL,
+            stdin=options.get("stdin") or subprocess.DEVNULL,
             stdout=subprocess.DEVNULL if trace else subprocess.PIPE,
             stderr=_stderr(trace=trace, log=log),
             start_new_session=True,

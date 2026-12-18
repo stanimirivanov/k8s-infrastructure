@@ -13,7 +13,6 @@ _LEGACY = {
         "adapter.just",
         "mod.just",
         "run.sh",
-        "lib/argocd.sh",
         "lib/plans.sh",
         "lib/registration.sh",
     )
