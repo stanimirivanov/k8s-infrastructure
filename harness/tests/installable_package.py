@@ -133,6 +133,14 @@ for error, remedy in ((FileNotFoundError(), "Install kubectl"), (ValueError("pri
     else:
         raise AssertionError("Creation accepted an unavailable kubectl")
 from k8s_infrastructure_provider import argo_cd, rollout
+from k8s_infrastructure_provider import resource_metrics
+check_exports(resource_metrics, {"Metrics","verify_chart","compat"})
+check_exports(resource_metrics.compat, {
+    "NAME","NODE_NAMES","csr_nodes","document","identities","validate_health","window_seconds",
+    "CONFIG","BACKUP","KubeletLoader","unique_mapping","bootstrap_configuration","Serving",
+    "CA_ANNOTATION","OWNER","SECRET","CSRRefusal","decode","public_values","review_request",
+    "serving_secret","IMAGE","helm","validate_rendered","chart_main",
+})
 check_exports(argo_cd, {"Bootstrap", "Controllers"})
 check_exports(rollout, {"workload_summary", "compat"})
 check_exports(rollout.compat, {"compact_message", "mapping", "pod_summary", "TOKEN", "URL_CREDENTIALS"})
@@ -327,6 +335,14 @@ except DeclarationError as exc:
     assert str(exc) == "Declaration validator unavailable. Run make bootstrap in the provider checkout."
 else:
     raise AssertionError("core wheel unexpectedly validated without its optional dependencies")
+
+from k8s_infrastructure_provider.resource_metrics import Metrics
+from unittest.mock import Mock
+kind = Mock(NAME="perfeng-local", CONTEXT="kind-perfeng-local")
+metrics = Metrics(Path.cwd(), kind)
+assert metrics.main(["health"]) == 0
+assert metrics.main(["health", "--execute"]) == 1
+assert not kind.method_calls
 
 for package in sys.argv[1:]:
     module = importlib.import_module(package)
@@ -616,6 +632,31 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+METRICS_REPLAY = """
+import sys, unittest
+from pathlib import Path
+from k8s_infrastructure_provider import resource_metrics as installed
+root = Path(sys.argv.pop(1))
+sys.path.insert(0,str(root))
+from scripts import resource_metrics, metrics_chart
+from src.k8s_infrastructure_provider import resource_metrics as selected
+from tests import test_metrics_provider as suite, test_resource_metrics as legacy
+
+assert type(resource_metrics.main.__self__) is selected.Metrics is not installed.Metrics
+assert metrics_chart.validate.func is selected.verify_chart is not installed.verify_chart
+assert installed.verify_chart(root) == metrics_chart.validate()
+
+class Installed(suite.MetricsTests):
+    api = installed.Metrics
+
+tests = unittest.defaultTestLoader.loadTestsFromTestCase(Installed)
+assert tests.countTestCases() > 0
+for module in (suite, legacy):
+    tests.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))
+result = unittest.TextTestRunner().run(tests)
+assert result.wasSuccessful() and not result.skipped
+"""
+
 ARGO_CD_REPLAY = """
 import sys, unittest
 from k8s_infrastructure_provider import argo_cd
@@ -684,6 +725,8 @@ if ".rollout." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
     modules = ("scripts.providers.local_kind.perfeng",)
+if ".resource_metrics." in sys.argv[2]:
+    modules = ("scripts.resource_metrics", "scripts.metrics_chart")
 if ".argo_cd." in sys.argv[2]:
     modules = ("scripts.argocd", "scripts.argocd_status")
 if ".pilot." in sys.argv[2]:
@@ -693,6 +736,10 @@ for module in modules:
         import_module(module)
     except ModuleNotFoundError as error:
         assert error.name == sys.argv[2], error
+    except ImportError as error:
+        # A missing package-relative "from . import _compat" reports its parent.
+        assert sys.argv[2] == "src.k8s_infrastructure_provider.resource_metrics._compat", error
+        assert error.name == sys.argv[2].rsplit(".", 1)[0] and "'_compat'" in str(error), error
     else:
         raise AssertionError("Missing reviewed source was accepted")
 """
@@ -831,6 +878,8 @@ class InstallablePackageTests(unittest.TestCase):
             "test_perfeng_discovery.py",
             "test_iac_pilot.py",
             "test_argocd_diagnostics.py",
+            "test_resource_metrics.py",
+            "test_metrics_provider.py",
             "test_argocd_provider.py",
             "test_argocd.py",
             "test_argocd_status.py",
@@ -841,6 +890,16 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
+        self.command(
+            environment / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            METRICS_REPLAY,
+            reviewed,
+            cwd=self.caller,
+            environment=environment,
+        )
         self.command(
             environment / "bin/python",
             "-I",
@@ -904,6 +963,8 @@ class InstallablePackageTests(unittest.TestCase):
             destination = reviewed / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
+        for path in ("charts/resource-metrics", "addons/resource-metrics"):
+            shutil.copytree(ROOT / path, reviewed / path)
         check_cli(environment, reviewed, self.caller)
         self.check_checkout_commands(environment, reviewed, installed_root)
         transport = reviewed / "src/k8s_infrastructure_provider/assets/_transport.py"
@@ -923,6 +984,11 @@ class InstallablePackageTests(unittest.TestCase):
             environment=environment,
         )
         for missing in (
+            reviewed / "src/k8s_infrastructure_provider/resource_metrics/_certificates.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_metrics/_chart.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_metrics/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_metrics/_operations.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_metrics/_serving.py",
             reviewed / "src/k8s_infrastructure_provider/argo_cd/_selection.py",
             reviewed / "src/k8s_infrastructure_provider/argo_cd/_bootstrap.py",
             reviewed / "src/k8s_infrastructure_provider/argo_cd/_controllers.py",
@@ -1026,6 +1092,12 @@ class InstallablePackageTests(unittest.TestCase):
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/resource_metrics/__init__.py",
+                    "k8s_infrastructure_provider/resource_metrics/_certificates.py",
+                    "k8s_infrastructure_provider/resource_metrics/_chart.py",
+                    "k8s_infrastructure_provider/resource_metrics/_compat.py",
+                    "k8s_infrastructure_provider/resource_metrics/_operations.py",
+                    "k8s_infrastructure_provider/resource_metrics/_serving.py",
                     "k8s_infrastructure_provider/argo_cd/__init__.py",
                     "k8s_infrastructure_provider/argo_cd/_selection.py",
                     "k8s_infrastructure_provider/argo_cd/_bootstrap.py",

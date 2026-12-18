@@ -141,7 +141,11 @@ uv run --locked python -m scripts.resource_metrics serving-tls --state-root ../p
 The namespace must already exist and remain consumer-owned. Private leaf key bytes go only through
 kubectl's private stdin, never arguments, logs, files or Git. The CA signing key is discarded from
 memory after issuance. An existing owned immutable Secret is verified/reused without rotation;
-foreign ownership, mismatched key/SANs, invalid chain or near expiry is refused. A create/commit
+foreign ownership, mismatched key/SANs, invalid chain or near expiry is refused.
+The CA annotation must contain exactly the issued PEM certificate. Extra data
+could expose private material in public values. If the check refuses the
+annotation, stop the handoff and review the existing Secret privately.
+Do not paste its contents into logs or rotate it automatically. A create/commit
 error can be ambiguous: retry inspection/reuse, never overwrite a conflicting Secret.
 
 The command prints only public Helm `tls` values. Hand these and the merged infrastructure commit

@@ -163,8 +163,10 @@ The verified resource-metrics capability uses maintained `cryptography` 50.x
 (Apache-2.0 OR BSD-3-Clause) for signature/SAN validation and in-memory certificate
 issuance. Its locked transitive libraries are CFFI (MIT-0) and pycparser (BSD-3-Clause).
 Private keys never enter subprocess arguments, logs or Git. The library boundary
-is isolated in `scripts/metrics_certificates.py`; no custom cryptographic primitives
-or shell parsing of OpenSSL output is introduced. Helm v4.1.4 is an explicit
+for issuance and request review lives in the provider's
+[certificate policy](../../src/k8s_infrastructure_provider/resource_metrics/_certificates.py).
+The legacy `scripts/metrics_certificates.py` import forwards to that policy.
+Preview and offline Helm verification work without the optional `tls` extra. Helm v4.1.4 is an explicit
 offline rendering prerequisite, installed by the reviewed CI setup action.
 
 

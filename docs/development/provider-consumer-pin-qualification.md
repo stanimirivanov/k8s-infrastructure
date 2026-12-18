@@ -102,6 +102,15 @@ entry points bind the archive's own `argo_cd.Bootstrap` and
 `argo_cd.Controllers` from `src/k8s_infrastructure_provider/`. A newer
 local installation must never supply missing code for the pin.
 
+## Metrics preview
+
+Perfeng's archive launcher calls `scripts.resource_metrics health` with the
+consumer state root. Replay `provider_command(source, "metrics", "health", execute=False)`
+from both the extracted archive and a separate directory. Compare exit status,
+stdout and stderr for the selected pin, base and candidate. The preview must
+not consult the cluster or issue keys. Live consumer health also checks the
+owner and selected CA before delegation. That acceptance is separate.
+
 ## Argo CD offline evidence
 
 - The actual Perfeng lock reader accepted the original pin and

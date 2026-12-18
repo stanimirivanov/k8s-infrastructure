@@ -148,6 +148,12 @@ protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
 allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
 
 [[tool.importlinter.contracts]]
+name = "Enter resource metrics through its operator and chart interfaces"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.resource_metrics.*"]
+allowed_importers = ["k8s_infrastructure_provider.resource_metrics"]
+
+[[tool.importlinter.contracts]]
 name = "Render rollout diagnostics through the public package"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.rollout.*"]
@@ -207,6 +213,9 @@ source_modules = [
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.argo_cd",
+    "k8s_infrastructure_provider.resource_metrics._certificates",
+    "k8s_infrastructure_provider.resource_metrics._operations",
+    "k8s_infrastructure_provider.resource_metrics._serving",
     "k8s_infrastructure_provider.perfeng",
     "k8s_infrastructure_provider.pilot._identity",
     "k8s_infrastructure_provider.pilot._plan",
