@@ -20,9 +20,7 @@ class ProviderTests(unittest.TestCase):
         profiles = isolated.Profiles(
             local_kind.ROOT, local_kind.NODE_IMAGE, policy, foundation.kubeadm_configuration
         )
-        runtime = isolated.Runtime(
-            profiles, run, local_kind.CommandFailure, local_kind.COMMAND_TIMEOUT
-        )
+        runtime = isolated.Runtime(profiles, run)
         provider = isolated.Provider(
             isolated.Lifecycle(profiles, runtime, isolated.State(profiles, run), run, run, run)
         )
@@ -63,9 +61,7 @@ class ProviderTests(unittest.TestCase):
             local_kind.ROOT, local_kind.NODE_IMAGE, policy, foundation.kubeadm_configuration
         )
         other = isolated.Profiles(Path("/foreign"), profiles.image, policy, profiles.kubeadm)
-        runtime = isolated.Runtime(
-            profiles, run, local_kind.CommandFailure, local_kind.COMMAND_TIMEOUT
-        )
+        runtime = isolated.Runtime(profiles, run)
         with self.assertRaisesRegex(ValueError, "profile source"):
             isolated.Lifecycle(profiles, runtime, isolated.State(other, run), run, run, run)
         run.assert_not_called()
@@ -82,3 +78,41 @@ class ProviderTests(unittest.TestCase):
             path.write_bytes(b"abcde")
             with self.assertRaisesRegex(ValueError, "bounded ordinary"):
                 isolated.compat.read_bounded(path, 4)
+
+    def test_registered_incarnation_uses_the_legacy_command_boundary(self):
+        from scripts import consumer_runtime
+        from scripts.providers.local_kind.profile import RegisteredKindTarget
+
+        target = RegisteredKindTarget("sample", "reviewed", kubeconfig=Path("/fixture/config"))
+        uid = "b0d8f12d-42ad-4eea-9303-ffaba205b01b"
+        with (
+            patch.object(consumer_runtime, "command", return_value=uid) as command,
+            patch.object(consumer_runtime, "run", side_effect=AssertionError("unexpected process")),
+        ):
+            self.assertEqual(consumer_runtime.incarnation(target), uid)
+        command.assert_called_once_with(
+            target,
+            [
+                "kubectl",
+                "--kubeconfig",
+                "/fixture/config",
+                "--context",
+                "kind-reviewed",
+                "get",
+                "namespace",
+                "kube-system",
+                "-o",
+                "jsonpath={.metadata.uid}",
+            ],
+            input_data=None,
+        )
+
+    def test_bounded_commands_preserve_explicit_context_and_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = isolated.Target("sample", "local-engine", Path(directory))
+            run = Mock(return_value="kind v0.31.0")
+            commands = isolated.Commands(run, local_kind.CommandFailure, 600)
+            with isolated.compat.deadline(60):
+                self.assertEqual(commands.command(target, ["kind", "version"]), "kind v0.31.0")
+            self.assertEqual(run.call_args.kwargs["docker_context"], "local-engine")
+            self.assertTrue(0 < run.call_args.kwargs["timeout"] <= 60)

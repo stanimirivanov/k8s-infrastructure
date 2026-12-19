@@ -70,7 +70,7 @@ class CreationTests(unittest.TestCase):
 
     def test_version_change_stops_before_docker(self):
         with patch.object(
-            runtime.operations, "command", return_value="kind v0.32.0 go1.26 linux/amd64"
+            runtime, "command", return_value="kind v0.32.0 go1.26 linux/amd64"
         ) as tool:
             with self.assertRaisesRegex(ValueError, "reviewed kind version"):
                 runtime.prerequisites(self.target, creating=True)

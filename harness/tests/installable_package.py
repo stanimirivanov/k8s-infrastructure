@@ -79,7 +79,7 @@ import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered
 from k8s_infrastructure_provider import isolated
-check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime",
+check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
                          "Profiles", "Target", "RegisteredKindTarget", "compat"})
 check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK_PROFILES",
     "TRANSITION_TEST_PROFILE", "validate_consumer", "DelegationTarget", "NODE_FORMAT",
@@ -679,7 +679,10 @@ exercise()
 old = consumer_lifecycle.operations
 source = old.profiles
 profiles = installed.Profiles(source.root, source.image, source.capacity, source.kubeadm)
-runtime = installed.Runtime(profiles, old.runtime.run, old.runtime.failure, old.runtime.timeout)
+runner = consumer_runtime.commands
+assert type(runner) is selected.Commands is not installed.Commands
+commands = installed.Commands(runner.run, runner.failure, runner.timeout)
+runtime = installed.Runtime(profiles, commands.command)
 state = installed.State(profiles, old.state.reject_pending)
 lifecycle = installed.Lifecycle(profiles, runtime, state, old.configure, old.listener, old.install)
 provider = installed.Provider(lifecycle)

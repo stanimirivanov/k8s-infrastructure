@@ -85,10 +85,9 @@ def _roles(target: Target) -> dict[str, str]:
 
 
 @dataclass
-class Runtime:
-    """Adapt kind, Docker and kubectl to a bounded, explicitly supplied runner."""
+class Commands:
+    """Pass the context, lock and deadline to the selected bounded runner."""
 
-    profiles: Profiles
     run: Callable[..., str]
     failure: Callable[..., ValueError]
     timeout: int
@@ -124,6 +123,14 @@ class Runtime:
             raise ValueError(
                 f"Required {args[0]} command is unavailable; private diagnostics withheld"
             ) from None
+
+
+@dataclass
+class Runtime:
+    """Use the same injected command for nested and direct provider calls."""
+
+    profiles: Profiles
+    command: Callable[..., str]
 
     def kubectl(self, target: DelegationTarget, args: list[str]) -> str:
         """Require a dedicated kubeconfig and context."""

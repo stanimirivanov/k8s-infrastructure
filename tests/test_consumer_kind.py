@@ -414,7 +414,7 @@ class ConsumerTests(unittest.TestCase):
     def test_all_previews_are_offline_and_do_not_read_or_create_private_state(self):
         for action in ("up", "ensure", "health", "handoff", "down"):
             with (
-                patch.object(runtime, "run") as command,
+                patch.object(runtime, "command") as command,
                 patch.object(state, "load") as private_read,
                 patch.object(state, "reserve") as reservation,
                 redirect_stdout(io.StringIO()) as output,

@@ -6,7 +6,7 @@ from ._lifecycle import Lifecycle
 from ._owner import OwnerFiles
 from ._profile import Profiles, RegisteredKindTarget, Target
 from ._removal import Removal
-from ._runtime import Runtime
+from ._runtime import Commands, Runtime
 from ._state import State
 
 __all__ = [
@@ -18,6 +18,7 @@ __all__ = [
     "RegisteredKindTarget",
     "Removal",
     "Runtime",
+    "Commands",
     "State",
     "compat",
 ]

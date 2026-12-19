@@ -2,7 +2,7 @@
 
 import time as time
 
-from src.k8s_infrastructure_provider.isolated import Runtime, compat
+from src.k8s_infrastructure_provider.isolated import Commands, Runtime, compat
 
 from ...local_kind import COMMAND_TIMEOUT, CommandFailure, run
 from .capacity.policy import verify_allocatable as verify_allocatable
@@ -16,11 +16,10 @@ from .state import read_bounded as read_bounded
 NODE_FORMAT = compat.NODE_FORMAT
 deadline = compat.deadline
 registered_operation = compat.registered_operation
-operations = Runtime(
-    profiles, lambda *args, **kwargs: run(*args, **kwargs), CommandFailure, COMMAND_TIMEOUT
-)
-remaining_timeout = operations.remaining_timeout
-command = operations.command
+commands = Commands(lambda *args, **kwargs: run(*args, **kwargs), CommandFailure, COMMAND_TIMEOUT)
+remaining_timeout = commands.remaining_timeout
+command = commands.command
+operations = Runtime(profiles, lambda *args, **kwargs: command(*args, **kwargs))
 kubectl = operations.kubectl
 engine = operations.engine
 prerequisites = operations.prerequisites
