@@ -11,10 +11,12 @@ from typing import Any
 
 import yaml
 
+from src.k8s_infrastructure_provider.isolated import OwnerFiles
+
 from .profile import Target, configuration, identity
 
-FIELDS = {"nonce", "endpoint", "phase", "nodeIds", "incarnation"}
-PHASES = {"creating", "provisioned", "ready", "partial", "deleting"}
+FIELDS = OwnerFiles.fields
+PHASES = OwnerFiles.phases
 
 
 def read_bounded(path: Path, maximum: int = 65536) -> str:
@@ -54,28 +56,14 @@ def reserve(target: Target, endpoint: str) -> dict[str, Any]:
     return record
 
 
-def load(target: Target) -> dict[str, Any]:
-    """Require an exact matching ownership record and configuration."""
+def load(target: Target, *, final_cleanup: bool = False) -> dict[str, Any]:
+    """Require matching configuration until confirmed deletion has removed it."""
     from .transition.state import reject_pending
 
     reject_pending(target)
-    record = json.loads(read_bounded(target.path("owner.json"), 16384))
-    expected = identity(target)
-    if (
-        not isinstance(record, dict)
-        or set(record) != set(expected) | FIELDS
-        or any(record.get(key) != value for key, value in expected.items())
-        or record.get("phase") not in PHASES
-        or not isinstance(record.get("nodeIds"), dict)
-    ):
-        raise ValueError("Consumer ownership/profile/context mismatch")
-    try:
-        uuid.UUID(record["nonce"])
-    except (ValueError, TypeError, AttributeError) as error:
-        raise ValueError("Invalid consumer creation identity") from error
-    if yaml.safe_load(read_bounded(target.path("kind.yaml"))) != configuration(target):
-        raise ValueError("Consumer configuration changed after reservation")
-    return record
+    return OwnerFiles(target.path, read_bounded, identity(target), configuration(target)).load(
+        final_cleanup=final_cleanup
+    )
 
 
 def save(target: Target, record: dict[str, Any]) -> None:
@@ -94,10 +82,3 @@ def save(target: Target, record: dict[str, Any]) -> None:
         os.replace(pending, path)
     finally:
         pending.unlink(missing_ok=True)
-
-
-def remove(target: Target) -> None:
-    """Remove only the three files for the verified target."""
-    load(target)
-    for suffix in ("kubeconfig", "kind.yaml", "owner.json"):
-        target.path(suffix).unlink(missing_ok=True)

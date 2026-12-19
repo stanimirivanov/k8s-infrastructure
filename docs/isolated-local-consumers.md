@@ -270,6 +270,12 @@ is retained. This is not the cleanup path for retained application data.
 - Interrupted deletion: state remains `deleting`. An exact retry verifies the
   endpoint, resumes only recorded immutable IDs that remain, and refuses
   replacement containers. Already absent IDs are not removed again.
+  Retry the same confirmed `down` after any interruption during file removal.
+  Once the kubeconfig is gone, the retry only removes remaining private files
+  after validating the deleting owner and proving both IDs and the named
+  cluster absent. It accepts a missing `kind.yaml` only at this stage.
+  After the owner is removed, an exact retry checks for leftover files and
+  cluster or container replacements without deleting anything.
 - Unavailable API: starting removal cannot bypass incarnation verification. An
   already committed `deleting` journal can finish its verified immutable IDs
   without a functioning API; otherwise recover the owned control plane first.

@@ -11,7 +11,6 @@ from .providers.local_kind.state import (
     identity,
     load,
     read_bounded,
-    remove,
     reserve,
     save,
 )
@@ -24,7 +23,6 @@ __all__ = [
     "identity",
     "load",
     "read_bounded",
-    "remove",
     "reserve",
     "save",
 ]
