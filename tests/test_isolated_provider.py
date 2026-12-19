@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 
 from scripts import local_kind
@@ -116,3 +117,70 @@ class ProviderTests(unittest.TestCase):
                 self.assertEqual(commands.command(target, ["kind", "version"]), "kind v0.31.0")
             self.assertEqual(run.call_args.kwargs["docker_context"], "local-engine")
             self.assertTrue(0 < run.call_args.kwargs["timeout"] <= 60)
+
+    def test_registered_command_forwards_lock_only_inside_operation(self):
+        target = isolated.RegisteredKindTarget("sample", "reviewed")
+        run = Mock(return_value="observed")
+        commands = isolated.Commands(run, local_kind.CommandFailure, 600)
+        cancelled = Event()
+        with tempfile.TemporaryFile() as lock:
+            with isolated.compat.registered_operation(lock.fileno(), cancelled):
+                commands.command(target, ["kubectl", "version"])
+                self.assertEqual(run.call_args.kwargs["hold_lock"], lock.fileno())
+                self.assertIs(run.call_args.kwargs["cancelled"], cancelled)
+                self.assertIsNone(run.call_args.kwargs["docker_context"])
+            commands.command(target, ["kubectl", "version"])
+            self.assertNotIn("hold_lock", run.call_args.kwargs)
+            self.assertNotIn("cancelled", run.call_args.kwargs)
+        with self.assertRaisesRegex(ValueError, "lock descriptor is unavailable"):
+            with isolated.compat.registered_operation(-1, cancelled):
+                self.fail("invalid lock accepted")
+
+    def test_execute_never_adopts_an_existing_name_or_prints_private_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profiles = isolated.Profiles(
+                local_kind.ROOT, local_kind.NODE_IMAGE, policy, foundation.kubeadm_configuration
+            )
+            target = isolated.Target("sample", "local-engine", Path(directory))
+            external = Mock(side_effect=AssertionError("unexpected external operation"))
+            runtime = isolated.Runtime(profiles, external)
+            state = isolated.State(profiles, Mock(return_value=None))
+            provider = isolated.Provider(
+                isolated.Lifecycle(profiles, runtime, state, external, external, external)
+            )
+            args = [
+                "--profile",
+                target.profile,
+                "--consumer",
+                target.consumer,
+                "--docker-context",
+                target.docker_context,
+                "--state-root",
+                directory,
+                "--execute",
+            ]
+            with (
+                patch.object(runtime, "prerequisites", return_value="unix:///fixture"),
+                patch.object(runtime, "tools", return_value={}),
+                patch.object(runtime, "clusters", return_value=[target.name]),
+            ):
+                for action, reason in (
+                    ("ensure", "Incomplete or foreign consumer identity; refusing adoption/repair"),
+                    ("up", "Named consumer cluster already exists; refusing adoption"),
+                ):
+                    with self.subTest(action=action), redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(provider.main([action, *args]), 1)
+                        self.assertEqual(output.getvalue(), f"Consumer lifecycle: {reason}\n")
+                        self.assertFalse(target.directory.exists())
+            target.directory.mkdir()
+            owner = target.path("owner.json")
+            owner.write_text("invalid private fixture")
+            for action in ("health", "handoff"):
+                with self.subTest(action=action), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(provider.main([action, *args]), 1)
+                    self.assertEqual(
+                        output.getvalue(),
+                        "Consumer lifecycle refused or incomplete; inspect selected target and retained private state.\n",
+                    )
+                    self.assertEqual(owner.read_text(), "invalid private fixture")
+            external.assert_not_called()
