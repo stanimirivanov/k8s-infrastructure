@@ -746,9 +746,10 @@ aliases. The manifest's compatibility adapters can import the harness.
 Provider modules and tests must be independent of those adapters and the harness.
 Computed module names and other loaders rely on native runtime coverage.
 
-The check runs the existing provider digest command before and after removing
-`harness/` from the temporary archive. Both invocations must return the same
-`sha256:` digest. Native unittest discovery runs from the stripped archive.
+The check runs the provider digest command and
+`python -m scripts.configuration_check` before and after removing `harness/`
+from the temporary archive. Both layouts must return the same `sha256:`
+digest and the same nonempty configuration summary. Native unittest discovery runs from the stripped archive.
 The native subprocess environment passes through the executable search path,
 locale, and documented fixture inputs, and uses an isolated home and offline
 Docker and Kubernetes settings.
@@ -800,9 +801,14 @@ and its matching inventory entry in `harness/manifest.toml`. Replay the same
 event with the restored command. `make pr-event-check` also runs the legacy
 command through the locked environment.
 
-`make configuration-check` validates the exact checked-in Perfeng compatibility
-profile, isolated consumer profile/budgets and pinned Argo CD selection. It reads only repository-owned configuration and
-never invokes Docker, kind, kubectl, or a cluster.
+`make configuration-check` validates the Perfeng profile, all isolated
+budgets and node images, Cilium values and pins, database releases, and
+the coordinated Argo CD and Workflows selections. The installed
+`k8s_infrastructure_provider.configuration.validate(root, node_image=pin)`
+reads declarations from the supplied provider root and returns the summary.
+Use the reviewed node image from the same revision's `scripts/local_kind.py`.
+A disagreement raises `ValueError` before any success output. The check
+does not fetch manifests, run external tools or contact a cluster.
 Unit tests exercise identity, refusal, timeout, failure, and recovery behavior
 with process boundaries replaced. A successful offline run is not evidence of
 a successful live cutover.

@@ -1,31 +1,23 @@
-"""Validate reviewed local substrate selections without reading live state."""
+"""Bind the historical command to the selected checkout's literal pins."""
 
-from __future__ import annotations
+from pathlib import Path
+
+from src.k8s_infrastructure_provider.configuration import validate
 
 from .. import argocd, local_kind
-from ..capabilities.argo_workflows import cli as workflows
-from ..capabilities.database import assets as database_assets
-from ..capabilities.delegated_argo import config as delegated_argo_config
-from ..capabilities.network import assets as network_assets
-from ..providers.local_kind import profile as consumer_profile
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def main() -> int:
-    """Check the committed kind profiles and controller selections."""
-    local_kind.load_profile()
-    for name in consumer_profile.PROFILES:
-        consumer_profile.load_profile(name=name)
-    network_assets.selection()
-    network_assets.values_configuration()
-    database_assets.selection()
-    version = argocd.validate_configuration()
-    workflow_release = workflows.load_selection()
-    delegated = delegated_argo_config.selection()
-    if delegated["workflows"] != workflow_release or delegated["argocd"]["version"] != version:
-        raise ValueError("Legacy and delegated Argo selections require coordinated review")
-    workflows.validate_namespace()
+    """Report the validated local selections."""
     print(
-        f"Validated Perfeng and isolated consumer kind profiles, official Argo CD {version} bootstrap "
-        f"and Argo Workflows {workflow_release['version']} selection."
+        validate(
+            ROOT,
+            node_image=local_kind.NODE_IMAGE,
+            name=local_kind.NAME,
+            namespace=argocd.NAMESPACE,
+            owner=argocd.OWNER,
+        )
     )
     return 0

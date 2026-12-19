@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from harness.tests.installed_cli import check_cli
+from scripts.local_kind import NODE_IMAGE
 from tests.fixtures import asset_http
 from tests.test_kind_just_declarations import SCHEMA, declaration_examples, invalid_declarations
 
@@ -77,11 +78,12 @@ def check_exports(module, expected):
 
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
-from k8s_infrastructure_provider import cli, declarations, sources, registered
+from k8s_infrastructure_provider import cli, declarations, sources, registered, configuration
+check_exports(configuration, {"validate"})
 from k8s_infrastructure_provider import isolated
 from k8s_infrastructure_provider import network as cni
 from k8s_infrastructure_qualification import network as probes
-check_exports(cni, {"Assets", "Network", "Command", "require_profile", "listener_available", "resources", "compat"})
+check_exports(cni, {"validate_configuration", "Assets", "Network", "Command", "require_profile", "listener_available", "resources", "compat"})
 check_exports(cni.compat, {"MANAGER", "OWNER", "SELECTION_LABEL", "ownership_labels", "validate_rendered", "comparable_spec", "verify_pod_template"})
 check_exports(probes, {"Qualification", "fixtures", "tls", "CURL_PROBE", "one_header"})
 from k8s_infrastructure_provider import delegated_argo as delegated
@@ -97,7 +99,7 @@ check_exports(db, {"Checkout", "Selection", "Assets", "Database", "Policy", "Com
 check_exports(db.compat, {"RELEASE_PATH", "MANAGER", "CONTROLLERS", "BUILTINS", "STORAGE_CLASS",
     "STORAGE_SETTINGS", "CHECKOUT_SUT", "release_selection", "checkout_selection", "preview"})
 check_exports(persistence, {"Checkout", "Probes", "Qualification", "POD_UID_ENV"})
-check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
+check_exports(isolated, {"validate_configuration", "OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
                          "Profiles", "Target", "RegisteredKindTarget", "compat"})
 check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK_PROFILES",
     "TRANSITION_TEST_PROFILE", "validate_consumer", "DelegationTarget", "NODE_FORMAT",
@@ -164,7 +166,7 @@ from k8s_infrastructure_provider import argo_workflows, resource_metrics
 from k8s_infrastructure_provider import host_admission
 check_exports(host_admission, {"Decision","Observation","evaluate","validate","main","host_id","observe","Refusal","source_digest","compat"})
 check_exports(host_admission.compat, {"CATEGORIES","GIB","MAX_AGE_SECONDS","POLICY","integer","digest","read_json","observation"})
-check_exports(argo_workflows, {"Workflows"})
+check_exports(argo_workflows, {"load_selection", "validate_namespace", "Workflows"})
 check_exports(resource_metrics, {"Metrics","verify_chart","compat"})
 check_exports(resource_metrics.compat, {
     "NAME","NODE_NAMES","csr_nodes","document","identities","validate_health","window_seconds",
@@ -172,7 +174,7 @@ check_exports(resource_metrics.compat, {
     "CA_ANNOTATION","OWNER","SECRET","CSRRefusal","decode","public_values","review_request",
     "serving_secret","IMAGE","helm","validate_rendered","chart_main",
 })
-check_exports(argo_cd, {"Bootstrap", "Controllers"})
+check_exports(argo_cd, {"validate_configuration", "Bootstrap", "Controllers"})
 check_exports(rollout, {"workload_summary", "compat"})
 check_exports(rollout.compat, {"compact_message", "mapping", "pod_summary", "TOKEN", "URL_CREDENTIALS"})
 reason = "Waiting\\nhttps://operator:private@host/ " + "ghp_" + "x" * 50
@@ -185,7 +187,7 @@ assert rollout.workload_summary("deployment", "argocd-server", None, None) == [
 ]
 from k8s_infrastructure_provider import runtime
 from k8s_infrastructure_provider import perfeng
-check_exports(perfeng, {"Lifecycle", "compat"})
+check_exports(perfeng, {"validate_configuration", "Lifecycle", "compat"})
 check_exports(perfeng.compat, {"check_nodes", "kubeconfig", "normalize_state_root"})
 from k8s_infrastructure_provider import pilot
 check_exports(pilot, {"main","Argo","compat"})
@@ -704,6 +706,28 @@ with patch.multiple(authority, provider=installed, Target=isolated.Target), patc
     exercise()
 """
 
+CONFIGURATION_REPLAY = f"""
+import sys, unittest
+from unittest.mock import patch
+
+def offline(event, args):
+    if event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn", "os.system")):
+        raise AssertionError(event)
+sys.addaudithook(offline)
+from k8s_infrastructure_provider import configuration as installed
+from pathlib import Path
+from importlib.util import find_spec
+assert all(find_spec(name) is None for name in ("scripts", "harness", "src"))
+summary = installed.validate(Path(sys.argv[1]), node_image={NODE_IMAGE!r})
+sys.path.insert(0,sys.argv.pop(1))
+from tests import test_configuration as cases
+assert summary == cases.SUCCESS
+assert cases.configuration_check.validate is cases.configuration.validate is not installed.validate
+with patch.object(cases, "configuration", installed):
+    suite = unittest.defaultTestLoader.loadTestsFromModule(cases)
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 DATABASE_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
@@ -987,6 +1011,9 @@ sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if ".configuration." in sys.argv[2]:
+    from k8s_infrastructure_provider import configuration
+    modules = ("scripts.configuration_check",)
 if sys.argv[2].endswith("._jobs"):
     from k8s_infrastructure_qualification import assert_job_completed
     modules = ("scripts.providers.local_kind.registered_qualification",)
@@ -1224,6 +1251,7 @@ class InstallablePackageTests(unittest.TestCase):
             "fixtures/database-controllers.yaml",
             "test_database_provider.py",
             "test_registered_database.py",
+            "test_configuration.py",
             "test_database_persistence.py",
             "test_database_entrypoints.py",
             "test_network_operations.py",
@@ -1235,6 +1263,7 @@ class InstallablePackageTests(unittest.TestCase):
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
             DELEGATED_REPLAY,
+            CONFIGURATION_REPLAY,
             DATABASE_REPLAY,
             NETWORK_REPLAY,
             ISOLATED_REPLAY,
@@ -1353,6 +1382,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/network/_assets.py",
             reviewed / "src/k8s_infrastructure_provider/network/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/configuration/_validation.py",
             reviewed / "src/k8s_infrastructure_provider/network/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/network/_operations.py",
             reviewed / "src/k8s_infrastructure_provider/network/_resources.py",
@@ -1509,6 +1539,8 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/configuration/__init__.py",
+                    "k8s_infrastructure_provider/configuration/_validation.py",
                     "k8s_infrastructure_provider/network/__init__.py",
                     "k8s_infrastructure_provider/network/_assets.py",
                     "k8s_infrastructure_provider/network/_cli.py",

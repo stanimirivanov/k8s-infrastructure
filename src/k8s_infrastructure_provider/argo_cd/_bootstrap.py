@@ -37,11 +37,8 @@ class Bootstrap(Selection):
 
     def __post_init__(self) -> None:
         """Do not allow this profile's kubeconfig to be retargeted."""
-        if (self.namespace, self.owner, self.context) != (
-            "argocd",
-            "k8s-infrastructure",
-            "kind-perfeng-local",
-        ):
+        super().__post_init__()
+        if self.context != "kind-perfeng-local":
             raise ValueError("Invalid Argo CD bootstrap identity")
 
     def kubectl(self, state_root: Path) -> list[str]:

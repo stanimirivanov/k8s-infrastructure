@@ -20,6 +20,11 @@ class Selection:
     LEGACY_OWNER = "perfeng-environment"
     BOOTSTRAP = Path("clusters/local-kind/perfeng-local/addons/argocd")
 
+    def __post_init__(self) -> None:
+        """Refuse a different bootstrap owner or namespace."""
+        if (self.namespace, self.owner) != ("argocd", "k8s-infrastructure"):
+            raise ValueError("Invalid Argo CD bootstrap identity")
+
     @staticmethod
     def load_yaml(path: Path) -> dict[str, Any]:
         """Load one mapping from a reviewed YAML file."""
@@ -148,3 +153,8 @@ class Selection:
                 raise ValueError("Argo CD namespace has an invalid legacy ownership identity")
             return
         raise ValueError("Argo CD namespace has an unexpected owner")
+
+
+def validate_configuration(root: Path, namespace: str, owner: str) -> str:
+    """Return the reviewed controller version without binding live operations."""
+    return Selection(root, namespace, owner).validate_configuration()

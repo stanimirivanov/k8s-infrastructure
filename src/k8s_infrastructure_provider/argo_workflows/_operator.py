@@ -25,6 +25,12 @@ class _Kind(Protocol):
     def run(self, command: list[str], *, input_data: bytes | None = None) -> str: ...
 
 
+def load_selection(root: Path) -> dict[str, str]:
+    """Validate the selected checkout release without a live operator."""
+    path = root / ADDON / "release.json"
+    return assets.validate_selection(json.loads(path.read_text(encoding="utf-8")))
+
+
 def _report(message: str) -> None:
     sys.stdout.write(message + "\n")
 
@@ -47,8 +53,7 @@ class Workflows:
 
     def load_selection(self, root: Path | None = None) -> dict[str, str]:
         """Validate the release declaration offline."""
-        path = (root or self.provider) / ADDON / "release.json"
-        return assets.validate_selection(json.loads(path.read_text(encoding="utf-8")))
+        return load_selection(root or self.provider)
 
     def validate_namespace(self, root: Path | None = None) -> dict[str, Any]:
         """Validate the local namespace against its selected release."""

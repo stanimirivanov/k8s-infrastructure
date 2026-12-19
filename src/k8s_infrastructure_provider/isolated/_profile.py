@@ -169,13 +169,11 @@ class Capacity(Protocol):
 
 
 @dataclass(frozen=True)
-class Profiles:
-    """Read the selected archive's profiles, independent of the current directory."""
+class _Selection:
+    """Bind the reviewed profiles without acquiring capacity or kubeadm adapters."""
 
     root: Path
     image: str
-    capacity: Capacity
-    kubeadm: Callable[[], str]
 
     def load_profile(
         self, path: Path | None = None, *, name: str = "isolated-local"
@@ -203,6 +201,21 @@ class Profiles:
         if not matches or not isinstance(value, dict):
             raise ValueError("Isolated consumer profile differs from reviewed topology/budgets")
         return value
+
+
+def validate_configuration(root: Path, image: str) -> None:
+    """Check every reviewed isolated topology against the same node image."""
+    profiles = _Selection(root, image)
+    for name in PROFILES:
+        profiles.load_profile(name=name)
+
+
+@dataclass(frozen=True)
+class Profiles(_Selection):
+    """Read the selected archive's profiles, independent of the current directory."""
+
+    capacity: Capacity
+    kubeadm: Callable[[], str]
 
     def scheduler_envelopes(self, target: Target) -> dict[str, dict[str, int]]:
         """Resolve each role's Pod capacity in CPU millicores and memory bytes."""

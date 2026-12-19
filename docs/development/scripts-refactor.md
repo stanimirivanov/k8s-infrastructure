@@ -499,14 +499,19 @@ separate upstream check.
 
 ## Q15. Place the configuration check with provider verification
 
-**Agreed.** Move the configuration check to
-`scripts/verification/configuration.py`. Let it coordinate existing
-capability checks, including the comparison of Argo release selections.
-Preserve `make configuration-check` and
-`python -m scripts.configuration_check`.
+**Implemented in #298.** The installed
+[configuration API](../../src/k8s_infrastructure_provider/configuration/__init__.py)
+coordinates the public profile, networking, database and Argo checks.
+It compares the legacy and delegated releases before checking the Workflows
+namespace against the same release read. No scheduler, kubeadm, cluster or
+qualification adapter is required.
 
-Verify the Python command from a provider archive with `harness/`
-absent.
+Keep `scripts/configuration_check.py` for `make configuration-check` and
+the archived `python -m scripts.configuration_check` command.
+`scripts/verification/configuration.py` supplies the selected checkout root
+and literal kind and Argo CD identity pins, then prints the validated summary.
+Retire those adapters only after their callers migrate and Q19 proves the
+archive and installed routes remain compatible.
 
 ## Q16. Keep Perfeng selection at the pinned kind entry point
 
