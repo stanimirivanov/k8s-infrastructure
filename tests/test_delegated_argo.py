@@ -163,7 +163,7 @@ class DelegatedArgoTests(unittest.TestCase):
     def test_preview_is_offline_and_never_creates_private_state(self):
         with (
             patch.object(runtime, "kube") as kube,
-            patch.object(config, "download_assets") as download,
+            patch.object(type(config.operations), "download_assets") as download,
             redirect_stdout(io.StringIO()) as output,
         ):
             self.assertEqual(
@@ -361,7 +361,11 @@ class DelegatedArgoTests(unittest.TestCase):
             else:
                 actual["spec"]["group"] = "foreign"
             with (
-                patch.object(runtime, "read_resources", return_value={reference(expected): actual}),
+                patch.object(
+                    type(runtime.operations),
+                    "read_resources",
+                    return_value={reference(expected): actual},
+                ),
                 self.assertRaises(ValueError),
             ):
                 runtime.inventory(self.target, [expected], [], complete=True)
@@ -402,26 +406,28 @@ class DelegatedArgoTests(unittest.TestCase):
     def test_apply_refuses_before_first_write_and_installs_admission_before_roles(self):
         shared, documents = render(self.delegation, fixture_assets())
         with (
-            patch.object(runtime.consumer_lifecycle, "health"),
-            patch.object(runtime, "namespaces_delegated"),
-            patch.object(runtime, "download_assets", return_value=fixture_assets()),
-            patch.object(runtime, "inventory", side_effect=ValueError("foreign")),
-            patch.object(runtime, "write") as write,
+            patch.object(type(runtime.consumer_lifecycle.operations), "health"),
+            patch.object(type(runtime.operations), "namespaces_delegated"),
+            patch.object(type(runtime.assets), "download_assets", return_value=fixture_assets()),
+            patch.object(type(runtime.operations), "inventory", side_effect=ValueError("foreign")),
+            patch.object(type(runtime.operations), "write") as write,
         ):
             with self.assertRaises(ValueError):
                 runtime.apply(self.target, self.delegation)
             write.assert_not_called()
         with (
-            patch.object(runtime.consumer_lifecycle, "health"),
-            patch.object(runtime, "namespaces_delegated"),
-            patch.object(runtime, "download_assets", return_value=fixture_assets()),
+            patch.object(type(runtime.consumer_lifecycle.operations), "health"),
+            patch.object(type(runtime.operations), "namespaces_delegated"),
+            patch.object(type(runtime.assets), "download_assets", return_value=fixture_assets()),
             patch.object(
-                runtime, "inventory", return_value={reference(item): item for item in shared}
+                type(runtime.operations),
+                "inventory",
+                return_value={reference(item): item for item in shared},
             ),
             patch.object(runtime, "kube"),
-            patch.object(runtime, "verify_admission"),
-            patch.object(runtime, "observe", return_value={}),
-            patch.object(runtime, "write") as write,
+            patch.object(type(runtime.operations), "verify_admission"),
+            patch.object(type(runtime.operations), "observe", return_value={}),
+            patch.object(type(runtime.operations), "write") as write,
         ):
             runtime.apply(self.target, self.delegation)
         self.assertEqual(
@@ -448,20 +454,22 @@ class DelegatedArgoTests(unittest.TestCase):
             18443,
         )
         with (
-            patch.object(runtime.consumer_lifecycle, "health"),
-            patch.object(runtime, "namespaces_delegated"),
-            patch.object(runtime, "download_assets", return_value={}),
-            patch.object(runtime, "render", return_value=([], [])) as render,
-            patch.object(runtime, "observe", return_value={}),
+            patch.object(type(runtime.consumer_lifecycle.operations), "health"),
+            patch.object(type(runtime.operations), "namespaces_delegated"),
+            patch.object(type(runtime.assets), "download_assets", return_value={}),
+            patch.object(type(runtime.renderer), "render", return_value=([], [])) as render,
+            patch.object(type(runtime.operations), "observe", return_value={}),
         ):
             runtime.health(target, self.delegation)
             self.assertTrue(render.call_args.kwargs["networking"])
         with (
-            patch.object(runtime.consumer_lifecycle, "health") as health,
+            patch.object(type(runtime.consumer_lifecycle.operations), "health") as health,
             patch.object(
-                runtime, "namespaces_delegated", side_effect=ValueError("delegation preflight")
+                type(runtime.operations),
+                "namespaces_delegated",
+                side_effect=ValueError("delegation preflight"),
             ),
-            patch.object(runtime, "download_assets") as download,
+            patch.object(type(runtime.assets), "download_assets") as download,
             self.assertRaisesRegex(ValueError, "delegation preflight"),
         ):
             runtime.apply(target, self.delegation)
@@ -471,8 +479,8 @@ class DelegatedArgoTests(unittest.TestCase):
     def test_apply_refuses_the_smaller_profile_before_cluster_access(self):
         smaller = Target(self.target.consumer, self.target.docker_context, self.root)
         with (
-            patch.object(runtime.consumer_lifecycle, "health") as health,
-            patch.object(runtime, "download_assets") as download,
+            patch.object(type(runtime.consumer_lifecycle.operations), "health") as health,
+            patch.object(type(runtime.assets), "download_assets") as download,
             self.assertRaisesRegex(ValueError, "explicit isolated-argo-local"),
         ):
             runtime.apply(smaller, self.delegation)
@@ -515,23 +523,22 @@ class DelegatedArgoTests(unittest.TestCase):
         ]
         found = {reference(item): {**item, "metadata": {**item["metadata"], "uid": "original-uid"}}}
         with (
-            patch.object(runtime.consumer_lifecycle, "owned"),
-            patch.object(runtime, "namespaces_delegated"),
-            patch.object(runtime, "download_assets"),
-            patch.object(runtime, "render", return_value=(shared, documents)),
-            patch.object(runtime, "inventory", return_value=found),
-            patch.object(runtime, "kube", return_value='{"items":[]}'),
-            patch.object(runtime.consumer_runtime, "command", return_value="") as delete,
+            patch.object(type(runtime.consumer_lifecycle.operations), "owned"),
+            patch.object(type(runtime.operations), "namespaces_delegated"),
+            patch.object(type(runtime.assets), "download_assets"),
+            patch.object(type(runtime.renderer), "render", return_value=(shared, documents)),
+            patch.object(type(runtime.operations), "inventory", return_value=found),
+            patch.object(runtime, "kube", return_value='{"items":[]}') as delete,
         ):
             runtime.remove(self.target, self.delegation, f"{self.target.name}/argo")
-        self.assertEqual(delete.call_count, 1)
+        self.assertEqual(delete.call_count, 2)
         self.assertEqual(
             json.loads(delete.call_args.kwargs["input_data"])["preconditions"],
             {"uid": "original-uid"},
         )
         self.assertIn("/configmaps/owned", delete.call_args.args[1][-3])
         with (
-            patch.object(runtime.consumer_lifecycle, "owned") as owned,
+            patch.object(type(runtime.consumer_lifecycle.operations), "owned") as owned,
             self.assertRaises(ValueError),
         ):
             runtime.remove(self.target, self.delegation, "foreign/argo")

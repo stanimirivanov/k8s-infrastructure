@@ -1,148 +1,23 @@
-"""Pure, bounded consumer delegation and immutable controller asset selection."""
+"""Bind public delegation and reviewed releases to the selected checkout."""
 
-from __future__ import annotations
-
-import hashlib
-import json
-import re
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from src.k8s_infrastructure_provider.assets import (
-    compat,
-    delegated_argo_assets,
-    parse_delegated_asset,
-)
+from src.k8s_infrastructure_provider.assets import compat as assets
+from src.k8s_infrastructure_provider.assets import parse_delegated_asset
+from src.k8s_infrastructure_provider.delegated_argo import Assets, compat
+from src.k8s_infrastructure_provider.delegated_argo import Delegation as Delegation
+from src.k8s_infrastructure_provider.delegated_argo import load_delegation as load_delegation
 
 from ...local_kind import ROOT
-from ...providers.local_kind.profile import Target
-from ...providers.local_kind.state import read_bounded
+from ...providers.local_kind.profile import Target as Target
+from ...providers.local_kind.state import read_bounded as read_bounded
 
-SELECTION_PATH = Path("clusters/local-kind/isolated-local/addons/argo/releases.json")
+parse_asset = parse_delegated_asset
+labels = compat.labels
+OWNER = compat.OWNER
+LABEL = compat.LABEL
+SELECTION_PATH = compat.SELECTION_PATH
+
+MAX_BYTES = assets.MANIFEST_MAX_BYTES
 SELECTION = ROOT / SELECTION_PATH
-OWNER = "k8s-infrastructure"
-LABEL = "k8s-infrastructure.io/consumer"
-MAX_BYTES = compat.MANIFEST_MAX_BYTES
-
-
-@dataclass(frozen=True)
-class Delegation:
-    """Public operator-reviewed authority; never credentials or workload desired state."""
-
-    consumer: str
-    workload_namespaces: tuple[str, ...]
-    approved_templates: tuple[str, ...]
-    database_namespaces: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        if len(set(self.database_namespaces)) != len(self.database_namespaces) or not set(
-            self.database_namespaces
-        ) <= set(self.workload_namespaces):
-            raise ValueError("Database namespaces must be distinct opted-in workload namespaces")
-        for values in (self.workload_namespaces, self.approved_templates):
-            if not 1 <= len(values) <= 16 or len(set(values)) != len(values):
-                raise ValueError("Delegation requires one to sixteen distinct names per boundary")
-            if any(not re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9]", value) for value in values):
-                raise ValueError("Delegation names must be ordinary bounded DNS labels")
-        if any(
-            not name.startswith(f"{self.consumer}-")
-            or name in {self.gitops, self.controllers, self.managed}
-            for name in self.workload_namespaces
-        ):
-            raise ValueError("Workload namespaces must be separate and consumer-prefixed")
-
-    @property
-    def gitops(self) -> str:
-        return f"{self.consumer}-gitops-system"
-
-    @property
-    def controllers(self) -> str:
-        return f"{self.consumer}-workflow-system"
-
-    @property
-    def managed(self) -> str:
-        return f"{self.consumer}-releases"
-
-    @property
-    def digest(self) -> str:
-        value = [self.consumer, self.workload_namespaces, self.approved_templates]
-        if self.database_namespaces:
-            value.append(self.database_namespaces)
-        return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
-
-
-def load_delegation(path: Path, target: Target) -> Delegation:
-    value = json.loads(read_bounded(path))
-    if (
-        not isinstance(value, dict)
-        or set(value)
-        not in (
-            {"consumer", "workloadNamespaces", "approvedTemplates"},
-            {"consumer", "workloadNamespaces", "approvedTemplates", "databaseNamespaces"},
-        )
-        or value["consumer"] != target.consumer
-        or any(
-            not isinstance(value[key], list)
-            or not all(isinstance(name, str) for name in value[key])
-            for key in ("workloadNamespaces", "approvedTemplates")
-        )
-        or (
-            "databaseNamespaces" in value
-            and (
-                not isinstance(value["databaseNamespaces"], list)
-                or not all(isinstance(name, str) for name in value["databaseNamespaces"])
-            )
-        )
-    ):
-        raise ValueError(
-            "Delegation must select the exact consumer and public namespace/template lists"
-        )
-    return Delegation(
-        target.consumer,
-        tuple(value["workloadNamespaces"]),
-        tuple(value["approvedTemplates"]),
-        tuple(value.get("databaseNamespaces", ())),
-    )
-
-
-def selection() -> dict[str, dict[str, str]]:
-    value = json.loads(SELECTION.read_text(encoding="utf-8"))
-    if set(value) != {"argocd", "argocd-apis", "workflows"}:
-        raise ValueError("Unexpected delegated Argo asset inventory")
-    for name, asset in value.items():
-        version = asset.get("version", "")
-        if name == "workflows":
-            url = f"https://github.com/argoproj/argo-workflows/releases/download/{version}/namespace-install.yaml"
-        else:
-            file = "install.yaml" if name == "argocd-apis" else "namespace-install.yaml"
-            url = f"https://raw.githubusercontent.com/argoproj/argo-cd/{version}/manifests/{file}"
-        if (
-            set(asset) != {"version", "url", "sha256"}
-            or not re.fullmatch(r"v\d+\.\d+\.\d+", version)
-            or asset["url"] != url
-            or not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"])
-        ):
-            raise ValueError("Delegated Argo requires official versioned, SHA-256-pinned assets")
-    if value["argocd"]["version"] != value["argocd-apis"]["version"]:
-        raise ValueError("Argo CD controller and API versions must agree")
-    return value
-
-
-def parse_asset(data: bytes, asset: dict[str, str]) -> list[dict[str, Any]]:
-    """Parse a delegated Argo asset whose reviewed digest must match."""
-    return parse_delegated_asset(data, asset)
-
-
-def download_assets() -> dict[str, list[dict[str, Any]]]:
-    """Stage selected upstream manifests without contacting Kubernetes."""
-    return delegated_argo_assets(selection())
-
-
-def labels(delegation: Delegation, *, shared: bool = False) -> dict[str, str]:
-    return {
-        "app.kubernetes.io/managed-by": OWNER,
-        "k8s-infrastructure.io/capability": "delegated-argo",
-        "k8s-infrastructure.io/delegation": "shared" if shared else delegation.digest[:32],
-        **({} if shared else {LABEL: delegation.consumer}),
-    }
+operations = Assets(lambda: SELECTION)
+selection = operations.selection
+download_assets = operations.download_assets
