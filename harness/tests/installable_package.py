@@ -84,6 +84,12 @@ from k8s_infrastructure_qualification import network as probes
 check_exports(cni, {"Assets", "Network", "Command", "require_profile", "listener_available", "resources", "compat"})
 check_exports(cni.compat, {"MANAGER", "OWNER", "SELECTION_LABEL", "ownership_labels", "validate_rendered", "comparable_spec", "verify_pod_template"})
 check_exports(probes, {"Qualification", "fixtures", "tls", "CURL_PROBE", "one_header"})
+from k8s_infrastructure_provider import database as db
+from k8s_infrastructure_qualification import database as persistence
+check_exports(db, {"Assets", "Database", "Policy", "Command", "compat"})
+check_exports(db.compat, {"RELEASE_PATH", "MANAGER", "CONTROLLERS", "BUILTINS", "STORAGE_CLASS",
+    "STORAGE_SETTINGS", "CHECKOUT_SUT", "release_selection", "checkout_selection", "preview"})
+check_exports(persistence, {"Probes", "Qualification", "POD_UID_ENV"})
 check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
                          "Profiles", "Target", "RegisteredKindTarget", "compat"})
 check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK_PROFILES",
@@ -670,6 +676,28 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+DATABASE_REPLAY = """
+import sys, unittest
+from unittest.mock import patch
+from k8s_infrastructure_provider import database as installed, isolated
+from k8s_infrastructure_qualification import database as probes
+sys.path.insert(0,sys.argv.pop(1))
+from scripts import database, database_runtime, database_assets, database_policy, database_qualification
+from tests import test_database_provider as provider, test_database_persistence as persistence
+for bound, name in [(database.main.__self__, "Command"), (database_runtime.operations, "Database"),
+                    (database_assets.operations, "Assets"), (database_policy.operations, "Policy")]:
+    assert type(bound) is getattr(provider.provider, name) is not getattr(installed, name)
+assert type(database_qualification.operations) is persistence.evidence.Qualification is not probes.Qualification
+assert type(database_qualification.probes) is persistence.evidence.Probes is not probes.Probes
+def exercise():
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
+                               for module in (provider, persistence))
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
+exercise()
+with patch.multiple(provider, provider=installed, Target=isolated.Target), patch.object(persistence, "evidence", probes):
+    exercise()
+"""
+
 NETWORK_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
@@ -930,6 +958,10 @@ modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegat
 if sys.argv[2].endswith("._jobs"):
     from k8s_infrastructure_qualification import assert_job_completed
     modules = ("scripts.providers.local_kind.registered_qualification",)
+if ".database." in sys.argv[2]:
+    from k8s_infrastructure_provider import database
+    from k8s_infrastructure_qualification import database as persistence
+    modules = ("scripts.database",)
 if ".network." in sys.argv[2]:
     from k8s_infrastructure_provider import network
     from k8s_infrastructure_qualification import network as probes
@@ -970,6 +1002,7 @@ for module in modules:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
         assert sys.argv[2] in {"src.k8s_infrastructure_provider.isolated._compat",
+            "src.k8s_infrastructure_provider.database._compat",
             "src.k8s_infrastructure_provider.network._compat",
             "src.k8s_infrastructure_provider.network._resources",
             "src.k8s_infrastructure_qualification.network._fixtures",
@@ -1106,6 +1139,7 @@ class InstallablePackageTests(unittest.TestCase):
             "minimal-demo/profile.yaml",
             "isolated-network-local/cilium-values.yaml",
             "isolated-network-local/releases.json",
+            "kind-perfeng-checkout/database.json",
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
             "iac-pilot/rehearsal/probes.yaml",
@@ -1146,6 +1180,9 @@ class InstallablePackageTests(unittest.TestCase):
             "test_argocd.py",
             "test_argocd_status.py",
             "test_asset_downloads.py",
+            "fixtures/database-controllers.yaml",
+            "test_database_provider.py",
+            "test_database_persistence.py",
             "test_database_entrypoints.py",
             "test_network_operations.py",
             "test_network_render.py",
@@ -1155,6 +1192,7 @@ class InstallablePackageTests(unittest.TestCase):
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
+            DATABASE_REPLAY,
             NETWORK_REPLAY,
             ISOLATED_REPLAY,
             BOUNDED_REPLAY,
@@ -1278,6 +1316,15 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/network/_checks.py",
             reviewed / "src/k8s_infrastructure_qualification/network/_fixtures.py",
             reviewed / "src/k8s_infrastructure_qualification/network/_tls.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_assets.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_operations.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_pins.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_policy.py",
+            reviewed / "src/k8s_infrastructure_qualification/database/_probes.py",
+            reviewed / "src/k8s_infrastructure_qualification/database/_qualification.py",
+            reviewed / "src/k8s_infrastructure_qualification/database/_retention.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_cli.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_lifecycle.py",
@@ -1417,6 +1464,17 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_qualification/network/_checks.py",
                     "k8s_infrastructure_qualification/network/_fixtures.py",
                     "k8s_infrastructure_qualification/network/_tls.py",
+                    "k8s_infrastructure_provider/database/__init__.py",
+                    "k8s_infrastructure_provider/database/_assets.py",
+                    "k8s_infrastructure_provider/database/_cli.py",
+                    "k8s_infrastructure_provider/database/_compat.py",
+                    "k8s_infrastructure_provider/database/_operations.py",
+                    "k8s_infrastructure_provider/database/_pins.py",
+                    "k8s_infrastructure_provider/database/_policy.py",
+                    "k8s_infrastructure_qualification/database/__init__.py",
+                    "k8s_infrastructure_qualification/database/_probes.py",
+                    "k8s_infrastructure_qualification/database/_qualification.py",
+                    "k8s_infrastructure_qualification/database/_retention.py",
                     "k8s_infrastructure_provider/isolated/__init__.py",
                     "k8s_infrastructure_provider/isolated/_cli.py",
                     "k8s_infrastructure_provider/isolated/_compat.py",

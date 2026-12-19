@@ -108,7 +108,7 @@ class Selection:
 
     def database(self) -> bytes:
         """Run the existing capability validator only when identical to the pin."""
-        path = "scripts/capabilities/database/pins.py"
+        path = "src/k8s_infrastructure_provider/database/_pins.py"
         contract = self.source(path)
         require(
             contract and contract == (self.provider / path).read_bytes(),

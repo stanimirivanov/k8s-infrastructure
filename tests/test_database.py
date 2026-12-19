@@ -38,7 +38,7 @@ class DatabaseTests(unittest.TestCase):
             },
         }
         with (
-            patch.object(qualification, "get", return_value=replacement) as get,
+            patch.object(type(qualification.probes), "get", return_value=replacement) as get,
             self.assertRaisesRegex(ValueError, "identity differs"),
         ):
             qualification.primary(self.target, "neutral-db", created_cluster=original)
@@ -55,9 +55,9 @@ class DatabaseTests(unittest.TestCase):
 
         with (
             patch.object(qualification, "create_identified", side_effect=create),
-            patch.object(qualification, "get", side_effect=get),
+            patch.object(type(qualification.probes), "get", side_effect=get),
             patch.object(qualification, "kube", return_value="") as kube,
-            patch.object(qualification, "uid_delete") as delete,
+            patch.object(type(qualification.probes), "uid_delete") as delete,
             self.assertRaisesRegex(ValueError, "identity differs"),
         ):
             qualification.checkout_retention(
@@ -111,10 +111,10 @@ class DatabaseTests(unittest.TestCase):
 
         with (
             patch.object(qualification, "create_identified", side_effect=create),
-            patch.object(qualification, "get", side_effect=get),
+            patch.object(type(qualification.probes), "get", side_effect=get),
             patch.object(qualification, "kube", side_effect=kube),
-            patch.object(qualification, "bound_volume", return_value=old_volume),
-            patch.object(qualification, "uid_delete"),
+            patch.object(type(qualification.probes), "bound_volume", return_value=old_volume),
+            patch.object(type(qualification.probes), "uid_delete"),
         ):
             if occupied:
                 with self.assertRaisesRegex(ValueError, "retained-read already exists"):
@@ -141,7 +141,7 @@ class DatabaseTests(unittest.TestCase):
 
     def test_preview_never_reads_private_state_or_invokes_processes(self):
         with (
-            patch("scripts.capabilities.database.cli.download") as fetch,
+            patch.object(type(assets.operations), "download") as fetch,
             patch("scripts.providers.local_kind.runtime.command") as command,
             redirect_stdout(io.StringIO()) as output,
         ):
@@ -180,7 +180,7 @@ class DatabaseTests(unittest.TestCase):
         owner.write_bytes(b"{}")
 
         with (
-            patch.object(runtime, "materialize") as materialize,
+            patch.object(type(runtime.operations), "materialize") as materialize,
             patch("scripts.providers.local_kind.runtime.command") as command,
             self.assertRaisesRegex(ValueError, "Consumer ownership/profile/context mismatch"),
         ):
@@ -395,8 +395,8 @@ class DatabaseTests(unittest.TestCase):
                 }
             found[runtime.reference(item)] = item
         with (
-            patch.object(policy, "inspect_namespaces"),
-            patch.object(policy, "inventory", return_value=found),
+            patch.object(type(policy.operations), "inspect_namespaces"),
+            patch.object(type(policy.database), "inventory", return_value=found),
         ):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 policy.health(self.target, ("neutral-db",))
@@ -427,8 +427,8 @@ class DatabaseTests(unittest.TestCase):
             guard["spec"]["matchConstraints"][key] = {"unapproved": "scope"}
             with (
                 self.subTest(key=key),
-                patch.object(policy, "inspect_namespaces"),
-                patch.object(policy, "inventory", return_value=altered),
+                patch.object(type(policy.operations), "inspect_namespaces"),
+                patch.object(type(policy.database), "inventory", return_value=altered),
                 self.assertRaisesRegex(ValueError, "narrowed"),
             ):
                 policy.health(self.target, ("neutral-db",))
@@ -436,7 +436,9 @@ class DatabaseTests(unittest.TestCase):
     def test_existing_neutral_fixture_namespace_is_not_adopted(self):
         with (
             patch.object(qualification, "health", return_value={}),
-            patch.object(qualification, "get", return_value={"metadata": {"uid": "existing"}}),
+            patch.object(
+                type(qualification.probes), "get", return_value={"metadata": {"uid": "existing"}}
+            ),
             patch.object(qualification, "kube") as kube,
             self.assertRaisesRegex(ValueError, "namespace exists"),
         ):
@@ -449,7 +451,7 @@ class DatabaseTests(unittest.TestCase):
             "kind": "Pod",
             "metadata": {"name": "neutral", "namespace": "neutral-db", "uid": "exact-old-uid"},
         }
-        with patch.object(qualification, "command") as command:
+        with patch.object(qualification, "kube") as command:
             qualification.uid_delete(self.target, item)
         body = json.loads(command.call_args.kwargs["input_data"])
         self.assertEqual(body["preconditions"], {"uid": "exact-old-uid"})
