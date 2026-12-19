@@ -56,8 +56,8 @@ class MinimalProfileTests(unittest.TestCase):
             )
             with (
                 self.subTest(cpu=cpu, memory=memory),
-                patch.object(native, "command", side_effect=["kind v0.31.0", info]),
-                patch.object(native, "engine", return_value="unix:///engine.sock"),
+                patch.object(native.operations, "command", side_effect=["kind v0.31.0", info]),
+                patch.object(native.operations, "engine", return_value="unix:///engine.sock"),
             ):
                 if allowed:
                     native.prerequisites(self.target, creating=True)

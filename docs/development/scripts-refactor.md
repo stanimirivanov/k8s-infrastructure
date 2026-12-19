@@ -97,6 +97,20 @@ blocks and task bodies manually. The inventory never evaluates Markdown
 or imports a scanned module. Follow the [repair instructions](../../harness/README.md#repair-script-sprawl-violations)
 when a registration changes.
 
+### Isolated kind consumer compatibility
+
+The [isolated provider](../../src/k8s_infrastructure_provider/isolated/__init__.py)
+owns profile validation, private state, runtime checks, lifecycle and command
+dispatch. `scripts.consumer_kind` still serves FleetIQ D06 and the laptop
+runbook. The five modules under `scripts/providers/local_kind/` bind that
+archive to the package. `profile` selects the checkout, pinned node image,
+capacity policy and minimal-demo patch. `runtime` supplies the bounded runner,
+`state` supplies the transition guard, `lifecycle` defers capacity and network
+hooks until creation, and `cli` exposes the same preview and execute routes.
+The four `scripts.consumer_*` import redirects below still support dependent
+capabilities. Retire each binding only after its callers switch, the pinned
+archive replay passes and the removal review in Q19 approves it.
+
 ## Q1. Use canonical imports in provider implementation
 
 **Agreed.** The first PR redirects six legacy module names across five
