@@ -150,17 +150,17 @@ class NetworkTests(unittest.TestCase):
             )
 
     def test_install_refuses_existing_profiles_before_any_cluster_access(self):
-        with patch.object(network_runtime.consumer_lifecycle, "owned") as owned:
+        with patch.object(type(network_runtime.operations.lifecycle), "owned") as owned:
             with self.assertRaisesRegex(ValueError, "no CNI replacement"):
                 network_runtime.install(Target("neutral", "local-engine", self.root))
         owned.assert_not_called()
 
     def test_existing_cni_is_refused_before_asset_download_or_writes(self):
         with (
-            patch.object(network_runtime.consumer_lifecycle, "owned"),
+            patch.object(type(network_runtime.operations.lifecycle), "owned"),
             patch.object(network_runtime, "kube", return_value="kindnet kube-proxy"),
-            patch.object(network_runtime, "download") as download,
-            patch.object(network_runtime, "apply_objects") as write,
+            patch.object(type(network_runtime.assets), "download") as download,
+            patch.object(type(network_runtime.operations), "apply_objects") as write,
             self.assertRaisesRegex(ValueError, "no in-place network replacement"),
         ):
             network_runtime.install(self.target)

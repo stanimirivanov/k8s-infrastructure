@@ -150,6 +150,18 @@ protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
 allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
 
 [[tool.importlinter.contracts]]
+name = "Use the public network provider boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.network.*"]
+allowed_importers = ["k8s_infrastructure_provider.network"]
+
+[[tool.importlinter.contracts]]
+name = "Use the public network qualification boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_qualification.network.*"]
+allowed_importers = ["k8s_infrastructure_qualification.network"]
+
+[[tool.importlinter.contracts]]
 name = "Use the isolated kind package boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.isolated.*"]
@@ -274,6 +286,8 @@ source_modules = [
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.isolated",
+    "k8s_infrastructure_provider.network._resources",
+    "k8s_infrastructure_qualification.network._fixtures",
     "k8s_infrastructure_provider.bounded_docker._protocol",
     "k8s_infrastructure_provider.host_admission._policy",
     "k8s_infrastructure_provider.host_admission._request",
