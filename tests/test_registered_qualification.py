@@ -469,6 +469,11 @@ class RegisteredQualificationTests(TestCase):
                 "replaced-claim",
                 "replaced-job",
                 "failed-job",
+                "conflicting-job",
+                "malformed-job",
+                "wrong-storage",
+                "unbound",
+                "replaced-namespace",
                 "occupied",
                 "changed-uid",
             ):
@@ -521,6 +526,8 @@ class RegisteredQualificationTests(TestCase):
                 ]:
                     return "namespace/kind-rehearsal" if mode == "occupied" else ""
                 if args[:3] == ["get", "namespace", "kind-rehearsal"]:
+                    if mode == "replaced-namespace" and "pvc" in resources:
+                        return "replacement-namespace"
                     return resources["kind-rehearsal"]["metadata"]["uid"]
                 if args[:4] == ["-n", "kind-rehearsal", "wait", "--for=condition=Complete"]:
                     self.assertEqual(args[-2:], ["job/dns", "job/pvc"])
@@ -546,6 +553,10 @@ class RegisteredQualificationTests(TestCase):
                     item = resources[name]
                     if kind == "pvc":
                         item["status"] = {"phase": "Bound"}
+                        if mode == "wrong-storage":
+                            item["spec"]["storageClassName"] = "foreign"
+                        if mode == "unbound":
+                            item["status"]["phase"] = "Pending"
                         if mode == "replaced-claim":
                             item["metadata"]["uid"] = "replacement-claim"
                     else:
@@ -554,6 +565,13 @@ class RegisteredQualificationTests(TestCase):
                             "Failed" if name == "pvc" and mode == "failed-job" else "Complete"
                         )
                         item["status"] = {"conditions": [{"type": condition, "status": "True"}]}
+                        if name == "pvc" and mode in ("conflicting-job", "malformed-job"):
+                            item["status"]["conditions"].append(
+                                {
+                                    "type": "Failed",
+                                    "status": "True" if mode == "conflicting-job" else "invalid",
+                                }
+                            )
                         if name == "pvc" and mode == "replaced-job":
                             item["metadata"]["uid"] = "replacement-job"
                     return json.dumps(item)
@@ -596,6 +614,16 @@ class RegisteredQualificationTests(TestCase):
                     result = json.loads(receipt.read_text())
                     self.assertEqual(result["outcome"], "failed")
                     self.assertEqual(result["failure"]["phase"], "storage")
+                    if mode != "occupied":
+                        self.assertEqual(
+                            [item["uid"] for item in result["fixtureIdentities"]["storage"]],
+                            [
+                                "created-kind-rehearsal",
+                                "created-probe-data",
+                                "created-dns",
+                                "created-pvc",
+                            ],
+                        )
                     if mode == "wait-failure":
                         self.assertEqual(result["failure"]["category"], "timeout")
                     self.assertEqual(deleted, [])

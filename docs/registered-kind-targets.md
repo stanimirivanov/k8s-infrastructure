@@ -878,6 +878,63 @@ result, both bootstrap results, and teardown outcome. Keep the approval,
 state, kubeconfig, key, plans, and detailed execution logs in Operations
 storage. Publish the reviewed provider revision only after qualification.
 
+### DNS and storage runner decision
+
+**Keep the single kubectl procedure above.** The
+[#262](https://github.com/stanimirivanov/k8s-infrastructure/issues/262)
+offline comparison found a smaller process count with Chainsaw, but it
+would add a binary and another assertion format while leaving ownership,
+creation and evidence handling in the provider. No runner installation,
+resident controller or additional approval is required.
+
+The experiment used the [same four resources](../clusters/local-kind/iac-pilot/rehearsal/probes.yaml)
+at provider revision `210561fec5c6c71be3b56b5884e2984815852741`.
+Both clients read synthetic responses for those exact objects, with UIDs
+and statuses supplied by a loopback API double. Only the wait and final
+Job and claim checks varied. The lock, create receipt, target UID checks,
+vacant namespace check and immediate recording of all four create responses
+stay outside either observer. A name lookup cannot recover the original UID
+after replacement.
+
+| Observation step | kubectl v1.35.0 | [Chainsaw v0.2.15](https://github.com/kyverno/chainsaw/releases/tag/v0.2.15) |
+| --- | --- | --- |
+| Linux amd64 executable | Existing 58,597,560 bytes | Additional 195,289,250 bytes |
+| Successful child processes | One wait and three gets | One test with three assertions |
+| Successful HTTP reads including discovery | 11 | 16 |
+| Observation code | 32 Python lines using the shared Job assertion | 44 YAML lines plus UID injection and invocation |
+| Median elapsed, five local successes | 381 ms (359–416) | 290 ms (277–302) |
+| Reads required | Get Jobs and PVC, list/watch Jobs | Get namespace, Jobs and PVC, poll assertions |
+| Evidence | Provider phase receipt with original UIDs | JSON operation report omitted the fixture UIDs |
+
+The [storage functions](../scripts/providers/local_kind/registered_qualification.py)
+contain 73 nonblank lines including the shared checkout cleanup branch.
+Replacing 32 observation lines leaves 41 shared lines and at least 44
+candidate lines. Both paths still need discovery, namespace reads and
+creation of the namespace, claim and two Jobs. Neither observer needed a
+write or delete in the replay. The candidate selected the existing
+`kind-rehearsal` namespace with `--skip-delete`. Its three resource
+assertions matched the recorded UIDs, required Complete without Failed
+and valid condition statuses on each Job, and required a Bound standard PVC.
+
+Each trial used an empty client cache and synthetic kubeconfig. Timing
+includes client startup and JSON reporting for the candidate. A 500 ms
+test wait or per-assertion timeout kept the replay bounded. Both clients
+rejected a failed Job, contradictory conditions, malformed status, wrong
+class, Pending claim, replaced Job and timeout. A Failed-only Job can
+consume the native wait budget because it never becomes Complete. The
+supported wait remains 150 seconds under the outer operation deadline.
+The [registered tests](../tests/test_registered_qualification.py) also
+exercise namespace, claim and target replacement, retained failure receipts
+and refusal to adopt an occupied namespace.
+
+**Live comparison pending.** These timings exclude scheduling, DNS, storage
+provisioning and the common launcher. They establish no live parity.
+Before reconsidering adoption, separately authorize a named disposable
+baseline and adequate headroom or an idle window. Compare observers against
+the same created UIDs under the target lock. Record elapsed time, API access,
+both outcomes and private evidence. Stop on identity drift or failure and
+retain the fixtures for separately approved recovery or teardown.
+
 ## Recover a stopped operation
 
 - For a busy lock, wait for the holder to exit. Inspect the running operation
