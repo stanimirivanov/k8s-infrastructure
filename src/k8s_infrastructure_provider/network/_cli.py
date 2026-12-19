@@ -1,0 +1,185 @@
+"""Networking previews, explicit partial bootstrap recovery and native qualification."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.error import URLError
+
+import yaml
+
+from ..isolated import Target  # noqa: TID252  Use the selected archive.
+from ..isolated import compat as profiles  # noqa: TID252  Use the selected archive.
+from ..runtime import Failure  # noqa: TID252  Use the selected archive.
+from . import _resources as resources
+from ._operations import Network
+
+type Document = dict[str, Any]
+
+
+MINIMAL_PROFILE = profiles.MINIMAL_PROFILE
+NETWORK_PROFILES = profiles.NETWORK_PROFILES
+
+
+def _emit(message: str) -> None:
+    sys.stdout.write(message + "\n")
+
+
+@dataclass(frozen=True)
+class Command:
+    """Route explicit operations and preview without acquiring live credentials."""
+
+    network: Network
+    validate_hostname: Callable[[str], str]
+    workloads: Callable[[Target], list[Document]]
+    verify_rendered_images: Callable[[str, dict[str, list[str]]], None]
+    qualify: Callable[[Target, str], Document]
+    qualify_minimal: Callable[[Target, str, Document, str], Document]
+
+    def main(self, argv: list[str] | None = None) -> int:
+        """Dispatch the original preview and explicit execution routes."""
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument(
+            "action", choices=("asset-check", "apply", "health", "handoff", "qualify", "remove")
+        )
+        parser.add_argument("--profile", choices=(*NETWORK_PROFILES, MINIMAL_PROFILE))
+        parser.add_argument("--consumer")
+        parser.add_argument("--docker-context")
+        parser.add_argument("--state-root", type=Path)
+        parser.add_argument("--https-port", type=int)
+        parser.add_argument("--hostname")
+        parser.add_argument("--request", type=Path)
+        parser.add_argument("--host-id")
+        parser.add_argument("--execute", action="store_true")
+        parser.add_argument("--confirm-delete")
+        args = parser.parse_args(argv)
+        try:
+            if args.action == "asset-check":
+                self._assets()
+            else:
+                _emit(json.dumps(self._dispatch(args), indent=2))
+            return 0
+        except Failure as error:
+            _emit(
+                json.dumps(
+                    {
+                        "failure": error.evidence,
+                        "receipt": "Check the selected target's private network qualification receipt if reserved.",
+                    }
+                )
+            )
+        except ValueError as error:
+            _emit(
+                "Networking input/response parsing failed; private details withheld."
+                if isinstance(error, json.JSONDecodeError)
+                else f"Networking refused or incomplete: {error}"
+            )
+        except (OSError, URLError, TypeError, KeyError, yaml.YAMLError):
+            _emit(
+                "Networking prerequisite or command failed; partial state retained; private details withheld."
+            )
+        return 1
+
+    def _assets(self) -> None:
+        assets = self.network.assets.download()
+        with tempfile.TemporaryDirectory(prefix="network-assets-") as directory:
+            for profile in (*NETWORK_PROFILES, MINIMAL_PROFILE):
+                target = Target("qual-validation", "local-engine", Path(directory), profile, 18443)
+                shared, documents = self.network.assets.render(target, *assets)
+                if profile == MINIMAL_PROFILE:
+                    minimal_images = resources.required_images(
+                        resources.controllers(documents), self.workloads(target)
+                    )
+                    self.verify_rendered_images("network", minimal_images)
+                    _emit(
+                        json.dumps(
+                            {
+                                "minimalDemoRequiredImages": minimal_images,
+                                "minimalDemoResourceEnvelope": resources.rendered_bounds_with_envelopes(
+                                    self.network.lifecycle.profiles.scheduler_envelopes(target),
+                                    documents,
+                                ),
+                            },
+                            sort_keys=True,
+                        )
+                    )
+                _emit(
+                    f"Verified pinned networking assets and Helm render for {profile}: "
+                    f"{len(shared)} APIs, {len(documents)} resources; no cluster access."
+                )
+
+    def _dispatch(self, args: argparse.Namespace) -> Document:
+        if any(
+            value is None
+            for value in (
+                args.profile,
+                args.consumer,
+                args.docker_context,
+                args.state_root,
+                args.https_port,
+            )
+        ):
+            raise ValueError(
+                "Explicit profile, consumer, Docker context, private state root and HTTPS port required"
+            )
+        target = Target(
+            args.consumer, args.docker_context, args.state_root, args.profile, args.https_port
+        )
+        hostname = self.validate_hostname(args.hostname or f"{target.consumer}.localhost")
+        if target.profile == MINIMAL_PROFILE:
+            if args.action != "qualify" or not target.consumer.startswith("qual-"):
+                raise ValueError(
+                    "Minimal-demo only supports dedicated cold networking qualification on a qual- target"
+                )
+            if args.execute:
+                if args.request is None or not args.host_id:
+                    raise ValueError(
+                        "Minimal-demo requires the original admission request and current host ID"
+                    )
+                return self.qualify_minimal(
+                    target, hostname, json.loads(profiles.read_bounded(args.request)), args.host_id
+                )
+        elif args.request is not None or args.host_id is not None:
+            raise ValueError("Host admission inputs are only supported for minimal-demo")
+        if not args.execute:
+            return self._preview(args, target, hostname)
+        return self._execute(args, target, hostname)
+
+    def _execute(self, args: argparse.Namespace, target: Target, hostname: str) -> Document:
+        if args.action == "apply":
+            result = self.network.resume(target)
+        elif args.action in {"health", "handoff"}:
+            result = self.network.health(target)
+        elif args.action == "qualify":
+            result = self.qualify(target, hostname)
+        else:
+            self.network.lifecycle.down(target, args.confirm_delete)
+            result = {
+                "cluster": target.name,
+                "outcome": "removed",
+                "hostTrustStoreChanged": False,
+            }
+        return result
+
+    def _preview(self, args: argparse.Namespace, target: Target, hostname: str) -> Document:
+        return {
+            "action": args.action,
+            "execution": "not-performed",
+            "cluster": target.name,
+            "context": target.context,
+            "dockerContext": target.docker_context,
+            "kindConfiguration": self.network.lifecycle.profiles.configuration(target),
+            "origin": f"https://{hostname}:{target.https_port}",
+            "assets": self.network.assets.selection(),
+            "mutations": (
+                "Verify admitted capped pre-Cilium nodes, stage Cilium, then create disposable bounded probe fixtures. Retain receipt and fixtures; remove through minimal_bootstrap down."
+                if target.profile == MINIMAL_PROFILE
+                else "Create only fresh-profile CNI/Gateway resources; apply explicitly recovers this profile's partial bootstrap. Qualify creates neutral namespaces, policies, TLS leaf and routes. Removal destroys only the confirmed whole target; no in-place CNI uninstall or trust-store change."
+            ),
+        }

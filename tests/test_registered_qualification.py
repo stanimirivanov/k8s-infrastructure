@@ -8,6 +8,7 @@ from unittest import TestCase
 from unittest.mock import call, patch
 
 from scripts.providers.local_kind import registered_qualification as qualification
+from src.k8s_infrastructure_qualification.network import tls as network_tls
 
 
 class RegisteredQualificationTests(TestCase):
@@ -411,11 +412,9 @@ class RegisteredQualificationTests(TestCase):
                     },
                 ),
                 patch.object(qualification, "observe_nodes", return_value={}),
-                patch.object(qualification.network_probe, "request", side_effect=request),
-                patch.object(qualification.network_probe, "rejection"),
-                patch.object(
-                    qualification.network_probe, "wrong_host_rejection", return_value="sni"
-                ),
+                patch.object(network_tls, "request", side_effect=request),
+                patch.object(network_tls, "rejection"),
+                patch.object(network_tls, "wrong_host_rejection", return_value="sni"),
                 patch.object(
                     qualification, "qualify_storage", return_value={"claimPhase": "Bound"}
                 ) as storage,

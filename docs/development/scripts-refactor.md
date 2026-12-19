@@ -111,6 +111,28 @@ The four `scripts.consumer_*` import redirects below still support dependent
 capabilities. Retire each binding only after its callers switch, the pinned
 archive replay passes and the removal review in Q19 approves it.
 
+### Network compatibility and evidence
+
+The [network provider](../../src/k8s_infrastructure_provider/network/__init__.py)
+binds the reviewed releases and scheduler envelopes through `Assets`. `Network`
+checks node ownership before readiness, applies missing schemas and waits for
+all of them with one bounded kubectl invocation. It checks the GatewayClass
+again after discovery. A health result describes controllers only.
+
+The [qualification package](../../src/k8s_infrastructure_qualification/network/__init__.py)
+uses the selected target and kubectl adapter to exercise both directions of
+policy, the foreign route, verified loopback TLS and private ingress. Every
+route parent must supply the requested condition at the current generation.
+No host trust changes are made. The offline Helm fixture exercises the render
+contract. Only an explicit live run can produce traffic evidence.
+
+Keep `scripts.network` and the bounded `scripts.network_assets` worker for
+FleetIQ D06 and the minimal-demo pipeline. The seven modules under
+`scripts/capabilities/network/` bind checkout inputs, deferred minimal-demo
+calls and historical imports for those callers, registered qualification and
+database bootstrap. Retire each adapter after its last caller migrates and
+the archive and wheel replays pass the Q19 removal review.
+
 ## Q1. Use canonical imports in provider implementation
 
 **Agreed.** The first PR redirects six legacy module names across five

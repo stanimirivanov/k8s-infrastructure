@@ -79,6 +79,11 @@ import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered
 from k8s_infrastructure_provider import isolated
+from k8s_infrastructure_provider import network as cni
+from k8s_infrastructure_qualification import network as probes
+check_exports(cni, {"Assets", "Network", "Command", "require_profile", "listener_available", "resources", "compat"})
+check_exports(cni.compat, {"MANAGER", "OWNER", "SELECTION_LABEL", "ownership_labels", "validate_rendered", "comparable_spec", "verify_pod_template"})
+check_exports(probes, {"Qualification", "fixtures", "tls", "CURL_PROBE", "one_header"})
 check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
                          "Profiles", "Target", "RegisteredKindTarget", "compat"})
 check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK_PROFILES",
@@ -375,6 +380,13 @@ for package in sys.argv[1:]:
     for name in module.__all__:
         assert not name.startswith("_") and hasattr(module, name), (package, name)
 
+from k8s_infrastructure_qualification.network import tls
+try:
+    tls.fixture_certificate("neutral", "neutral.localhost")
+except ValueError as exc:
+    assert "make bootstrap" in str(exc)
+else:
+    raise AssertionError("Unexpected TLS dependency in core wheel")
 cases = json.loads(Path("assets.json").read_text())
 network, database, argo, workflows = cases["inputs"]
 cnpg = json.loads(Path("database.json").read_text())["assets"]["cnpg"]
@@ -658,6 +670,26 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+NETWORK_REPLAY = """
+import sys, unittest
+from unittest.mock import patch
+from k8s_infrastructure_provider import network, isolated
+from k8s_infrastructure_qualification import network as probes
+sys.path.insert(0,sys.argv.pop(1))
+from scripts import network as entry, network_runtime, network_assets, network_qualification, network_tls
+from tests import test_network_operations as operations, test_network_render as render
+assert type(entry.main.__self__) is operations.provider.Command is not network.Command
+assert type(network_runtime.operations) is operations.provider.Network is not network.Network
+assert type(network_assets.operations) is operations.provider.Assets is not network.Assets
+assert type(network_qualification.operations) is operations.evidence.Qualification is not probes.Qualification
+assert network_tls is operations.evidence.tls is not probes.tls
+for module in (operations, render):
+    for provider, evidence, target in [(module.provider,module.evidence,module.Target),(network,probes,isolated.Target)]:
+        with patch.multiple(module,provider=provider,evidence=evidence,Target=target):
+            suite=unittest.defaultTestLoader.loadTestsFromModule(module)
+            assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 ISOLATED_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
@@ -898,6 +930,10 @@ modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegat
 if sys.argv[2].endswith("._jobs"):
     from k8s_infrastructure_qualification import assert_job_completed
     modules = ("scripts.providers.local_kind.registered_qualification",)
+if ".network." in sys.argv[2]:
+    from k8s_infrastructure_provider import network
+    from k8s_infrastructure_qualification import network as probes
+    modules = ("scripts.network",)
 if ".isolated." in sys.argv[2]:
     from k8s_infrastructure_provider import isolated
     modules = ("scripts.consumer_kind",)
@@ -934,6 +970,10 @@ for module in modules:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
         assert sys.argv[2] in {"src.k8s_infrastructure_provider.isolated._compat",
+            "src.k8s_infrastructure_provider.network._compat",
+            "src.k8s_infrastructure_provider.network._resources",
+            "src.k8s_infrastructure_qualification.network._fixtures",
+            "src.k8s_infrastructure_qualification.network._tls",
             "src.k8s_infrastructure_provider.bounded_docker._compat",
             "src.k8s_infrastructure_provider.resource_metrics._compat",
                                 "src.k8s_infrastructure_qualification.registered_audit._compat"} or (
@@ -1064,6 +1104,7 @@ class InstallablePackageTests(unittest.TestCase):
             "isolated-network-full-local/profile.yaml",
             "isolated-network-transition-test-local/profile.yaml",
             "minimal-demo/profile.yaml",
+            "isolated-network-local/cilium-values.yaml",
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
@@ -1106,12 +1147,15 @@ class InstallablePackageTests(unittest.TestCase):
             "test_argocd_status.py",
             "test_asset_downloads.py",
             "test_database_entrypoints.py",
+            "test_network_operations.py",
+            "test_network_render.py",
             "test_network_entrypoints.py",
         ):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
+            NETWORK_REPLAY,
             ISOLATED_REPLAY,
             BOUNDED_REPLAY,
             STORAGE_REPLAY,
@@ -1226,6 +1270,14 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_evidence.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_witness.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/network/_assets.py",
+            reviewed / "src/k8s_infrastructure_provider/network/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/network/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/network/_operations.py",
+            reviewed / "src/k8s_infrastructure_provider/network/_resources.py",
+            reviewed / "src/k8s_infrastructure_qualification/network/_checks.py",
+            reviewed / "src/k8s_infrastructure_qualification/network/_fixtures.py",
+            reviewed / "src/k8s_infrastructure_qualification/network/_tls.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_cli.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_lifecycle.py",
@@ -1355,6 +1407,16 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/network/__init__.py",
+                    "k8s_infrastructure_provider/network/_assets.py",
+                    "k8s_infrastructure_provider/network/_cli.py",
+                    "k8s_infrastructure_provider/network/_compat.py",
+                    "k8s_infrastructure_provider/network/_operations.py",
+                    "k8s_infrastructure_provider/network/_resources.py",
+                    "k8s_infrastructure_qualification/network/__init__.py",
+                    "k8s_infrastructure_qualification/network/_checks.py",
+                    "k8s_infrastructure_qualification/network/_fixtures.py",
+                    "k8s_infrastructure_qualification/network/_tls.py",
                     "k8s_infrastructure_provider/isolated/__init__.py",
                     "k8s_infrastructure_provider/isolated/_cli.py",
                     "k8s_infrastructure_provider/isolated/_compat.py",
