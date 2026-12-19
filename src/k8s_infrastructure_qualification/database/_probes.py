@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 type Document = dict[str, Any]
+
+
+def marker_statement(marker: str) -> str:
+    """Restrict the SQL marker to a provider-generated UUID or Kubernetes UID."""
+    if not re.fullmatch(r"[a-f0-9-]{36}", marker):
+        raise ValueError("Neutral PostgreSQL fixture has an invalid UID")
+    return (
+        "CREATE TABLE neutral_persistence(marker text PRIMARY KEY); "  # noqa: S608  Validated UID alphabet excludes SQL delimiters.
+        f"INSERT INTO neutral_persistence VALUES ('{marker}');"
+    )
 
 
 class Target(Protocol):

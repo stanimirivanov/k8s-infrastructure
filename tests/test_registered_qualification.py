@@ -164,11 +164,13 @@ class RegisteredQualificationTests(TestCase):
             with (
                 patch.object(qualification.runtime, "command", side_effect=kubectl),
                 patch.object(
-                    qualification.database_assets,
+                    type(qualification.database_assets.operations),
                     "download_bounded",
                     return_value={"kind-storage": []},
                 ),
-                patch.object(qualification.database_assets, "render", return_value={}),
+                patch.object(
+                    type(qualification.database_assets.operations), "render", return_value={}
+                ),
                 self.assertRaises(qualification.failure.Failure) as raised,
             ):
                 qualification.qualify(target, None)
@@ -178,6 +180,57 @@ class RegisteredQualificationTests(TestCase):
             receipt = json.loads((Path(path) / "substrate-qualification.json").read_text())
             self.assertEqual(receipt["capabilities"], {})
             self.assertEqual(receipt["outcome"], "failed")
+
+    def test_unselected_checkout_never_prepares_database(self):
+        with TemporaryDirectory() as path:
+            target = self.checkout_target(path)
+            with (
+                patch.object(
+                    qualification.runtime, "incarnation", return_value=target.expected_uid
+                ),
+                patch.object(qualification, "registered_database") as db,
+                patch.object(qualification, "qualify_network", return_value={"qualified": True}),
+                patch.object(qualification, "qualify_storage", return_value={"qualified": True}),
+            ):
+                result = qualification.qualify(target, None)
+                self.assertEqual(set(result["capabilities"]), {"network", "storage"})
+                self.assertEqual(db.mock_calls, [])
+
+    def test_database_retry_preserves_completed_phases_and_redacts_failure(self):
+        with TemporaryDirectory() as path:
+            target = replace(self.checkout_target(path), database_capability=True)
+            db = qualification.registered_database
+            with (
+                patch.object(
+                    qualification.runtime, "incarnation", return_value=target.expected_uid
+                ),
+                patch.object(
+                    qualification, "qualify_network", return_value={"qualified": True}
+                ) as network,
+                patch.object(
+                    qualification, "qualify_storage", return_value={"qualified": True}
+                ) as storage,
+                patch.object(db, "prepare"),
+                patch.object(db, "require_vacant") as vacant,
+                patch.object(
+                    db, "qualify", side_effect=[ValueError("private-password"), {"qualified": True}]
+                ) as install,
+            ):
+                with self.assertRaises(qualification.failure.Failure):
+                    qualification.qualify(target, None)
+                receipt = (target.directory / "substrate-qualification.json").read_text()
+                self.assertNotIn("private-password", receipt)
+                self.assertEqual(json.loads(receipt)["outcome"], "failed")
+                vacant.side_effect = ValueError("occupied")
+                with self.assertRaises(qualification.failure.Failure):
+                    qualification.qualify(target, None)
+                install.assert_called_once()
+                vacant.side_effect = None
+                result = qualification.qualify(target, None)
+                self.assertTrue(result["capabilities"]["database"]["qualified"])
+                self.assertNotIn("private-password", json.dumps(result))
+                network.assert_called_once()
+                storage.assert_called_once()
 
     def test_database_checkout_refreshes_readiness_and_preserves_original_fixture_proof(self):
         with TemporaryDirectory() as path:

@@ -173,6 +173,24 @@ The policy and schema aliases preserve the original imports. Remove each
 adapter after its last caller migrates and the archive and wheel replays
 pass the Q19 review.
 
+### Registered database compatibility and evidence
+
+Only an opted-in registered checkout prepares database assets. The
+[database provider](../../src/k8s_infrastructure_provider/database/__init__.py)
+uses the selected checkout's bounded release files, Kustomize renderer,
+installer and inventory. The
+[qualification package](../../src/k8s_infrastructure_qualification/database/__init__.py)
+checks controller placement and the neutral PostgreSQL primary, writes and
+reads the marker, and reuses the UID-guarded retention probe. Offline replay
+covers both packages with fixture responses. Live qualification remains
+a separate, explicitly authorized operation.
+
+Keep `scripts/providers/local_kind/registered_database.py` for the registered
+coordinator. It binds the checkout deadline, driver release, admission and
+ownership checks to the public packages. Remove it after the coordinator
+migrates in #297 and the Q19 archive and wheel review in #305 confirms
+there are no remaining callers.
+
 ## Q1. Use canonical imports in provider implementation
 
 **Agreed.** The first PR redirects six legacy module names across five
