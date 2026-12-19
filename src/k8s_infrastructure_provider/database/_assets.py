@@ -42,14 +42,15 @@ class Assets:
     root: Path
     release_file: Callable[[], Path] | None = None
 
+    def release_bytes(self) -> bytes:
+        """Read the selected declaration once for both validation and worker input."""
+        path = self.release_file() if self.release_file else self.root / RELEASE_PATH
+        return compat.read_release_declaration(path)
+
     def selection(self, data: bytes | None = None) -> Document:
         """Require versioned upstream assets and immutable helper images."""
         return release_selection(
-            compat.read_release_declaration(
-                (self.release_file() if self.release_file else self.root / RELEASE_PATH)
-                if data is None
-                else data
-            )
+            self.release_bytes() if data is None else compat.read_release_declaration(data)
         )
 
     def download(

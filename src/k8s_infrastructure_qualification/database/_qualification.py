@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Unpack
 
-from ._probes import LABEL, POD_UID_ENV, Probes, Target
+from ._probes import LABEL, POD_UID_ENV, Probes, Target, marker_statement
 from ._retention import Rebind, Reservation
 
 type Document = dict[str, Any]
@@ -106,9 +106,7 @@ class Qualification[T: Target]:
             target,
             namespace,
             name,
-            "CREATE TABLE neutral_persistence(marker text PRIMARY KEY); INSERT INTO neutral_persistence VALUES ('"  # noqa: S608  Only a locally generated UUID enters this statement.
-            + str(marker)
-            + "');",
+            marker_statement(str(marker)),
             pod_uid=uid,
         )
         self.probes.uid_delete(target, pod)

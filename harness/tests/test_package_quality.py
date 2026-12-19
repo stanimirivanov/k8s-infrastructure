@@ -71,6 +71,8 @@ class PackageQualityTests(unittest.TestCase):
             (f"../{QUALIFICATION}/_jobs", f"{QUALIFICATION}.delegated_argo._checks"),
             ("database/_pins", "socket"),
             ("assets/_workers", f"{PROVIDER}.database._operations"),
+            ("assets/_workers", f"{PROVIDER}.database._checkout"),
+            (f"../{QUALIFICATION}/database/_checkout", "subprocess"),
             (f"../{QUALIFICATION}/database/_probes", "subprocess"),
             (f"../{QUALIFICATION}/_jobs", f"{QUALIFICATION}.database._retention"),
             ("_objects", "subprocess"),

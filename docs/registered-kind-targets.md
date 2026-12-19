@@ -520,6 +520,10 @@ backup or recovery acceptance. [Database capability](database-and-storage.md)
   filesystem capacity. It records the current primary and exact bound fixture
   claim and volume UIDs under `currentFixtureIdentities`. The `postgres` and
   `retention` entries document the original SQL and deletion/rebind proof.
+  Refresh refuses changed artifact pins or Deployment UIDs. It compares
+  both bound claims and volumes with the original proof and private UID
+  journal, including the journaled identity of the deleted claim. It never
+  repeats the SQL write or rebind.
   An unfinished database phase with occupied names stops for inspection.
   Preserve ambiguous objects and retained data. Use a
   fresh, separately authorized disposable target or obtain a reviewed cleanup plan

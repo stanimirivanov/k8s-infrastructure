@@ -93,10 +93,10 @@ check_exports(delegated.compat, {"LABEL", "OWNER", "labels", "admission", "bindi
 check_exports(workflow, {"FIXTURE", "WORKFLOW", "Qualification", "submission"})
 from k8s_infrastructure_provider import database as db
 from k8s_infrastructure_qualification import database as persistence
-check_exports(db, {"Assets", "Database", "Policy", "Command", "compat"})
+check_exports(db, {"Checkout", "Selection", "Assets", "Database", "Policy", "Command", "compat"})
 check_exports(db.compat, {"RELEASE_PATH", "MANAGER", "CONTROLLERS", "BUILTINS", "STORAGE_CLASS",
     "STORAGE_SETTINGS", "CHECKOUT_SUT", "release_selection", "checkout_selection", "preview"})
-check_exports(persistence, {"Probes", "Qualification", "POD_UID_ENV"})
+check_exports(persistence, {"Checkout", "Probes", "Qualification", "POD_UID_ENV"})
 check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
                          "Profiles", "Target", "RegisteredKindTarget", "compat"})
 check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK_PROFILES",
@@ -712,6 +712,10 @@ from k8s_infrastructure_qualification import database as probes
 sys.path.insert(0,sys.argv.pop(1))
 from scripts import database, database_runtime, database_assets, database_policy, database_qualification
 from tests import test_database_provider as provider, test_database_persistence as persistence
+from tests import test_registered_database as checkout
+from scripts.providers.local_kind import registered_database as legacy
+assert type(legacy.provider) is checkout.provider.Checkout is not installed.Checkout
+assert type(legacy.operations) is checkout.qualification.Checkout is not probes.Checkout
 for bound, name in [(database.main.__self__, "Command"), (database_runtime.operations, "Database"),
                     (database_assets.operations, "Assets"), (database_policy.operations, "Policy")]:
     assert type(bound) is getattr(provider.provider, name) is not getattr(installed, name)
@@ -719,10 +723,10 @@ assert type(database_qualification.operations) is persistence.evidence.Qualifica
 assert type(database_qualification.probes) is persistence.evidence.Probes is not probes.Probes
 def exercise():
     suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
-                               for module in (provider, persistence))
+                               for module in (provider, persistence, checkout))
     assert unittest.TextTestRunner().run(suite).wasSuccessful()
 exercise()
-with patch.multiple(provider, provider=installed, Target=isolated.Target), patch.object(persistence, "evidence", probes):
+with patch.multiple(provider, provider=installed, Target=isolated.Target), patch.object(persistence, "evidence", probes), patch.multiple(checkout, provider=installed, qualification=probes, Target=isolated.Target):
     exercise()
 """
 
@@ -993,7 +997,7 @@ if ".delegated_argo." in sys.argv[2]:
 if ".database." in sys.argv[2]:
     from k8s_infrastructure_provider import database
     from k8s_infrastructure_qualification import database as persistence
-    modules = ("scripts.database",)
+    modules = ("scripts.providers.local_kind.registered_database",) if sys.argv[2].endswith("._checkout") else ("scripts.database",)
 if ".network." in sys.argv[2]:
     from k8s_infrastructure_provider import network
     from k8s_infrastructure_qualification import network as probes
@@ -1219,6 +1223,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_delegated_probes.py",
             "fixtures/database-controllers.yaml",
             "test_database_provider.py",
+            "test_registered_database.py",
             "test_database_persistence.py",
             "test_database_entrypoints.py",
             "test_network_operations.py",
@@ -1365,12 +1370,14 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_provider/delegated_argo/_security.py",
             reviewed / "src/k8s_infrastructure_qualification/delegated_argo/_checks.py",
             reviewed / "src/k8s_infrastructure_provider/database/_assets.py",
+            reviewed / "src/k8s_infrastructure_provider/database/_checkout.py",
             reviewed / "src/k8s_infrastructure_provider/database/_cli.py",
             reviewed / "src/k8s_infrastructure_provider/database/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/database/_operations.py",
             reviewed / "src/k8s_infrastructure_provider/database/_pins.py",
             reviewed / "src/k8s_infrastructure_provider/database/_policy.py",
             reviewed / "src/k8s_infrastructure_qualification/database/_probes.py",
+            reviewed / "src/k8s_infrastructure_qualification/database/_checkout.py",
             reviewed / "src/k8s_infrastructure_qualification/database/_qualification.py",
             reviewed / "src/k8s_infrastructure_qualification/database/_retention.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_cli.py",
@@ -1526,6 +1533,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_qualification/delegated_argo/_checks.py",
                     "k8s_infrastructure_provider/database/__init__.py",
                     "k8s_infrastructure_provider/database/_assets.py",
+                    "k8s_infrastructure_provider/database/_checkout.py",
                     "k8s_infrastructure_provider/database/_cli.py",
                     "k8s_infrastructure_provider/database/_compat.py",
                     "k8s_infrastructure_provider/database/_operations.py",
@@ -1533,6 +1541,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/database/_policy.py",
                     "k8s_infrastructure_qualification/database/__init__.py",
                     "k8s_infrastructure_qualification/database/_probes.py",
+                    "k8s_infrastructure_qualification/database/_checkout.py",
                     "k8s_infrastructure_qualification/database/_qualification.py",
                     "k8s_infrastructure_qualification/database/_retention.py",
                     "k8s_infrastructure_provider/isolated/__init__.py",
