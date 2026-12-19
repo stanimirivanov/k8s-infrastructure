@@ -1,0 +1,10 @@
+systemReserved:
+  cpu: 2000m
+  memory: "12884901888"
+kubeReserved:
+  cpu: 250m
+  memory: "536870912"
+enforceNodeAllocatable: [pods]
+cgroupsPerQOS: true
+evictionHard:
+  memory.available: 100Mi
