@@ -935,6 +935,102 @@ the same created UIDs under the target lock. Record elapsed time, API access,
 both outcomes and private evidence. Stop on identity drift or failure and
 retain the fixtures for separately approved recovery or teardown.
 
+### Restore the neutral file to a fresh claim
+
+**Offline fixture only. Live restore pending.** This optional drill follows
+a successful disposable `kind-baseline` qualification. It never runs as
+part of bootstrap or `qualify-baseline`. The source is the public BusyBox
+file written by the [PVC Job](../clusters/local-kind/iac-pilot/rehearsal/probes.yaml).
+Never substitute a consumer volume, database or executable.
+
+Run `uv run --locked --offline --no-sync python -m pytest -q --disable-socket tests/test_neutral_restore.py`
+for the [offline replay](../tests/test_neutral_restore.py). Temporary
+directories stand in for mounts. It checks the manifests, streams synthetic
+bytes, removes the simulated source, restores, compares and exercises
+failure and retention. It cannot establish Kubernetes recovery.
+
+#### Approve and identify one attempt
+
+Obtain separate approval for the registered key, disposable declaration,
+pin, daemon, exact kubeconfig and context, create receipt, namespace,
+new resources, exec access and idle window. Use the four manifests from that pin individually. Never submit the directory as a batch.
+
+Hold the existing registration lock exclusively through the drill.
+Record the registration, provider revision, verified create digest, context,
+`kube-system` UID, namespace UID, completed `pvc` Job UID, Bound `probe-data`
+UID, PV name and UID in a new private attempt record. Compare live identities
+with the registration, create evidence and storage phase receipt. Check the
+PV claimRef UID. Require every new name below to be vacant. Stop on any
+mismatch. Recheck the cluster, namespace and involved object UIDs before
+each write and before accepting results.
+
+For each Kubernetes operation below, prefix the arguments with
+`timeout 40s kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" --request-timeout=30s -n kind-rehearsal`
+using only the dedicated absolute path and exact registered context.
+For waits use a 165-second outer timeout and 155-second request timeout.
+Use `create -f FILE -o json` once per manifest. Record each returned UID
+immediately. Never apply over existing objects or retry a partial write.
+
+#### Export, import and compare
+
+1. Set `umask 077` and enable Bash noclobber with `set -C`. Work in an empty
+   mode-0700 directory on private laptop storage outside Git, target state,
+   Docker and all volumes. Use absolute manifest paths. Check `df -B1` for
+   this filesystem and Docker backing storage. Require `test "$FREE_BYTES" -ge 33554432`
+   on each. If shared, require `test "$FREE_BYTES" -ge 67108864` instead. This is a drill floor for two 16 MiB
+   claims and an at-most 8 MiB file plus evidence. Allow separate headroom
+   for images, logs and other workloads. Requests do not reserve disk.
+2. Create [`export.yaml`](../clusters/local-kind/iac-pilot/rehearsal/restore/export.yaml). Wait with `wait --for=condition=Ready pod/probe-export --timeout=120s`.
+   Confirm the sole mount is the original claim, read-only. Require
+   `exec pod/probe-export -- cmp /bin/busybox /data/probe` to succeed.
+   Redirect only stdout of `exec pod/probe-export -- sha256sum probe` to
+   `source.sha256`, then `exec pod/probe-export -- head -c 8388609 probe`
+   to `probe`. Never allocate a TTY. Require exactly one checksum line
+   containing 64 lowercase hex digits, two spaces and the literal `probe`.
+   Check `test -s probe`, `test "$(stat -c %s probe)" -le 8388608` and
+   `sha256sum --check --strict source.sha256`. The extra byte detects
+   truncation at the limit. Keep both mode-0600 files private.
+3. Create [`claim.yaml`](../clusters/local-kind/iac-pilot/rehearsal/restore/claim.yaml) then [`import.yaml`](../clusters/local-kind/iac-pilot/rehearsal/restore/import.yaml) so WaitForFirstConsumer can bind.
+   Wait for `pod/probe-import` Ready as above. Require `restore-data` Bound
+   on `standard`, a different claim UID **and** different PV name and UID,
+   and its own matching PV claimRef. Reject a pre-existing destination file
+   with `exec pod/probe-import -- test ! -e /data/probe`. Recheck the local
+   size and checksum. Stream the private file with
+   `exec -i pod/probe-import -- dd of=probe bs=65536 conv=fsync < probe`.
+   Require exit zero. The two helpers sleep for 270 seconds with a 300-second
+   deadline. Let the writer terminate successfully before verification.
+4. Create [`verify.yaml`](../clusters/local-kind/iac-pilot/rehearsal/restore/verify.yaml). Run `wait --for=condition=Complete job/probe-verify --timeout=150s`.
+   Require the same Job UID, Complete true, no Failed condition true and
+   exit zero. The verifier mounts only the fresh claim read-only and uses
+   `cmp` against its own digest-pinned image. It cannot read the export.
+   All containers request 10m / 16Mi and are limited to 100m / 32Mi.
+   The Job has a 120-second deadline and no retries. Record limits, free
+   bytes, digest, elapsed time, UIDs and outcome separately from the baseline
+   receipt. Keep the original PVC intact throughout.
+
+#### Failure and disposal
+
+Stop at the first nonzero exit. Preserve the status, failed stage and
+private files, including partial output. Never promote baseline success
+to restore success. For a failed identity check use `test` on the expected
+and observed values and stop on exit 1.
+
+| Local signal | Next inspection |
+| --- | --- |
+| Missing file or failed checksum | Inspect the attempt directory and source UID. Preserve corrupt bytes and the original checksum. Never regenerate it from the damaged file. |
+| Free-space test returns 1 or a write fails | Recheck both filesystems and node DiskPressure. Do not prune volumes or lower the floor. |
+| Wait fails or timeout returns 124 | Check the recorded Pod or Job UID and conditions, PVC phase and scheduling events. A timeout does not prove the remote process stopped. |
+| Comparison fails or Job reports Failed | Check the verifier exit code, source digest and both PV bindings. Never reuse the failed claim for another attempt. |
+
+Use the same bounded context for `events --for job/probe-verify --types=Warning`
+and `logs job/probe-verify --tail=20 --limit-bytes=4096`. Keep diagnostics
+private. Preserve all objects until separately approved registered teardown.
+Verify absence against the recorded target and check that the external copy
+still passes its checksum. Only after explicit retention release may the
+owner remove those exact local files. A new run needs a fresh attempt.
+[Loss scope and consumer responsibilities](database-and-storage.md#retention-and-recovery-semantics)
+remain separate.
+
 ## Recover a stopped operation
 
 - For a busy lock, wait for the holder to exit. Inspect the running operation

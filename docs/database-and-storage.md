@@ -230,6 +230,17 @@ A retained PVC alone cannot rebuild a deleted kind node. Loss of the host
 can also destroy every local copy. Off-host DR is **production-optional** and
 requires a separately tested copy and access to its recovery keys.
 
+The [neutral file restore drill](registered-kind-targets.md#restore-the-neutral-file-to-a-fresh-claim)
+uses a private laptop copy and a new `standard` claim and PV. It covers only
+one synthetic file at the time of export. Rebinding the old PV would invalidate
+the proof. The copy can survive deletion of the disposable cluster, but
+changes since export, other files, metadata, WAL and ownership state are
+outside its scope. Neither a same-host copy nor a successful comparison
+establishes production durability or consumer database recovery. Hosted
+alerts and external Barman stores are **production-optional** for this drill.
+Local command exits, Job status, events and private receipts supply the
+failure signal.
+
 ## Backup, evidence and identity handoff
 
 Use the supported `barman-cloud.cloudnative-pg.io` plugin and consumer-owned
