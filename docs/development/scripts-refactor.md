@@ -154,6 +154,25 @@ bind checkout inputs, target-scoped operations and historical imports.
 Retire each after its last caller migrates and the archive and wheel
 replays pass the Q19 removal review.
 
+### Delegated Argo compatibility and evidence
+
+The [delegated Argo provider](../../src/k8s_infrastructure_provider/delegated_argo/__init__.py)
+binds the reviewed pins, local Kustomize overlays and explicit delegation.
+Its renderer derives CEL guards from the selected Workflow CRD. The provider
+checks policy generations and binding scope before granting release access.
+The [qualification package](../../src/k8s_infrastructure_qualification/delegated_argo/__init__.py)
+owns SubjectAccessReviews, server-side submission checks, restart, approval
+and execution evidence. Offline replays verify the decisions with fixtures.
+A live verdict requires an explicitly authorized disposable run.
+
+Keep the seven adapters under `scripts/capabilities/delegated_argo/` for the
+FleetIQ D06 command and imports, database namespace opt-in, registered
+qualification, audit and minimal-demo. They bind the selected checkout,
+target-scoped kubectl, readiness deadlines and deferred lifecycle fence.
+The policy and schema aliases preserve the original imports. Remove each
+adapter after its last caller migrates and the archive and wheel replays
+pass the Q19 review.
+
 ## Q1. Use canonical imports in provider implementation
 
 **Agreed.** The first PR redirects six legacy module names across five

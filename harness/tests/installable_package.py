@@ -84,6 +84,13 @@ from k8s_infrastructure_qualification import network as probes
 check_exports(cni, {"Assets", "Network", "Command", "require_profile", "listener_available", "resources", "compat"})
 check_exports(cni.compat, {"MANAGER", "OWNER", "SELECTION_LABEL", "ownership_labels", "validate_rendered", "comparable_spec", "verify_pod_template"})
 check_exports(probes, {"Qualification", "fixtures", "tls", "CURL_PROBE", "one_header"})
+from k8s_infrastructure_provider import delegated_argo as delegated
+from k8s_infrastructure_qualification import delegated_argo as workflow
+check_exports(delegated, {"Assets", "Authority", "Command", "Renderer", "Delegation", "load_delegation", "compat"})
+check_exports(delegated.compat, {"LABEL", "OWNER", "labels", "admission", "binding", "delegated_roles",
+    "resource", "rule", "stamp", "forbidden_fields", "submission_guards", "controllers",
+    "SELECTION_PATH", "verify_security", "verify_ownership", "FIELD_MANAGER"})
+check_exports(workflow, {"FIXTURE", "WORKFLOW", "Qualification", "submission"})
 from k8s_infrastructure_provider import database as db
 from k8s_infrastructure_qualification import database as persistence
 check_exports(db, {"Assets", "Database", "Policy", "Command", "compat"})
@@ -676,6 +683,27 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+DELEGATED_REPLAY = """
+import sys, unittest
+from unittest.mock import patch
+from k8s_infrastructure_provider import delegated_argo as installed, isolated
+from k8s_infrastructure_qualification import delegated_argo as qualification
+sys.path.insert(0,sys.argv.pop(1))
+from scripts import delegated_argo, delegated_argo_qualification, delegated_argo_runtime
+from tests import test_delegated_authority as authority, test_delegated_probes as probes
+assert type(delegated_argo.main.__self__) is authority.provider.Command is not installed.Command
+assert type(delegated_argo_runtime.operations) is authority.provider.Authority is not installed.Authority
+assert type(delegated_argo_qualification.operations) is probes.probes.Qualification is not qualification.Qualification
+def exercise():
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
+                               for module in (authority, probes))
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
+exercise()
+with patch.multiple(authority, provider=installed, Target=isolated.Target), patch.multiple(
+        probes, provider=installed, probes=qualification):
+    exercise()
+"""
+
 DATABASE_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
@@ -958,6 +986,10 @@ modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegat
 if sys.argv[2].endswith("._jobs"):
     from k8s_infrastructure_qualification import assert_job_completed
     modules = ("scripts.providers.local_kind.registered_qualification",)
+if ".delegated_argo." in sys.argv[2]:
+    from k8s_infrastructure_provider import delegated_argo
+    from k8s_infrastructure_qualification import delegated_argo as workflow
+    modules = ("scripts.delegated_argo",)
 if ".database." in sys.argv[2]:
     from k8s_infrastructure_provider import database
     from k8s_infrastructure_qualification import database as persistence
@@ -1002,6 +1034,7 @@ for module in modules:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
         assert sys.argv[2] in {"src.k8s_infrastructure_provider.isolated._compat",
+            "src.k8s_infrastructure_provider.delegated_argo._compat",
             "src.k8s_infrastructure_provider.database._compat",
             "src.k8s_infrastructure_provider.network._compat",
             "src.k8s_infrastructure_provider.network._resources",
@@ -1180,6 +1213,10 @@ class InstallablePackageTests(unittest.TestCase):
             "test_argocd.py",
             "test_argocd_status.py",
             "test_asset_downloads.py",
+            "fixtures/argo-argocd.yaml",
+            "test_delegated_argo.py",
+            "test_delegated_authority.py",
+            "test_delegated_probes.py",
             "fixtures/database-controllers.yaml",
             "test_database_provider.py",
             "test_database_persistence.py",
@@ -1192,6 +1229,7 @@ class InstallablePackageTests(unittest.TestCase):
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
+            DELEGATED_REPLAY,
             DATABASE_REPLAY,
             NETWORK_REPLAY,
             ISOLATED_REPLAY,
@@ -1316,6 +1354,16 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/network/_checks.py",
             reviewed / "src/k8s_infrastructure_qualification/network/_fixtures.py",
             reviewed / "src/k8s_infrastructure_qualification/network/_tls.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_assets.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_delegation.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_operations.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_policy.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_render.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_schema.py",
+            reviewed / "src/k8s_infrastructure_provider/delegated_argo/_security.py",
+            reviewed / "src/k8s_infrastructure_qualification/delegated_argo/_checks.py",
             reviewed / "src/k8s_infrastructure_provider/database/_assets.py",
             reviewed / "src/k8s_infrastructure_provider/database/_cli.py",
             reviewed / "src/k8s_infrastructure_provider/database/_compat.py",
@@ -1464,6 +1512,18 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_qualification/network/_checks.py",
                     "k8s_infrastructure_qualification/network/_fixtures.py",
                     "k8s_infrastructure_qualification/network/_tls.py",
+                    "k8s_infrastructure_provider/delegated_argo/__init__.py",
+                    "k8s_infrastructure_provider/delegated_argo/_assets.py",
+                    "k8s_infrastructure_provider/delegated_argo/_cli.py",
+                    "k8s_infrastructure_provider/delegated_argo/_compat.py",
+                    "k8s_infrastructure_provider/delegated_argo/_delegation.py",
+                    "k8s_infrastructure_provider/delegated_argo/_operations.py",
+                    "k8s_infrastructure_provider/delegated_argo/_policy.py",
+                    "k8s_infrastructure_provider/delegated_argo/_render.py",
+                    "k8s_infrastructure_provider/delegated_argo/_schema.py",
+                    "k8s_infrastructure_provider/delegated_argo/_security.py",
+                    "k8s_infrastructure_qualification/delegated_argo/__init__.py",
+                    "k8s_infrastructure_qualification/delegated_argo/_checks.py",
                     "k8s_infrastructure_provider/database/__init__.py",
                     "k8s_infrastructure_provider/database/_assets.py",
                     "k8s_infrastructure_provider/database/_cli.py",

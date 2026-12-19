@@ -150,6 +150,18 @@ protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
 allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
 
 [[tool.importlinter.contracts]]
+name = "Use the public delegated Argo provider boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.delegated_argo.*"]
+allowed_importers = ["k8s_infrastructure_provider.delegated_argo"]
+
+[[tool.importlinter.contracts]]
+name = "Use the public delegated Argo qualification boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_qualification.delegated_argo.*"]
+allowed_importers = ["k8s_infrastructure_qualification.delegated_argo"]
+
+[[tool.importlinter.contracts]]
 name = "Use the public database provider boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.database.*"]
@@ -299,6 +311,9 @@ source_modules = [
     "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.isolated",
     "k8s_infrastructure_provider.network._resources",
+    "k8s_infrastructure_provider.delegated_argo._policy",
+    "k8s_infrastructure_provider.delegated_argo._security",
+    "k8s_infrastructure_qualification.delegated_argo",
     "k8s_infrastructure_provider.database._pins",
     "k8s_infrastructure_qualification.database",
     "k8s_infrastructure_qualification.network._fixtures",

@@ -219,7 +219,11 @@ disposable target. Failures retain fixtures and partial resources for diagnosis.
 
 Qualification checks real SubjectAccessReviews, valid server submissions and
 denied overrides, creates a suspended request, restarts only its controller,
-rejects request-changing approval, and executes under `release-executor`. Report
+rejects a request-changing approval in a server-side dry run, and executes
+under `release-executor`. Only a denial from the selected submission policy
+counts. If the denial is missing or comes from another policy, inspect the
+binding and controller status before retrying. Approval and the final
+successful Workflow must match the UID returned at creation. Report
 actual outcomes separately from health. It does not qualify Argo authentication,
 per-step approvals, product workflows, durable archive or production capacity.
 
