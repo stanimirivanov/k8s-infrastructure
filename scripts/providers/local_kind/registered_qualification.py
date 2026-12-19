@@ -18,6 +18,8 @@ from typing import cast
 
 import yaml
 
+from src.k8s_infrastructure_qualification import assert_job_completed
+
 from ... import bootstrap_failure as failure
 from ...capabilities.argo_workflows import cli as workflows
 from ...capabilities.database import assets as database_assets
@@ -282,13 +284,10 @@ def _check_storage_job(target: QualificationTarget, job: dict) -> None:
     )
     if actual["metadata"]["uid"] != metadata["uid"]:
         raise ValueError("A storage fixture Job identity differs")
-    conditions = {
-        condition["type"]
-        for condition in actual["status"].get("conditions", [])
-        if condition["status"] == "True"
-    }
-    if "Failed" in conditions or "Complete" not in conditions:
-        raise ValueError("A storage fixture Job did not complete successfully")
+    try:
+        assert_job_completed(actual)
+    except AssertionError as error:
+        raise ValueError("A storage fixture Job did not complete successfully") from error
 
 
 def qualify_storage(

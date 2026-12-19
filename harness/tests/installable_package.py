@@ -671,6 +671,19 @@ suite.addTest(DockerProtocolTests("test_private_executable_preserves_docker_stre
 assert unittest.TextTestRunner().run(suite).wasSuccessful()
 """
 
+STORAGE_REPLAY = """
+import sys, unittest
+from k8s_infrastructure_qualification import assert_job_completed as installed
+sys.path.insert(0, sys.argv.pop(1))
+from src.k8s_infrastructure_qualification import assert_job_completed as selected
+from scripts.providers.local_kind import registered_qualification as adapter
+from tests.test_registered_qualification import RegisteredQualificationTests
+
+assert adapter.assert_job_completed is selected is not installed
+suite = unittest.TestSuite([RegisteredQualificationTests("test_shared_storage_preserves_fixture_identity_and_cleanup_policy")])
+assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 AUDIT_REPLAY = """
 import sys, unittest
 from k8s_infrastructure_qualification import registered_audit as installed
@@ -841,6 +854,9 @@ sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if sys.argv[2].endswith("._jobs"):
+    from k8s_infrastructure_qualification import assert_job_completed
+    modules = ("scripts.providers.local_kind.registered_qualification",)
 if ".bounded_docker." in sys.argv[2]:
     from k8s_infrastructure_provider import bounded_docker
     modules = ("scripts.bounded_docker",)
@@ -1001,6 +1017,7 @@ class InstallablePackageTests(unittest.TestCase):
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
             "isolated-local/addons/argo/releases.json",
+            "iac-pilot/rehearsal/probes.yaml",
             "iac-pilot/main.tf",
             "iac-pilot/.terraform.lock.hcl",
             "perfeng-local/cluster-config.yaml",
@@ -1021,6 +1038,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_argocd_diagnostics.py",
             "test_audit_witness.py",
             "test_registered_audit.py",
+            "test_registered_qualification.py",
             "test_bounded_bootstrap.py",
             "test_bounded_creation.py",
             "test_host_policy.py",
@@ -1042,6 +1060,7 @@ class InstallablePackageTests(unittest.TestCase):
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
             BOUNDED_REPLAY,
+            STORAGE_REPLAY,
             AUDIT_REPLAY,
             ADMISSION_REPLAY,
             WORKFLOWS_REPLAY,
@@ -1146,6 +1165,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
         )
         shutil.copyfile(ROOT / schema.relative_to(reviewed), schema)
         for missing in (
+            reviewed / "src/k8s_infrastructure_qualification/_jobs.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_scope.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_projection.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_source.py",
