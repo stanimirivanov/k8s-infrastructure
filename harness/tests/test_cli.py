@@ -7,13 +7,17 @@ import shutil
 import signal
 import subprocess
 import sys
-from contextlib import suppress
+import tomllib
+from contextlib import redirect_stderr, suppress
+from io import StringIO
+from itertools import chain, repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from unittest import TestCase
+from unittest.mock import patch
 
-from harness import check_docs, repository_policy
+from harness import check_docs, checks, native, repository_policy
 from scripts import check_docs as legacy_check_docs
 from scripts import repository_policy as legacy_repository_policy
 
@@ -128,6 +132,23 @@ class HarnessCommandTests(TestCase):
         self.assertIn(
             "Remediation: harness/README.md#repair-registered-kind-plan-failures", result.stderr
         )
+
+    def test_pr_quality_allows_wheel_replay_but_bounds_full_verification(self) -> None:
+        env = self.install_make_fixture("import sys\nassert sys.argv[1:] == ['verify']\n")
+        manifest = tomllib.loads((self.checkout / "harness/manifest.toml").read_text())
+        for elapsed, expected in ((601, 0), (1200, 2)):
+            with (
+                self.subTest(elapsed=elapsed),
+                patch.dict(os.environ, env),
+                patch.object(native, "monotonic", side_effect=chain([0], repeat(elapsed))),
+                redirect_stderr(StringIO()) as errors,
+            ):
+                status = checks.run_check(self.checkout, manifest, "pr-quality")
+                self.assertEqual(status, expected, errors.getvalue())
+                if expected:
+                    self.assertIn(
+                        "incomplete: make verify timed out after 1200s", errors.getvalue()
+                    )
 
     def test_pr_quality_preserves_complete_native_verify_output(self) -> None:
         env = self.install_make_fixture(

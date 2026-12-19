@@ -535,7 +535,9 @@ v4.1.4 and runs `make doctor`. It passes the pull request base SHA to
 `uv run --locked --offline python -m harness check pr-quality`. This runs
 `make verify`, including the blocking `script-sprawl` comparison, from the
 checkout root. The [package coverage gate](provider-coverage-qualification.md#offline-package-gate) runs through `make test`. The harness forwards output and preserves Make's exit status. The check
-reports a missing Make executable or a ten-minute timeout as incomplete.
+reports a missing Make executable or a 20-minute timeout as incomplete.
+This deadline covers the entire command, including both coverage runs and
+the editable and wheel installation checks. Individual tool limits still apply.
 If Make fails and Helm is absent from `PATH`, the harness reports incomplete
 Helm evidence alongside the native diagnostics. SIGTERM stops the Make process
 group and exits with status 143.

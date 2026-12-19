@@ -147,8 +147,10 @@ Once bootstrapped, the stages run without downloading tools or reaching a cluste
 
 Stage Make, the locked Python environment, kubectl v1.35.0 and Helm v4.1.4. Address the native
 diagnostic and rerun `make verify` from the checkout root to reproduce the
-failure. If no Make executable could start or the run timed out, the harness
-reports the check as incomplete. If Make fails and Helm is absent from `PATH`,
+failure. To reproduce the 20-minute deadline for the full check, run
+`uv run --locked --offline python -m harness check pr-quality`. If Make cannot
+start or the deadline expires, the harness reports the check as incomplete.
+If Make fails and Helm is absent from `PATH`,
 the harness also reports incomplete Helm evidence and preserves Make's native
 diagnostics and status. Native output above 512 KiB per stream is marked as
 truncated. Use the
