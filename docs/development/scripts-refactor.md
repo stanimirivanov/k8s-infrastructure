@@ -133,6 +133,27 @@ calls and historical imports for those callers, registered qualification and
 database bootstrap. Retire each adapter after its last caller migrates and
 the archive and wheel replays pass the Q19 removal review.
 
+### Database compatibility and evidence
+
+The [database provider](../../src/k8s_infrastructure_provider/database/__init__.py)
+uses the common asset reader and reviewed Kustomize overlays. It checks the
+controller inventory, non-default Retain class and authorized namespaces.
+The registered plan compares the standard-library pin validator with the
+reviewed Git blob before executing it in isolation.
+
+The [qualification package](../../src/k8s_infrastructure_qualification/database/__init__.py)
+checks a primary restart and reads a marker after a guarded volume rebind.
+Registered and isolated targets share the rebind procedure. Offline fixtures
+exercise the failure paths. A live result only covers the tested target.
+Consumers own backup, restore and application prune acceptance.
+
+Keep `scripts.database`, the bounded `scripts.database_assets` worker and
+the six adapters under `scripts/capabilities/database/` for FleetIQ D06,
+minimal-demo, delegated Argo, registered targets and audit callers. They
+bind checkout inputs, target-scoped operations and historical imports.
+Retire each after its last caller migrates and the archive and wheel
+replays pass the Q19 removal review.
+
 ## Q1. Use canonical imports in provider implementation
 
 **Agreed.** The first PR redirects six legacy module names across five

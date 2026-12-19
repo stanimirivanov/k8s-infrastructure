@@ -395,7 +395,6 @@ class RegisteredQualificationTests(TestCase):
             with (
                 patch.object(qualification.runtime, "incarnation", side_effect=lambda _: uid),
                 patch.object(qualification.runtime, "command", side_effect=kubectl),
-                patch.object(qualification.database_probe, "command", side_effect=kubectl),
                 patch.object(qualification.network, "require_fresh_cni"),
                 patch.object(qualification.network_assets, "download", return_value=()),
                 patch.object(

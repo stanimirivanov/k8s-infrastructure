@@ -214,9 +214,12 @@ node affinity, class and consumer identity before changing a claimRef. Rebinding
 is not ordinary apply or an automatic recovery path. Never reinitialize a database
 or clear arbitrary claim references to make a deployment succeed.
 
-The neutral qualification proves owner/PVC garbage collection and explicit
-UID-checked rebind of retained bytes. It is not a test that deletes an actual
-consumer Argo Application. The consumer must test its own prune/retention policy.
+The neutral qualification waits for owner/PVC garbage collection and creates
+the replacement claim before changing the retained PV. One JSON Patch checks
+the PV UID, original claimant UID and Released phase, then replaces the claim
+reference with the replacement claim’s exact UID. The probe must read the same
+marker from the same volume. This proves persistence after rebind. Consumers
+must test their own Argo Application pruning, backup and restore procedures.
 
 Provider recovery information lives outside the database: reviewed Git revision,
 asset inventory and infrastructure configuration, plus a protected private
