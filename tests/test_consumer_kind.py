@@ -5,8 +5,10 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -14,9 +16,9 @@ from unittest.mock import patch
 import yaml
 
 from scripts.local_kind import run
-from scripts.providers.local_kind import lifecycle, runtime, state
 from scripts.providers.local_kind.capacity import cli as capacity
 from scripts.providers.local_kind.cli import main
+from scripts.providers.local_kind.lifecycle import operations as lifecycle
 from scripts.providers.local_kind.profile import (
     LABEL,
     Target,
@@ -24,6 +26,8 @@ from scripts.providers.local_kind.profile import (
     identity,
     load_profile,
 )
+from scripts.providers.local_kind.runtime import operations as runtime
+from scripts.providers.local_kind.state import operations as state
 
 UID = "b0d8f12d-42ad-4eea-9303-ffaba205b01b"
 ENDPOINT = "unix:///var/run/docker.sock"
@@ -146,7 +150,7 @@ class ConsumerTests(unittest.TestCase):
                 "kubectl",
                 side_effect=[json.dumps(pending), json.dumps(ready(self.target))],
             ),
-            patch.object(runtime.time, "sleep") as sleep,
+            patch.object(time, "sleep") as sleep,
             redirect_stdout(io.StringIO()),
         ):
             observed = runtime.read_readiness(self.target, wait=True)
@@ -160,8 +164,8 @@ class ConsumerTests(unittest.TestCase):
         }
         with (
             patch.object(runtime, "kubectl", return_value=json.dumps(pending)),
-            patch.object(runtime.time, "monotonic", side_effect=[0, 0, 91]),
-            patch.object(runtime.time, "sleep") as sleep,
+            patch.object(time, "monotonic", side_effect=[0, 0, 91]),
+            patch.object(time, "sleep") as sleep,
             redirect_stdout(io.StringIO()),
             self.assertRaisesRegex(ValueError, "blocking taint"),
         ):
@@ -169,7 +173,7 @@ class ConsumerTests(unittest.TestCase):
         sleep.assert_called_once()
         with (
             patch.object(runtime, "kubectl", return_value=json.dumps(pending)),
-            patch.object(runtime.time, "sleep") as sleep,
+            patch.object(time, "sleep") as sleep,
             self.assertRaisesRegex(ValueError, "blocking taint"),
         ):
             runtime.read_readiness(self.target)
@@ -184,7 +188,7 @@ class ConsumerTests(unittest.TestCase):
             )
             with (
                 patch.object(runtime, "kubectl", **options) as command,
-                patch.object(runtime.time, "sleep") as sleep,
+                patch.object(time, "sleep") as sleep,
                 self.assertRaises(ValueError),
             ):
                 runtime.read_readiness(self.target, wait=True)
@@ -410,8 +414,9 @@ class ConsumerTests(unittest.TestCase):
     def test_all_previews_are_offline_and_do_not_read_or_create_private_state(self):
         for action in ("up", "ensure", "health", "handoff", "down"):
             with (
-                patch("scripts.local_kind.run") as command,
-                patch.object(state, "read_bounded") as private_read,
+                patch.object(runtime, "command") as command,
+                patch.object(state, "load") as private_read,
+                patch.object(state, "reserve") as reservation,
                 redirect_stdout(io.StringIO()) as output,
             ):
                 self.assertEqual(
@@ -432,6 +437,7 @@ class ConsumerTests(unittest.TestCase):
                 )
                 self.assertEqual(json.loads(output.getvalue())["execution"], "not-performed")
                 command.assert_not_called()
+                reservation.assert_not_called()
                 private_read.assert_not_called()
         self.assertFalse(self.target.directory.exists())
 
@@ -660,7 +666,7 @@ class ConsumerTests(unittest.TestCase):
 
     def test_archive_handoff_does_not_guess_a_parent_repository(self):
         with (
-            patch.object(lifecycle, "ROOT", self.root),
+            patch.object(lifecycle, "profiles", replace(lifecycle.profiles, root=self.root)),
             patch.object(runtime, "command") as command,
         ):
             self.assertEqual(

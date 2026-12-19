@@ -9,9 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import consumer_kind
-from scripts.providers.local_kind import lifecycle, runtime, state
 from scripts.providers.local_kind.capacity import cli as capacity
+from scripts.providers.local_kind.lifecycle import operations as lifecycle
 from scripts.providers.local_kind.profile import Target
+from scripts.providers.local_kind.runtime import operations as runtime
+from scripts.providers.local_kind.state import operations as state
 from tests.test_consumer_kind import ENDPOINT, UID, nodes
 
 FILES = ("kubeconfig", "kind.yaml", "owner.json")
@@ -120,7 +122,7 @@ class RemovalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "confirm-delete"):
             lifecycle.down(self.target, "another")
         for change in (
-            *({"phase": phase} for phase in state.PHASES - {"deleting"}),
+            *({"phase": phase} for phase in ("partial", "ready", "creating", "provisioned")),
             {"phase": []},
             {"nonce": "invalid"},
             {"incarnation": None},

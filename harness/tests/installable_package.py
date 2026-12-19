@@ -79,7 +79,11 @@ import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered
 from k8s_infrastructure_provider import isolated
-check_exports(isolated, {"OwnerFiles", "Removal"})
+check_exports(isolated, {"OwnerFiles", "Removal", "Provider", "Lifecycle", "State", "Runtime", "Commands",
+                         "Profiles", "Target", "RegisteredKindTarget", "compat"})
+check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK_PROFILES",
+    "TRANSITION_TEST_PROFILE", "validate_consumer", "DelegationTarget", "NODE_FORMAT",
+    "require_legacy_lifecycle", "deadline", "registered_operation", "read_bounded"})
 from k8s_infrastructure_provider import bounded_docker
 check_exports(bounded_docker, {"create_node", "compat"})
 check_exports(bounded_docker.compat, {"INSPECT", "node_arguments", "write_receipt"})
@@ -660,14 +664,33 @@ from unittest.mock import patch
 from k8s_infrastructure_provider import isolated as installed
 sys.path.insert(0, sys.argv.pop(1))
 from src.k8s_infrastructure_provider import isolated as selected
-from scripts.providers.local_kind import lifecycle, state
-from tests import test_isolated_removal as replay
-assert lifecycle.Removal is selected.Removal is not installed.Removal
-assert state.OwnerFiles is selected.OwnerFiles is not installed.OwnerFiles
-for api in (selected, installed):
-    with patch.object(lifecycle, "Removal", api.Removal), patch.object(state, "OwnerFiles", api.OwnerFiles):
-        suite = unittest.defaultTestLoader.loadTestsFromModule(replay)
-        assert unittest.TextTestRunner().run(suite).wasSuccessful()
+from scripts import consumer_kind, consumer_profile, consumer_lifecycle, consumer_runtime, consumer_state
+from tests import test_isolated_removal as removal, test_consumer_kind as consumer, test_isolated_provider as public
+for adapter, name in [(consumer_kind, "Provider"), (consumer_profile, "Profiles"),
+                      (consumer_lifecycle, "Lifecycle"), (consumer_runtime, "Runtime"), (consumer_state, "State")]:
+    assert type(adapter.operations) is getattr(selected, name) is not getattr(installed, name)
+assert consumer_profile.Target is selected.Target is not installed.Target
+loader = unittest.defaultTestLoader
+def exercise():
+    suite = unittest.TestSuite(loader.loadTestsFromModule(m) for m in (consumer, removal, public))
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
+
+exercise()
+old = consumer_lifecycle.operations
+source = old.profiles
+profiles = installed.Profiles(source.root, source.image, source.capacity, source.kubeadm)
+runner = consumer_runtime.commands
+assert type(runner) is selected.Commands is not installed.Commands
+commands = installed.Commands(runner.run, runner.failure, runner.timeout)
+runtime = installed.Runtime(profiles, commands.command)
+state = installed.State(profiles, old.state.reject_pending)
+lifecycle = installed.Lifecycle(profiles, runtime, state, old.configure, old.listener, old.install)
+provider = installed.Provider(lifecycle)
+shared = dict(Target=installed.Target, lifecycle=lifecycle, runtime=runtime, state=state)
+with patch.multiple(consumer, **shared, main=provider.main, load_profile=profiles.load_profile,
+                    identity=profiles.identity, configuration=profiles.configuration), (
+     patch.multiple(removal, **shared, consumer_kind=provider)), patch.object(public, "isolated", installed):
+    exercise()
 """
 
 BOUNDED_REPLAY = """
@@ -910,7 +933,8 @@ for module in modules:
     except ImportError as error:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
-        assert sys.argv[2] in {"src.k8s_infrastructure_provider.bounded_docker._compat",
+        assert sys.argv[2] in {"src.k8s_infrastructure_provider.isolated._compat",
+            "src.k8s_infrastructure_provider.bounded_docker._compat",
             "src.k8s_infrastructure_provider.resource_metrics._compat",
                                 "src.k8s_infrastructure_qualification.registered_audit._compat"} or (
             parent == "src.k8s_infrastructure_provider.host_admission" and name in {"_compat", "_policy", "_observation"}
@@ -1035,6 +1059,10 @@ class InstallablePackageTests(unittest.TestCase):
         """Replay the original entrypoints with a competing provider in this test's venv."""
         for name in (
             "isolated-local/profile.yaml",
+            "isolated-argo-local/profile.yaml",
+            "isolated-network-local/profile.yaml",
+            "isolated-network-full-local/profile.yaml",
+            "isolated-network-transition-test-local/profile.yaml",
             "minimal-demo/profile.yaml",
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
@@ -1062,6 +1090,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_registered_audit.py",
             "test_registered_qualification.py",
             "test_bounded_bootstrap.py",
+            "test_isolated_provider.py",
             "test_consumer_kind.py",
             "test_isolated_removal.py",
             "test_bounded_creation.py",
@@ -1197,6 +1226,12 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_evidence.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_witness.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_lifecycle.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_profile.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_runtime.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_state.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_owner.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_removal.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_compat.py",
@@ -1321,6 +1356,12 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
                     "k8s_infrastructure_provider/isolated/__init__.py",
+                    "k8s_infrastructure_provider/isolated/_cli.py",
+                    "k8s_infrastructure_provider/isolated/_compat.py",
+                    "k8s_infrastructure_provider/isolated/_lifecycle.py",
+                    "k8s_infrastructure_provider/isolated/_profile.py",
+                    "k8s_infrastructure_provider/isolated/_runtime.py",
+                    "k8s_infrastructure_provider/isolated/_state.py",
                     "k8s_infrastructure_provider/isolated/_owner.py",
                     "k8s_infrastructure_provider/isolated/_removal.py",
                     "k8s_infrastructure_provider/bounded_docker/__init__.py",
