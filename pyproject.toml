@@ -150,6 +150,12 @@ protected_modules = ["k8s_infrastructure_provider.argo_cd.*"]
 allowed_importers = ["k8s_infrastructure_provider.argo_cd"]
 
 [[tool.importlinter.contracts]]
+name = "Use the isolated kind package boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.isolated.*"]
+allowed_importers = ["k8s_infrastructure_provider.isolated"]
+
+[[tool.importlinter.contracts]]
 name = "Use the bounded Docker package boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.bounded_docker.*"]
@@ -267,6 +273,7 @@ source_modules = [
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
+    "k8s_infrastructure_provider.isolated",
     "k8s_infrastructure_provider.bounded_docker._protocol",
     "k8s_infrastructure_provider.host_admission._policy",
     "k8s_infrastructure_provider.host_admission._request",

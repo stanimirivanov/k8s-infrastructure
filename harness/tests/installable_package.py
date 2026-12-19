@@ -78,6 +78,8 @@ def check_exports(module, expected):
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered
+from k8s_infrastructure_provider import isolated
+check_exports(isolated, {"OwnerFiles", "Removal"})
 from k8s_infrastructure_provider import bounded_docker
 check_exports(bounded_docker, {"create_node", "compat"})
 check_exports(bounded_docker.compat, {"INSPECT", "node_arguments", "write_receipt"})
@@ -652,6 +654,22 @@ assert installed.database_assets(pin, release["images"], quiet=True) == expected
 """
 
 
+ISOLATED_REPLAY = """
+import sys, unittest
+from unittest.mock import patch
+from k8s_infrastructure_provider import isolated as installed
+sys.path.insert(0, sys.argv.pop(1))
+from src.k8s_infrastructure_provider import isolated as selected
+from scripts.providers.local_kind import lifecycle, state
+from tests import test_isolated_removal as replay
+assert lifecycle.Removal is selected.Removal is not installed.Removal
+assert state.OwnerFiles is selected.OwnerFiles is not installed.OwnerFiles
+for api in (selected, installed):
+    with patch.object(lifecycle, "Removal", api.Removal), patch.object(state, "OwnerFiles", api.OwnerFiles):
+        suite = unittest.defaultTestLoader.loadTestsFromModule(replay)
+        assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 BOUNDED_REPLAY = """
 import sys, unittest
 from k8s_infrastructure_provider import bounded_docker as installed
@@ -857,6 +875,9 @@ modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegat
 if sys.argv[2].endswith("._jobs"):
     from k8s_infrastructure_qualification import assert_job_completed
     modules = ("scripts.providers.local_kind.registered_qualification",)
+if ".isolated." in sys.argv[2]:
+    from k8s_infrastructure_provider import isolated
+    modules = ("scripts.consumer_kind",)
 if ".bounded_docker." in sys.argv[2]:
     from k8s_infrastructure_provider import bounded_docker
     modules = ("scripts.bounded_docker",)
@@ -1013,6 +1034,7 @@ class InstallablePackageTests(unittest.TestCase):
     ) -> None:
         """Replay the original entrypoints with a competing provider in this test's venv."""
         for name in (
+            "isolated-local/profile.yaml",
             "minimal-demo/profile.yaml",
             "isolated-network-local/releases.json",
             "isolated-network-local/database/releases.json",
@@ -1040,6 +1062,8 @@ class InstallablePackageTests(unittest.TestCase):
             "test_registered_audit.py",
             "test_registered_qualification.py",
             "test_bounded_bootstrap.py",
+            "test_consumer_kind.py",
+            "test_isolated_removal.py",
             "test_bounded_creation.py",
             "test_host_policy.py",
             "test_host_admission.py",
@@ -1059,6 +1083,7 @@ class InstallablePackageTests(unittest.TestCase):
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
+            ISOLATED_REPLAY,
             BOUNDED_REPLAY,
             STORAGE_REPLAY,
             AUDIT_REPLAY,
@@ -1172,6 +1197,8 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_evidence.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_witness.py",
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_owner.py",
+            reviewed / "src/k8s_infrastructure_provider/isolated/_removal.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_creation.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_protocol.py",
@@ -1293,6 +1320,9 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/isolated/__init__.py",
+                    "k8s_infrastructure_provider/isolated/_owner.py",
+                    "k8s_infrastructure_provider/isolated/_removal.py",
                     "k8s_infrastructure_provider/bounded_docker/__init__.py",
                     "k8s_infrastructure_provider/bounded_docker/_compat.py",
                     "k8s_infrastructure_provider/bounded_docker/_creation.py",

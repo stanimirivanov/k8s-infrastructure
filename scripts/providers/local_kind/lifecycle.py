@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
+
+from src.k8s_infrastructure_provider.isolated import Removal
 
 from ...local_kind import ROOT
 from . import runtime, state
@@ -211,82 +214,15 @@ def ensure(target: Target) -> dict[str, Any]:
 def down(target: Target, confirmation: str | None) -> None:
     """Permanently remove only the explicitly confirmed owned target."""
     require_legacy_lifecycle(target)
-    if confirmation != target.name:
-        raise ValueError(
-            "Deletion requires exact --confirm-delete target name; cluster-local data is lost"
-        )
-    record = state.load(target)
-    if record["phase"] != "deleting":
-        record = owned(target, require_ready=False)
-        record["phase"] = "deleting"
-        state.save(target, record)
-    elif runtime.prerequisites(target) != record["endpoint"]:
-        raise ValueError("Docker endpoint changed during removal recovery")
-    expected = {f"{target.name}-control-plane", f"{target.name}-worker"}
-    if set(record["nodeIds"]) != expected:
-        raise ValueError("Removal journal lacks the complete verified node identity")
-    for name, container_id in record["nodeIds"].items():
-        if (
-            not isinstance(container_id, str)
-            or len(container_id) != 64
-            or any(char not in "0123456789abcdef" for char in container_id)
-        ):
-            raise ValueError("Invalid immutable node identity in removal journal")
-        present = runtime.command(
-            target,
-            [
-                "docker",
-                "--context",
-                target.docker_context,
-                "ps",
-                "--all",
-                "--no-trunc",
-                "--filter",
-                f"id={container_id}",
-                "--format",
-                "{{.ID}}",
-            ],
-        ).strip()
-        if not present:
-            continue
-        if present != container_id:
-            raise ValueError("Node identity changed during removal")
-        if runtime.inspect_node(target, container_id, name)["id"] != container_id:
-            raise ValueError("Removal journal node identity changed")
-        # A cluster name can be reused. Delete only verified node IDs.
-        runtime.command(
-            target,
-            [
-                "docker",
-                "--context",
-                target.docker_context,
-                "rm",
-                "--force",
-                "--volumes",
-                container_id,
-            ],
-        )
-    if target.name in runtime.clusters(target):
-        raise ValueError("A named cluster remains; never delete replacement containers")
-    _finish_removal(target)
-
-
-def _finish_removal(target: Target) -> None:
-    # With the API gone, verify all recorded containers are absent.
-    remaining = runtime.command(
-        target,
-        [
-            "docker",
-            "--context",
-            target.docker_context,
-            "ps",
-            "--all",
-            "--filter",
-            f"label=io.x-k8s.kind.cluster={target.name}",
-            "--format",
-            "{{.ID}}",
-        ],
-    ).strip()
-    if remaining:
-        raise ValueError("Owned node containers remain; retaining private ownership state")
-    state.remove(target)
+    Removal(
+        name=target.name,
+        context=target.docker_context,
+        path=target.path,
+        load=partial(state.load, target, final_cleanup=True),
+        authorize=partial(owned, target, require_ready=False),
+        save=partial(state.save, target),
+        endpoint=partial(runtime.prerequisites, target),
+        clusters=partial(runtime.clusters, target),
+        command=partial(runtime.command, target),
+        inspect=partial(runtime.inspect_node, target),
+    ).down(confirmation)
