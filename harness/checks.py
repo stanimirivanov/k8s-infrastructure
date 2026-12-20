@@ -202,7 +202,8 @@ def run_check(
             check,
             ["make", "verify"],
             tool="make verify",
-            timeout=600,
+            # One deadline covers both coverage runs and the editable and wheel replays.
+            timeout=20 * 60,
             diagnostic_limit=_PR_QUALITY_DIAGNOSTIC_LIMIT,
         )
     elif dispatch == "make-kind-plan-check":

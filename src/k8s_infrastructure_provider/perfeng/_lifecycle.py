@@ -20,13 +20,12 @@ def _report(message: str) -> None:
 
 
 @dataclass(frozen=True)
-class Lifecycle:
-    """Bind the archive identity and command adapter separately from consumer state."""
+class _Selection:
+    """Read the reviewed Perfeng profile independently of the runner."""
 
     provider: Path
     name: str
     image: str
-    run: Callable[[list[str]], str]
 
     def __post_init__(self) -> None:
         """Only the Perfeng identity owns this dedicated kubeconfig."""
@@ -41,6 +40,18 @@ class Lifecycle:
     def load_profile(self, path: Path | None = None) -> dict[str, Any]:
         """Validate the selected manifest against the pin."""
         return load_profile(path or self.profile, self.name, self.image)
+
+
+def validate_configuration(root: Path, name: str, image: str) -> None:
+    """Check the Perfeng identity and pinned topology without a command runner."""
+    _Selection(root, name, image).load_profile()
+
+
+@dataclass(frozen=True)
+class Lifecycle(_Selection):
+    """Bind the archive identity and command adapter separately from consumer state."""
+
+    run: Callable[[list[str]], str]
 
     def verify_local_docker(self) -> None:
         """Check the selected Docker endpoint without discovering clusters."""

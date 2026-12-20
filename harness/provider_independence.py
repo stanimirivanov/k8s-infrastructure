@@ -142,9 +142,9 @@ def _check_imports(root: Path, adapters: Set[str]) -> bool:
     return not failed
 
 
-def _source_digest(source: Path, env: dict[str, str]) -> tuple[int, bytes]:
+def _provider_output(source: Path, env: dict[str, str], *command: str) -> tuple[int, bytes]:
     result = run_tool(
-        [*_PYTHON, "-m", "scripts.minimal_bootstrap", "source-digest"],
+        [*_PYTHON, "-m", *command],
         source,
         timeout=30,
         env=env,
@@ -153,9 +153,16 @@ def _source_digest(source: Path, env: dict[str, str]) -> tuple[int, bytes]:
     status = result.returncode
     if status:
         write_diagnostics(result.stdout, sys.stdout)
-        print(f"Provider source-digest exited with status {status}.", file=sys.stderr)
+        print(f"Provider {command[-1]} exited with status {status}.", file=sys.stderr)
         return (status if status > 0 else 128 - status), b""
-    digest = result.stdout.removesuffix(b"\n")
+    return 0, result.stdout
+
+
+def _source_digest(source: Path, env: dict[str, str]) -> tuple[int, bytes]:
+    status, output = _provider_output(source, env, "scripts.minimal_bootstrap", "source-digest")
+    if status:
+        return status, b""
+    digest = output.removesuffix(b"\n")
     if not re.fullmatch(rb"sha256:[a-f0-9]{64}", digest):
         print("Provider source-digest did not return one SHA-256.", file=sys.stderr)
         return 1, b""
@@ -180,6 +187,9 @@ def _verify_archive(source: Path, adapters: Set[str], git_env: dict[str, str]) -
     status, full_digest = _source_digest(source, env)
     if status:
         return status
+    status, full = _provider_output(source, env, "scripts.configuration_check")
+    if status:
+        return status
     shutil.rmtree(harness)
     probe = run_tool(
         [
@@ -200,6 +210,14 @@ def _verify_archive(source: Path, adapters: Set[str], git_env: dict[str, str]) -
         return status
     if full_digest != stripped_digest:
         print("Provider source digest changed after removing harness/.", file=sys.stderr)
+        return 1
+    status, stripped = _provider_output(source, env, "scripts.configuration_check")
+    if status:
+        return status
+    if not full.strip() or full != stripped:
+        print(
+            "Provider configuration changed after removing harness/ or was empty.", file=sys.stderr
+        )
         return 1
     print(f"Provider source digest matches in both archives. {full_digest.decode()}", flush=True)
 

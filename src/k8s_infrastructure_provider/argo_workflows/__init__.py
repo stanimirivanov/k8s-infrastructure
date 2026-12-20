@@ -1,5 +1,6 @@
 """Operate the namespace-scoped Workflows pilot on the selected kind checkout."""
 
-from ._operator import Workflows
+from ._namespace import declared as validate_namespace
+from ._operator import Workflows, load_selection
 
-__all__ = ["Workflows"]
+__all__ = ["load_selection", "validate_namespace", "Workflows"]

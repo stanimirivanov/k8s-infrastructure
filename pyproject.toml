@@ -114,6 +114,12 @@ source_modules = ["k8s_infrastructure_provider", "k8s_infrastructure_qualificati
 forbidden_modules = ["harness", "scripts", "tests", "src"]
 
 [[tool.importlinter.contracts]]
+name = "Use the public checkout validation boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.configuration.*"]
+allowed_importers = ["k8s_infrastructure_provider.configuration"]
+
+[[tool.importlinter.contracts]]
 name = "Enter asset operations through the public package"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.assets.*"]

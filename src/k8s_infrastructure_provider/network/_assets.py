@@ -46,12 +46,11 @@ SELECTION_LABEL = "k8s-infrastructure.io/network-selection"
 
 
 @dataclass(frozen=True)
-class Assets:
-    """Bind the selected release and scheduler envelopes to offline Helm rendering."""
+class _Selection:
+    """Read declarations without Helm or scheduler inputs."""
 
     root: Path
     release_file: Callable[[], Path]
-    envelopes: Callable[[Target], dict[str, dict[str, int]]]
 
     def selection(self, data: bytes | None = None) -> Document:
         """Admit only reviewed official release URLs, bounded inventory and image digests."""
@@ -114,6 +113,22 @@ class Assets:
         ):
             raise ValueError("Networking exposure, API ownership or host configuration differs")
         return values
+
+
+def validate_configuration(root: Path) -> None:
+    """Check the release and local Cilium values without rendering a chart."""
+    selection = _Selection(
+        root, lambda: root / "clusters/local-kind/isolated-network-local/releases.json"
+    )
+    selection.selection()
+    selection.values_configuration()
+
+
+@dataclass(frozen=True)
+class Assets(_Selection):
+    """Bind the selected release and scheduler envelopes to offline Helm rendering."""
+
+    envelopes: Callable[[Target], dict[str, dict[str, int]]]
 
     def download(self, *, release: Document | None = None) -> tuple[bytes, list[Document]]:
         """Separate network gate: every archive/manifest is checked before parsing/execution."""

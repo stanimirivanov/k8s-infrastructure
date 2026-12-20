@@ -23,6 +23,7 @@ class ProviderIndependenceTests(TestCase):
         self.write("harness/__init__.py", "")
         self.write("scripts/check_docs.py", "import harness\n")
         self.write("scripts/repository_policy.py", "from harness import check_docs\n")
+        self.write("scripts/configuration_check.py", "print('validated')\n")
         self.write("scripts/minimal_bootstrap.py", f"print({DIGEST!r})\n")
         self.write(
             "tests/test_provider.py",
@@ -243,4 +244,24 @@ class ProviderIndependenceTests(TestCase):
 
         self.assertEqual(status, 1)
         self.assertIn("Provider source digest changed after removing harness/", stderr)
+        self.assertNotIn("Ran 1 test", stderr)
+
+    def test_requires_identical_configuration_results_without_harness(self) -> None:
+        self.write(
+            "scripts/configuration_check.py",
+            "from pathlib import Path\nprint(Path('harness').exists())\n",
+        )
+        status, _, stderr = self.check_archive()
+        self.assertEqual(status, 1)
+        self.assertIn("configuration changed after removing harness/", stderr)
+        self.assertNotIn("Ran 1 test", stderr)
+
+    def test_returns_configuration_refusal_before_native_tests(self) -> None:
+        self.write(
+            "scripts/configuration_check.py",
+            "import sys\nprint('invalid image', file=sys.stderr)\nraise SystemExit(17)\n",
+        )
+        status, _, stderr = self.check_archive()
+        self.assertEqual(status, 17)
+        self.assertIn("invalid image", stderr)
         self.assertNotIn("Ran 1 test", stderr)
