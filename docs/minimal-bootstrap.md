@@ -31,7 +31,9 @@ systemd Docker cgroup driver, working memory/swap/CPU/PID controllers, and ext4
 physical stores. Rootless Docker, user namespace remapping, Docker Desktop,
 remote sockets, proxy-dependent kind invocations, alternate mounts, and unknown
 Docker protocols are refused. The shim implements the pinned kind v0.31.0 Docker
-CLI protocol. Before first start it checks the exact loopback API mapping
+CLI protocol. The pinned binary publishes ports with `/TCP`. The adapter
+converts this suffix to Docker’s `/tcp` in the listener argument and verifies
+the exact binding in the stopped node’s `PortBindings`. Before first start it checks the exact loopback API mapping
 even when HTTPS is disabled. A worker must have no bindings unless the
 reviewed HTTPS mapping was requested. A lost start response leaves a durable
 intent and an uncertain outcome. Preserve the journal and inspect the node
