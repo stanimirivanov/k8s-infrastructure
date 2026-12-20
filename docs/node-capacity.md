@@ -6,7 +6,8 @@
 
 - Docker quotas constrain execution; they do not make kubelet's machine capacity
   container-aware. The scheduler uses **Allocatable**, not the raw capacity field.
-- New isolated targets configure a safe allocatable envelope before readiness.
+- Isolated handoff requires the exact envelope. Kubernetes can schedule
+  foundation Pods before the provider reaches that gate.
   Existing targets require a separately approved explicit repair; health never repairs.
 - Check [reviewed profile budgets](#reviewed-profile-budgets) before selecting a target.
   The full design remains unqualified. Fresh selection does not authorize resizing.
@@ -53,8 +54,7 @@ demo. They reject observations off by one millicore or byte.
 **No-go for rollout ([#259](https://github.com/stanimirivanov/k8s-infrastructure/issues/259)).**
 Keep the existing [observed-capacity decision](decisions/0008-capped-kind-node-allocatable.md#creation-time-alternative-259).
 No profile selects these inputs. The pinned APIs support per-node routing,
-but the pre-init machine sample and later Node capacity have no proven
-equivalence here.
+but the asymmetric candidate failed its positive scheduler control.
 
 ### Two distinct patch stages
 
@@ -93,20 +93,85 @@ reports 5 CPUs or 16383Mi instead, the stale patch yields 2750m or 3483Mi
 respectively. Both fail the exact handoff gate. Recomputing from the later
 sample restores the modeled envelope.
 
-### Evidence still required
+### Asymmetric baseline refusal
 
-No live limits, pre-init samples, first Node reports, scheduling outcomes,
-restart counts or reboot behavior were measured. For a separately approved
-comparison, use fresh named disposable targets with sufficient headroom or
-an idle window. Compare the current and candidate paths for both profiles
-under different host headroom. Record the version, sample source and timing,
-node and container identities, enforced CPU, memory, swap and PID limits,
-first capacity and allocatable, and when scheduling became possible.
-Require exact agreement before scheduling or handoff. Count provider-induced
-post-create kubelet restarts separately from bootstrap and the intentional
-[qualification restarts and scheduler probes](capacity-qualification.md).
-Require zero corrective restarts on the candidate and recheck after any
-separately approved reboot. Never reboot a shared host for this proof.
+At revision `229bd8a27d1f`, the disposable `isolated-local` baseline
+`qual-259-asym-baseline-local` stopped before provider handoff. This was
+the current path with read-only observations before reconciliation.
+The candidate patches were absent. kind v0.31.0 used the pinned v1.35.0
+node image on Linux amd64. Docker reported 20 CPUs and 32,803,147,776
+bytes before creation, with 14.89 GiB available on the host.
+
+| Observation | Control plane | Worker |
+| --- | --- | --- |
+| First Node capacity and allocatable | 20 CPU / 32034324Ki | 20 CPU / 32034324Ki |
+| Docker CPU, memory, memory plus swap, PIDs after creation | 1 / 2 GiB / 2 GiB / 2048 | 2 / 4 GiB / 4 GiB / 2048 |
+| Required allocatable | 750m / 1436Mi | 1750m / 3484Mi |
+
+Both first Node additions matched the pre-init machine sample. A replay
+of the Node and Pod watches from resource version 1 showed why matching
+raw capacity alone is insufficient. Both Nodes still advertised the same
+machine-wide allocatable at Ready. Both kubelet files had the three zero
+disk thresholds and omitted CPU and memory reservations and the memory
+eviction threshold. Docker inspection after creation cannot prove
+first-start enforcement.
+
+The four static control-plane Pods requested 650m in total. With 100m for
+kindnet, requests reached the 750m CPU budget. Both 100m CoreDNS
+replicas bound to the control plane before the worker became Ready,
+bringing requests to **950m**, 200m above the corrected envelope.
+[Workload preflight](../scripts/providers/local_kind/capacity/cli.py)
+counts unbound Pods against each possible destination too. It refused
+the correction before any configuration write or provider-induced restart.
+The run stopped before it could test restart avoidance. The ownership record was
+`partial`. Private evidence includes container IDs, Node UIDs and watch
+observations. Do not evict DNS, relax preflight or enlarge a profile to
+force this comparison through.
+
+### Live comparison and decision
+
+Four disposable Docker targets ran sequentially at the same revision and
+versions as the asymmetric baseline. Each used a private state root,
+dedicated kubeconfig and the standard isolated lifecycle. For the two
+candidates only, the experiment mounted private copies of the fixtures read-only
+at the init and join paths above, recalculated reservations from Docker
+`info` immediately before creation and verified the result instead of
+performing a corrective write. No profile or first-start policy changed.
+
+| Target | Available GiB before create | First allocatable, control plane / worker | Corrective kubelet restarts | Scheduler result |
+| --- | ---: | --- | ---: | --- |
+| qual-259-asym-baseline-local | 14.89 | machine / machine | 0 (aborted) | Preflight refused |
+| qual-259-equal-baseline-local | 16.15 | machine / machine | 2 | Passed after correction |
+| qual-259-equal-candidate-local | 15.90 | 1750m 3484Mi / 1750m 3484Mi | 0 | Passed |
+| qual-259-asym-candidate-local | 15.72 | 750m 1436Mi / 1750m 3484Mi | 0 | Positive control failed |
+
+- **Machine sample.** All eight first Node capacities matched Docker's
+  20 CPU / 32034324Ki sample. Both candidates advertised the exact envelope
+  on the initial `ADDED` events while still NotReady and through Ready.
+  Each retained the three zero disk thresholds, 250m / 512Mi daemon reserve,
+  100Mi memory eviction and Pod enforcement. Post-create Docker limits
+  matched the table above for both asymmetric runs. Both `isolated-argo-local`
+  runs used the worker limits on each node.
+- **Restarts and scheduler.** Each run that reached qualification restarted
+  each kubelet once deliberately and passed the subsequent unchanged
+  reconciliation on the original Nodes. These restarts are separate from
+  the corrective counts above. On both equal runs each node admitted the
+  20m / 32Mi control and rejected requests exceeding the envelope by 1m CPU
+  or 1Mi memory with the corresponding insufficient-resource reason.
+- **Asymmetric candidate.** Both DNS replicas landed on the worker. Static
+  Pods and kindnet still requested all 750m on the control plane. Its
+  non-preempting 20m control remained Pending with `Insufficient cpu` until
+  the 120-second timeout. The remaining probes never ran. Preserve this
+  failure. A correctly reported envelope alone cannot qualify this profile.
+
+**No-go for rollout.** Keep the current provider and pins. The equal result
+supports further study on this host only. No host reboot, changed machine
+size, independent repeat under different load or minimal-demo trial was
+performed. Kubelet restart evidence cannot establish reboot behavior.
+Before reconsideration, repeat the [scheduler checks](capacity-qualification.md)
+on separately approved fresh targets, compare first reports and limits
+under different headroom and recheck after a separately approved reboot.
+Never reboot a shared host for this proof.
 
 On mismatch stop and retain private evidence. Do not fall back to a rewrite,
 repair a retained target or change profiles. Keep the current provider
