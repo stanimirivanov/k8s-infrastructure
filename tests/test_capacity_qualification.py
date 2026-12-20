@@ -6,14 +6,15 @@ import copy
 import io
 import json
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.providers.local_kind.capacity import cli as capacity
-from scripts.providers.local_kind.capacity import qualification
 from scripts.providers.local_kind.capacity.policy import envelope, quantity
+from scripts.providers.local_kind.capacity.qualification import operations as qualification
 from scripts.providers.local_kind.profile import LABEL, Target
 
 
@@ -28,6 +29,7 @@ class CapacityQualificationTests(unittest.TestCase):
             "isolated-argo-local",
         )
         self.owner: dict = {
+            "phase": "ready",
             "incarnation": "original-cluster",
             "nonce": "original-claim",
             "nodeIds": {
@@ -55,7 +57,7 @@ class CapacityQualificationTests(unittest.TestCase):
         self.addCleanup(stack.close)
         for name in ("health", "owned"):
             stack.enter_context(
-                patch.object(qualification.lifecycle, name, return_value=self.owner)
+                patch.object(qualification.capacity.lifecycle, name, return_value=self.owner)
             )
         stack.enter_context(
             patch.object(qualification.capacity, "observations", return_value=self.nodes)
@@ -67,11 +69,16 @@ class CapacityQualificationTests(unittest.TestCase):
         )
         stack.enter_context(patch.object(qualification, "kube", side_effect=self.kube))
         process = stack.enter_context(
-            patch.object(qualification.runtime, "command", side_effect=self.command)
+            patch.object(
+                qualification.capacity.lifecycle.runtime, "command", side_effect=self.command
+            )
         )
         return reconcile, process
 
     def command(self, target, args, *, input_data=None):
+        if "create" in args:
+            assert isinstance(input_data, bytes)
+            return self.kube(target, args, json.loads(input_data)["items"])
         if args[0] == "docker":
             self.events.append(("restart", args[-4]))
         else:
@@ -152,10 +159,14 @@ class CapacityQualificationTests(unittest.TestCase):
     def test_preview_is_pure_and_cli_requires_explicit_execution(self):
         with (
             patch.object(
-                qualification.runtime, "command", side_effect=AssertionError("live process")
+                qualification.capacity.lifecycle.runtime,
+                "command",
+                side_effect=AssertionError("live process"),
             ),
             patch.object(
-                qualification.lifecycle, "owned", side_effect=AssertionError("private state")
+                qualification.capacity.lifecycle,
+                "owned",
+                side_effect=AssertionError("private state"),
             ),
             redirect_stdout(io.StringIO()) as output,
         ):
@@ -183,7 +194,7 @@ class CapacityQualificationTests(unittest.TestCase):
     def test_retained_consumer_is_refused_before_state_or_process_access(self):
         target = Target("fleetiq", "local-engine", self.target.state_root, self.target.profile)
         with (
-            patch.object(qualification.lifecycle, "health") as health,
+            patch.object(qualification.capacity.lifecycle, "health") as health,
             self.assertRaisesRegex(ValueError, "disposable"),
         ):
             qualification.qualify(target)
@@ -209,6 +220,28 @@ class CapacityQualificationTests(unittest.TestCase):
                     self.assertGreater(quantity(requests["cpu"], cpu=True), limits["cpuMillicores"])
                 if probe == "memory":
                     self.assertGreater(quantity(requests["memory"]), limits["memoryBytes"])
+
+    def test_wrong_created_pod_identity_stops_before_cleanup(self):
+        self.boundaries()
+        create = self.command
+
+        def wrong_name(target, args, *, input_data=None):
+            result = create(target, args, input_data=input_data)
+            if "create" in args and self.pods:
+                value = json.loads(result)
+                value["metadata"]["name"] = "foreign"
+                return json.dumps(value)
+            return result
+
+        with (
+            patch.object(
+                qualification.capacity.lifecycle.runtime, "command", side_effect=wrong_name
+            ),
+            self.assertRaisesRegex(ValueError, "unexpected identity"),
+        ):
+            qualification.qualify(self.target)
+        self.assertTrue(self.pods)
+        self.assertFalse(any(event[0] == "delete" for event in self.events))
 
     def test_complete_proof_restarts_only_original_ids_and_uid_deletes_probes(self):
         reconcile, process = self.boundaries()
@@ -278,7 +311,7 @@ class CapacityQualificationTests(unittest.TestCase):
         }
         with (
             patch.object(qualification, "observe_pod", return_value=pending),
-            patch.object(qualification.time, "monotonic", side_effect=[0, 121]),
+            patch.object(time, "monotonic", side_effect=[0, 121]),
             self.assertRaisesRegex(ValueError, "120s"),
         ):
             qualification.wait_probe(self.target, "worker-cpu", "uid", "worker", "cpu")
@@ -303,7 +336,7 @@ class CapacityQualificationTests(unittest.TestCase):
                 patch.object(
                     qualification, "observe_pod", return_value={"spec": {}, "status": status}
                 ),
-                patch.object(qualification.time, "monotonic", side_effect=[0, 121]),
+                patch.object(time, "monotonic", side_effect=[0, 121]),
                 self.assertRaisesRegex(ValueError, "120s"),
             ):
                 qualification.wait_probe(self.target, "worker-cpu", "uid", "worker", "cpu")
@@ -321,7 +354,7 @@ class CapacityQualificationTests(unittest.TestCase):
                 patch.object(
                     qualification, "observe_pod", return_value={"spec": spec, "status": status}
                 ),
-                patch.object(qualification.time, "monotonic", side_effect=[0, 121]),
+                patch.object(time, "monotonic", side_effect=[0, 121]),
                 self.assertRaisesRegex(ValueError, "120s"),
             ):
                 qualification.wait_probe(
@@ -356,7 +389,9 @@ class CapacityQualificationTests(unittest.TestCase):
                 self.boundaries()
                 if phase == "restart":
                     boundary = patch.object(
-                        qualification.runtime, "command", side_effect=ValueError("restart failed")
+                        qualification.capacity.lifecycle.runtime,
+                        "command",
+                        side_effect=ValueError("restart failed"),
                     )
                 else:
                     boundary = patch.object(

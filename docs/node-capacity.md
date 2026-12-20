@@ -120,7 +120,7 @@ The four static control-plane Pods requested 650m in total. With 100m for
 kindnet, requests reached the 750m CPU budget. Both 100m CoreDNS
 replicas bound to the control plane before the worker became Ready,
 bringing requests to **950m**, 200m above the corrected envelope.
-[Workload preflight](../scripts/providers/local_kind/capacity/cli.py)
+[Workload preflight](../src/k8s_infrastructure_provider/capacity/_repair.py)
 counts unbound Pods against each possible destination too. It refused
 the correction before any configuration write or provider-induced restart.
 The run stopped before it could test restart avoidance. The ownership record was
@@ -267,6 +267,8 @@ resources, resize and restartable init sidecars are refused. This is not an atom
 admission lock or a maintenance mechanism for an active application. Both nodes' owner/context/incarnation/IDs, Docker
 caps, Kubernetes UIDs, pressure and kubelet settings are checked. Both configs
 are preflighted before the first mutation and rechecked immediately before writes.
+If the ownership record or recorded container IDs change, stop and inspect
+the original target before authorizing another attempt.
 The node-local config is bounded and must be ordinary; unrelated settings survive.
 Unknown reservations, CPU/memory managers or eviction policy are refused.
 
