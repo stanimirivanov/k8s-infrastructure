@@ -294,6 +294,43 @@ class Runtime:
             ),
         }
 
+    def update_limits(self, target: Target, node_id: str, budget: dict[str, Any]) -> None:
+        """Apply reviewed limits to the caller's verified immutable container."""
+        self.command(
+            target,
+            [
+                "docker",
+                "--context",
+                target.docker_context,
+                "update",
+                "--cpus",
+                str(budget["cpus"]),
+                "--memory",
+                str(budget["memoryBytes"]),
+                "--memory-swap",
+                str(budget["memoryBytes"]),
+                "--pids-limit",
+                "2048",
+                node_id,
+            ],
+        )
+
+    def restart_kubelet(self, target: Target, node_id: str) -> None:
+        """Restart only the kubelet on the caller's verified container."""
+        self.command(
+            target,
+            [
+                "docker",
+                "--context",
+                target.docker_context,
+                "exec",
+                node_id,
+                "systemctl",
+                "restart",
+                "kubelet",
+            ],
+        )
+
     def verify_nodes(
         self, nodes: dict[str, dict[str, Any]], *, profile: str = "isolated-local"
     ) -> None:

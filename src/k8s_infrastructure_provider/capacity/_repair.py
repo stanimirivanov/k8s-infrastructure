@@ -365,16 +365,4 @@ class Repair:
         self._same_owner(target, owner)
         if node_id not in owner["nodeIds"].values():
             raise ValueError("Invalid owned node container identity")
-        self.lifecycle.runtime.command(
-            target,
-            [
-                "docker",
-                "--context",
-                target.docker_context,
-                "exec",
-                node_id,
-                "systemctl",
-                "restart",
-                "kubelet",
-            ],
-        )
+        self.lifecycle.runtime.restart_kubelet(target, node_id)

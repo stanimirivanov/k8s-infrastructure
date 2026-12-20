@@ -166,24 +166,7 @@ class Lifecycle:
             budgets = self.profiles.load_profile(name=target.profile)["nodes"]
             for node in nodes.values():
                 budget = budgets[node["role"]]
-                self.runtime.command(
-                    target,
-                    [
-                        "docker",
-                        "--context",
-                        target.docker_context,
-                        "update",
-                        "--cpus",
-                        str(budget["cpus"]),
-                        "--memory",
-                        str(budget["memoryBytes"]),
-                        "--memory-swap",
-                        str(budget["memoryBytes"]),
-                        "--pids-limit",
-                        "2048",
-                        node["id"],
-                    ],
-                )
+                self.runtime.update_limits(target, node["id"], budget)
             self.runtime.verify_nodes(self.runtime.node_identity(target), profile=target.profile)
             self.configure(target)
             if target.profile in NETWORK_PROFILES:

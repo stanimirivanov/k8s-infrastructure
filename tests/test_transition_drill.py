@@ -9,11 +9,11 @@ from unittest.mock import patch
 
 import test_profile_transition as fixtures
 
-from scripts.providers.local_kind import runtime as native
 from scripts.providers.local_kind.profile import TRANSITION_TEST_PROFILE, Target
+from scripts.providers.local_kind.runtime import operations as native
 from scripts.providers.local_kind.transition import drill, model
-from scripts.providers.local_kind.transition import runtime as transition
-from scripts.providers.local_kind.transition import state as store
+from scripts.providers.local_kind.transition.runtime import operations as transition
+from scripts.providers.local_kind.transition.state import operations as store
 
 
 class DrillFixture(fixtures.TransitionFixture):
@@ -147,6 +147,35 @@ class DrillTests(unittest.TestCase):
             execute.assert_not_called()
         self.assertEqual(fixture.events, [])
         self.assertFalse(fixture.target.path("transition.json").exists())
+
+    def test_drill_lock_race_preserves_competing_history(self):
+        fixture = self.fixture()
+        lock = fixture.target.path("transition.lock")
+        execute = transition.execute
+
+        def race(*args, **kwargs):
+            lock.write_bytes(b"0")
+            return execute(*args, **kwargs)
+
+        with (
+            patch.object(transition, "execute", side_effect=race),
+            self.assertRaises(FileExistsError),
+        ):
+            drill.interrupt(
+                fixture.target, fixture.request, model.SUCCESSOR, "worker-cap", fixture.target.name
+            )
+        self.assertEqual(lock.read_bytes(), b"0")
+        self.assertEqual(fixture.events, [])
+
+    def test_drill_rejects_mismatched_checkpoint_evidence(self):
+        fixture = self.fixture()
+        with (
+            patch.object(store, "load", return_value={"phase": "prepared"}),
+            self.assertRaisesRegex(ValueError, "selected boundary"),
+        ):
+            drill.interrupt(
+                fixture.target, fixture.request, model.SUCCESSOR, "worker-cap", fixture.target.name
+            )
 
     def test_existing_transition_history_is_not_reused_or_removed(self):
         fixture = self.fixture()

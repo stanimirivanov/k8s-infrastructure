@@ -120,6 +120,24 @@ protected_modules = ["k8s_infrastructure_qualification.capacity.*"]
 allowed_importers = ["k8s_infrastructure_qualification.capacity"]
 
 [[tool.importlinter.contracts]]
+name = "Use the shared record codec through its facade"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.records.*"]
+allowed_importers = ["k8s_infrastructure_provider.records"]
+
+[[tool.importlinter.contracts]]
+name = "Use the public transition provider boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.transition.*"]
+allowed_importers = ["k8s_infrastructure_provider.transition"]
+
+[[tool.importlinter.contracts]]
+name = "Use the public transition qualification boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_qualification.transition.*"]
+allowed_importers = ["k8s_infrastructure_qualification.transition"]
+
+[[tool.importlinter.contracts]]
 name = "Use the public capacity repair boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.capacity.*"]
@@ -324,6 +342,7 @@ source_modules = [
     "k8s_infrastructure_provider._kubectl",
     "k8s_infrastructure_provider._local_kind",
     "k8s_infrastructure_provider._quantities",
+    "k8s_infrastructure_provider.records",
     "k8s_infrastructure_provider._objects",
     "k8s_infrastructure_provider._readiness",
     "k8s_infrastructure_provider.rollout",
@@ -332,6 +351,8 @@ source_modules = [
     "k8s_infrastructure_provider.delegated_argo._policy",
     "k8s_infrastructure_provider.delegated_argo._security",
     "k8s_infrastructure_qualification.delegated_argo",
+    "k8s_infrastructure_provider.transition",
+    "k8s_infrastructure_qualification.transition",
     "k8s_infrastructure_provider.capacity",
     "k8s_infrastructure_qualification.capacity",
     "k8s_infrastructure_provider.database._pins",
