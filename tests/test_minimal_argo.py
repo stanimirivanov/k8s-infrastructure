@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import uuid
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -451,7 +452,7 @@ class LifecycleFixture(contextlib.ExitStack):
             patch.object(minimal_argo.consumer_lifecycle, "owned", return_value=self.owner)
         )
         self.enter_context(patch.object(minimal_argo, "kube", side_effect=self.command))
-        self.sleep = self.enter_context(patch.object(minimal_argo.time, "sleep"))
+        self.sleep = self.install_clock()
         self.enter_context(
             patch.object(
                 minimal_argo.runtime,
@@ -732,12 +733,20 @@ class LifecycleFixture(contextlib.ExitStack):
         path.chmod(0o600)
         return path
 
+    def install_clock(self):
+        clock = self.enter_context(patch.object(minimal_argo, "time"))
+        clock.time_ns.side_effect = count(1_800_000_000_000_000_000, 1_000_000)
+        return clock.sleep
+
     def pod(self, item):
         name = item["metadata"]["name"]
         kind = item["kind"]
         uid = f"{name}-pod-{item['metadata']['generation']}"
         started = self.pod_start_times.setdefault(
-            uid, datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            uid,
+            datetime.fromtimestamp(minimal_argo.time.time_ns() / 10**9, UTC)
+            .isoformat()
+            .replace("+00:00", "Z"),
         )
         init_status = [
             {

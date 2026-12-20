@@ -69,7 +69,7 @@ package-check: fmt-check
 test: export COVERAGE_FILE := $(CURDIR)/.local/coverage/.coverage
 test:
 	$(UV_RUN) coverage erase
-	$(UV_RUN) coverage run --context=unit -m pytest -q -rs --disable-socket -m "not integration"
+	$(UV_RUN) coverage run --context=unit -m pytest -q -rs --disable-socket --unit-feedback -m "not integration"
 	$(UV_RUN) coverage run --context=integration -m pytest -q -rs -m integration
 	$(UV_RUN) coverage combine -q
 	$(UV_RUN) coverage json --show-contexts -o .local/coverage/report.json

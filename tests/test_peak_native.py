@@ -15,6 +15,7 @@ from src.k8s_infrastructure_provider.resource_peaks import compat
 from tests.test_peak_sampling import REF, cgroup
 
 
+@pytest.mark.integration
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux descriptor and signal boundary")
 @pytest.mark.parametrize("cancel", [False, True])
 def test_stalled_kubectl_is_reaped_on_deadline_or_cancellation(tmp_path, monkeypatch, cancel):

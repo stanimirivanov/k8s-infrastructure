@@ -328,7 +328,9 @@ timeouts without diagnosing the cause.
 - Use the [unit and integration selections](provider-coverage-qualification.md#offline-package-gate).
   Keep units offline and independent of elapsed time. Exercise real local
   process boundaries in integration tests. Record skips, runtime and any
-  inconsistent outcomes. Check risky behavior with branch evidence and
+  inconsistent outcomes. Follow the [unit timing and independence guide](provider-coverage-qualification.md#unit-timing-and-independence).
+  Keep repeats and reordering opt-in. Preserve first failures and compare
+  matching runs only. Check risky behavior with branch evidence and
   [targeted public API mutations](mutation-testing-qualification.md).
 
 ## Documentation and dependencies

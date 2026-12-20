@@ -36,6 +36,54 @@ branch exits. Children that clear their environment or skip interpreter
 startup can still escape measurement. The install gate checks editable
 and wheel behavior separately. The archive gate uses native discovery.
 
+## Unit timing and independence
+
+`make test` runs each selection once. The unit line reports elapsed time from
+pytest configuration through session finish, including collection. The
+60-second reference is advisory. A slow pass stays green. A failure stops
+Make before integration, with no retry. The full PR timeout still applies.
+
+For a separate observation run
+`uv run --locked --offline --no-sync python -m pytest -q -rs --disable-socket --unit-feedback -m "not integration"`.
+Repeat explicitly in a fresh process. Add `--unit-order-seed=395` to shuffle
+the selected cases with a local random generator. This changes only order,
+leaving test data generation alone. Reuse the same seed and selection to
+reproduce the order. Append a single pytest node ID to investigate in
+isolation. Keep the original failure output before any follow-up.
+
+[Unit feedback](../../harness/tests/feedback.py) appends one run to
+`.local/unit-feedback/history.sqlite3`. The `runs` table records order seed,
+seconds, exit code, completeness and comparison context. Join `results.run`
+to `runs.id` for the node ID, outcome and phase. The first failing phase
+wins, including a failed subtest or teardown. No captured logs, exception
+text or environment dump enter this database. Use non-sensitive test IDs.
+Keep the database local and preserve it with the original failure log when
+investigating an inconsistent result.
+
+Compare only complete runs with identical selected IDs, Git revision
+(or archive), Python source and lock/configuration fingerprints, Python,
+pytest, OS/kernel, architecture, coverage mode and explicit Hypothesis seed.
+Keep other inputs such as data fixtures and local tools unchanged. The
+summary reports cases with both passes and failures, the first failure run
+and failures divided by executions. Skips are separate. A partial selection
+or interrupted run cannot clear a previous failure. A clean pair of runs
+does not establish that a test will always pass.
+
+### Local observation for #395
+
+On a Linux x86-64 laptop with an i7-12800H, 20 logical CPUs and about
+30.5 GiB RAM, Python 3.12.14 and pytest 9.2.0 ran the 529 units without
+coverage in 15.42 seconds in collection order and 17.05 seconds with seed
+395. Both passed with no skips or inconsistent outcomes. Measure coverage
+runs separately. Host load affects both measurements.
+
+Against `da24bfa`, the full collection grew from 1,330 to 1,335 cases.
+Four subprocess cases moved from unit to integration (registered bootstrap
+and stalled kubectl). Five new integration cases exercise feedback.
+The 529 unit and 806 integration IDs were disjoint and retained all prior
+IDs, including all 1,067 native cases. Native discovery ran 956 passes and
+111 skips with optional staged fixtures absent.
+
 ## Collection and baseline
 
 At `dab845a`, native `python -m unittest harness.tests.suite` collected

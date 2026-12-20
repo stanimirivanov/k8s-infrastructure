@@ -4,12 +4,12 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from src.k8s_infrastructure_provider.resource_metrics import Metrics
-from tests.test_resource_metrics import node, request
+from tests.test_resource_metrics import NOW, node, request
 
 
 class MetricsTests(unittest.TestCase):
@@ -17,6 +17,8 @@ class MetricsTests(unittest.TestCase):
 
     def setUp(self):
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected tool")))
+        clock = self.enterContext(patch(f"{self.api.__module__}.datetime", wraps=datetime))
+        clock.now.return_value = NOW
         self.kind = Mock(NAME="perfeng-local", CONTEXT="kind-perfeng-local")
         self.metrics = self.api(Path.cwd(), self.kind)
         self.output = self.enterContext(redirect_stdout(io.StringIO()))
@@ -36,7 +38,7 @@ class MetricsTests(unittest.TestCase):
 
     def test_inspect_reports_only_public_fields_and_bounds_the_inventory(self):
         selected = request()
-        selected["metadata"]["creationTimestamp"] = datetime.now(UTC).isoformat()
+        selected["metadata"]["creationTimestamp"] = NOW.isoformat()
         for items, status in (([selected], 0), ([{}] * 257, 1)):
             self.kind.run.side_effect = [*self.inventory(), json.dumps({"items": items})]
             self.assertEqual(self.metrics.main(["inspect", "--execute"]), status)
@@ -70,7 +72,7 @@ class MetricsTests(unittest.TestCase):
                 name=f"perfeng-local-{suffix}",
                 uid=f"00000000-0000-4000-8000-00000000000{index}",
                 labels={"workload": workload},
-                creationTimestamp=(datetime.now(UTC) - timedelta(days=1)).isoformat(),
+                creationTimestamp=(NOW - timedelta(days=1)).isoformat(),
             )
             item["status"]["conditions"] = [
                 {"type": key, "status": "True" if key == "Ready" else "False"}
@@ -87,7 +89,7 @@ class MetricsTests(unittest.TestCase):
 
         from src.k8s_infrastructure_provider.resource_metrics import compat
 
-        secret = compat.serving_secret("monitoring", datetime.now(UTC))
+        secret = compat.serving_secret("monitoring", NOW)
         annotations = secret["metadata"]["annotations"]
         extra = base64.b64decode(annotations[compat.CA_ANNOTATION]) + base64.b64decode(
             secret["data"]["tls.key"]
@@ -114,7 +116,7 @@ class MetricsTests(unittest.TestCase):
         for case in ("username", "stale", "name", "unversioned", "replacement", "valid"):
             with self.subTest(case=case):
                 selected = request()
-                now = datetime.now(UTC)
+                now = NOW
                 if case == "username":
                     selected["spec"]["username"] = "system:node:other"
                 if case == "name":
@@ -148,7 +150,7 @@ class MetricsTests(unittest.TestCase):
     def test_existing_secret_handoff_and_health_use_only_the_bound_context(self):
         from src.k8s_infrastructure_provider.resource_metrics import compat
 
-        secret = compat.serving_secret("monitoring", datetime.now(UTC))
+        secret = compat.serving_secret("monitoring", NOW)
         inventory = self.inventory()
         ca = secret["metadata"]["annotations"][compat.CA_ANNOTATION]
         self.kind.run.side_effect = [*inventory, json.dumps(secret), *inventory]
@@ -171,7 +173,7 @@ class MetricsTests(unittest.TestCase):
             "items": [
                 {
                     "metadata": item["metadata"],
-                    "timestamp": datetime.now(UTC).isoformat(),
+                    "timestamp": NOW.isoformat(),
                     "window": "15s",
                     "usage": {"cpu": "1m", "memory": "1Mi"},
                 }
