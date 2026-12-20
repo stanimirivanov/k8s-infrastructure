@@ -114,6 +114,12 @@ source_modules = ["k8s_infrastructure_provider", "k8s_infrastructure_qualificati
 forbidden_modules = ["harness", "scripts", "tests", "src"]
 
 [[tool.importlinter.contracts]]
+name = "Use the public capacity repair boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.capacity.*"]
+allowed_importers = ["k8s_infrastructure_provider.capacity"]
+
+[[tool.importlinter.contracts]]
 name = "Use the public checkout validation boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.configuration.*"]
@@ -320,6 +326,7 @@ source_modules = [
     "k8s_infrastructure_provider.delegated_argo._policy",
     "k8s_infrastructure_provider.delegated_argo._security",
     "k8s_infrastructure_qualification.delegated_argo",
+    "k8s_infrastructure_provider.capacity._foundation",
     "k8s_infrastructure_provider.database._pins",
     "k8s_infrastructure_qualification.database",
     "k8s_infrastructure_qualification.network._fixtures",

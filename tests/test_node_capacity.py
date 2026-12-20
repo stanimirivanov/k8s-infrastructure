@@ -143,6 +143,8 @@ class CapacityExecutionTests(unittest.TestCase):
             18443,
         )
         self.nodes: dict[str, Any] = {}
+        self.empty_scans = 0
+        self.controllers: list[tuple[str, dict[str, Any]]] = []
         self.containers = {}
         for role, char in [("control-plane", "a"), ("worker", "b")]:
             name = f"neutral-local-{role}"
@@ -192,7 +194,7 @@ class CapacityExecutionTests(unittest.TestCase):
                 "health",
                 {"return_value": {"baseReadiness": "observed"}},
             ),
-            ("workloads", capacity, "preflight_workloads", {}),
+            ("kubectl", runtime, "kubectl", {"side_effect": self.inventory}),
             (
                 "observe",
                 capacity,
@@ -223,6 +225,75 @@ class CapacityExecutionTests(unittest.TestCase):
             name: stack.enter_context(patch.object(module, attribute, **options))
             for name, module, attribute, options in selections
         }
+
+    def inventory(self, target, args):
+        self.assertEqual(target, self.target)
+        self.assertEqual(args[:2], ["--request-timeout=30s", "get"])
+        if args[2] == "crd":
+            self.assertEqual(args[3], "clusters.postgresql.cnpg.io")
+            return ""
+        self.assertEqual(args[3:], ["-A", "-o", "json"])
+        if args[2] == "pods":
+            return json.dumps({"items": []})
+        resources = args[2].split(",")
+        self.assertTrue(
+            {"deployments", "statefulsets", "daemonsets", "jobs", "cronjobs"} <= set(resources)
+        )
+        if self.empty_scans:
+            self.empty_scans -= 1
+            return json.dumps({"items": []})
+        return json.dumps(
+            {"items": [item for plural, item in self.controllers if plural in resources]}
+        )
+
+    def test_zero_replica_consumer_blocks_repair_before_writes(self):
+        for resource, kind in (
+            ("replicasets", "ReplicaSet"),
+            ("replicationcontrollers", "ReplicationController"),
+        ):
+            for late in (False, True):
+                with self.subTest(kind=kind, late=late), ExitStack() as stack:
+                    mocks = self.boundaries(stack)
+                    controller = {
+                        "kind": kind,
+                        "metadata": {"namespace": "consumer"},
+                        "spec": {"replicas": 0},
+                    }
+                    self.controllers = [(resource, controller)]
+                    # A late controller appears only on the scan just before the first write.
+                    self.empty_scans = int(late)
+                    with self.assertRaisesRegex(ValueError, "Consumer controllers present"):
+                        capacity.configure(self.target)
+                    mocks["command"].assert_not_called()
+
+    def test_foundation_replica_controllers_allow_repair(self):
+        mocks = self.boundaries()
+        self.controllers = [
+            (
+                resource,
+                {"kind": kind, "metadata": {"namespace": namespace}, "spec": {"replicas": 0}},
+            )
+            for namespace in (
+                "kube-system",
+                "local-path-storage",
+                "cert-manager",
+                "cnpg-system",
+                "cilium-secrets",
+            )
+            for resource, kind in (
+                ("replicasets", "ReplicaSet"),
+                ("replicationcontrollers", "ReplicationController"),
+            )
+        ]
+        capacity.configure(self.target)
+        self.assertEqual(mocks["command"].call_count, 4)
+
+    def test_incomplete_inventory_stops_repair_before_writes(self):
+        mocks = self.boundaries()
+        mocks["kubectl"].side_effect = ['{"items": []}', "{}"]
+        with self.assertRaisesRegex(ValueError, "Incomplete workload inventory"):
+            capacity.configure(self.target)
+        mocks["command"].assert_not_called()
 
     def test_private_config_reader_binds_the_exact_bytes_without_disclosure(self):
         content = (json.dumps(CONFIG) + "\n").encode()

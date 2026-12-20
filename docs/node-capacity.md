@@ -170,9 +170,14 @@ the preview gives the deterministic Pod envelope and effects, not a fake live pl
 
 After merge, review an exact target, idle window and kubelet restart scope before
 adding `--execute` to `apply`. Quiesce workload scheduling/configuration throughout
-the repair window. This initial path refuses consumer Pods or controllers (even
-scaled-to-zero controllers) and CNPG database desired state even before Pods exist;
-it is for a foundation-only target before Argo/apps/databases.
+the repair window. Repair is limited to a foundation-only target before Argo,
+applications or databases. The initial scan and each pre-write scan refuse
+Deployments, StatefulSets, DaemonSets, ReplicaSets, ReplicationControllers,
+Jobs, CronJobs and active Pods outside `kube-system`, `local-path-storage`,
+`cert-manager`, `cnpg-system` and `cilium-secrets`. Standalone controllers
+block repair even at zero replicas with no Pods. CNPG database desired state
+also blocks repair before Pods exist. If a scan fails, inspect the target
+and permissions before retrying.
 It checks existing and pending Pod requests against the reduced envelope before
 writes, including traditional init maxima and Pod overhead. Advanced Pod-level
 resources, resize and restartable init sidecars are refused. This is not an atomic

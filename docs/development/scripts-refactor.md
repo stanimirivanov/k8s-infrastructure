@@ -421,6 +421,13 @@ revision to qualify a future retirement.
 `python -m scripts.consumer_capacity` command and the deferred
 imports used by lifecycle and qualification.
 
+The [capacity provider](../../src/k8s_infrastructure_provider/capacity/__init__.py)
+owns the controller and active Pod namespace check. The repair adapter passes
+the target-bound kubectl runner and budgets the returned Pods. Retain the
+legacy route for repair, qualification and transition callers through #275,
+then verify remaining consumers and archive compatibility under Q19 before
+removal.
+
 ## Q8. Move the capacity modules together
 
 **Agreed.** Keep `quantity()` and the kind-specific `envelope()`

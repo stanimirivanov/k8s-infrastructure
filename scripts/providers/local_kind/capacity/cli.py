@@ -8,10 +8,13 @@ import hashlib
 import json
 import re
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from src.k8s_infrastructure_provider.capacity import foundation_pods
 
 from .. import lifecycle, runtime
 from ..profile import LABEL, PROFILES, Target, load_profile
@@ -159,36 +162,7 @@ def preflight_workloads(target: Target) -> None:
     quiesce scheduling/config changes for the approved window; observations are
     not an atomic admission lock. Never evict applications as a side effect.
     """
-    allowed = {"kube-system", "local-path-storage", "cert-manager", "cnpg-system", "cilium-secrets"}
-    controllers = json.loads(
-        runtime.kubectl(
-            target,
-            [
-                "--request-timeout=30s",
-                "get",
-                "deployments,statefulsets,daemonsets,jobs,cronjobs",
-                "-A",
-                "-o",
-                "json",
-            ],
-        )
-    )
-    if any(
-        c.get("metadata", {}).get("namespace") not in allowed for c in controllers.get("items", [])
-    ):
-        raise ValueError(
-            "Consumer controllers present; capacity repair needs a reviewed maintenance path"
-        )
-    pods = json.loads(
-        runtime.kubectl(target, ["--request-timeout=30s", "get", "pods", "-A", "-o", "json"])
-    )
-    active = [
-        p
-        for p in pods.get("items", [])
-        if p.get("status", {}).get("phase") not in {"Succeeded", "Failed"}
-    ]
-    if any(p.get("metadata", {}).get("namespace") not in allowed for p in active):
-        raise ValueError("Consumer Pods present; initial capacity repair refused")
+    active = foundation_pods(partial(runtime.kubectl, target))
     for role, budget in load_profile(name=target.profile)["nodes"].items():
         limits = envelope(budget)
         selected = [
