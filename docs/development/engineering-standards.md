@@ -119,6 +119,11 @@ capability, including work before its scheduled package migration.
    after the real import, argument and data boundaries under test. Report
    collected, passed and skipped cases separately. Keep tests for contracts
    until retirement is proven. Avoid unrelated suite rewrites.
+   Keep Python files under 1,000 lines in both `tests/` and `harness/tests/`,
+   including helpers and embedded programs. Extract focused siblings before
+   crossing the threshold. Existing oversized files may shrink. Never grow
+   them or add test names to them. Register new [installed capability
+   replays](harness.md#installed-package-checks) alongside their fixtures.
 
 6. Treat each export as a contract. Identify its caller, required files,
    input and return guarantees, failure reasons and installation mode.

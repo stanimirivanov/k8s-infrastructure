@@ -147,6 +147,36 @@ class ManualHarnessTests(HarnessCheckout):
         self.assertIn("harness/manifest.toml", result.stderr)
         self.assertIn("harness/README.md#repair-script-sprawl-violations", result.stderr)
 
+    def test_test_tree_limit_counts_embedded_programs_and_helpers(self) -> None:
+        def program(lines: int) -> str:
+            return 'PROGRAM = """\n' + "pass\n" * (lines - 2) + '"""\n'
+
+        for tree in ("tests", "harness/tests"):
+            directory = self.checkout / tree
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "helper.py").write_text(program(999))
+            (directory / "legacy.py").write_text(program(1001))
+            (directory / "boundary.py").write_text(program(1000))
+        self.commit_fixture()
+        for tree in ("tests", "harness/tests"):
+            directory = self.checkout / tree
+            (directory / "helper.py").write_text(program(1000))
+            (directory / "legacy.py").write_text(program(1002))
+            (directory / "boundary.py").write_text(program(999) + "def test_new(): pass\n")
+            (directory / "untracked.py").write_text(program(1001))
+        result = self.harness("check", "script-sprawl")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for tree in ("tests", "harness/tests"):
+            for name in ("helper", "legacy", "untracked"):
+                self.assertIn(f"{tree}/{name}.py: test module grew", result.stderr)
+            self.assertIn(f"{tree}/boundary.py: put new tests", result.stderr)
+            directory = self.checkout / tree
+            for name in ("helper", "untracked", "boundary"):
+                (directory / f"{name}.py").write_text(program(999))
+            (directory / "legacy.py").write_text(program(1000))
+        result = self.harness("check", "script-sprawl")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_refactor_compares_non_runnable_logic_and_large_tests_to_the_base(self) -> None:
         legacy = self.checkout / "scripts/library.py"
         legacy.write_text("def existing():\n    return 1\n")

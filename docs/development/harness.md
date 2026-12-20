@@ -395,8 +395,12 @@ profile tests. The guard never executes the files it inspects.
 In Git checkouts, `make verify` runs the sprawl check. It includes untracked, staged and committed changes. It rejects
 new Python files, new function or class names and per-file executable statement
 growth under `scripts/` and `clusters/`. Imports and docstrings are excluded
-from the statement count. In test modules already at least 1,000 lines long,
-put new test methods in focused siblings. The comparison uses qualified names so a
+from the statement count. Under `tests/` and `harness/tests/` the check counts
+all physical lines in every Python file, including helper modules and embedded
+programs. A new file or a growing file must end below 1,000 lines. Existing
+files at or above that boundary may shrink or stay the same size. Put new
+tests in focused siblings even when shrinking an oversized file.
+The comparison uses qualified names so a
 method in another class cannot hide a new test. It defaults to the local
 `origin/main`. A missing or invalid base returns incomplete verification.
 For a single-branch clone, set `REFACTOR_BASE` to an available reviewed
@@ -432,7 +436,7 @@ URL parsing. The focused fixtures cover
 [delegation withdrawal](../../tests/test_withdrawal_audit.py).
 
 When adding a capability, update the exact wheel inventory and both
-installed export probes in [the package tests](../../harness/tests/installable_package.py).
+installed export probes in the [installed package checks](#installed-package-checks).
 Add a protected contract in `pyproject.toml` for the new package's private
 modules. Use `as_packages = false` when only the facade itself may import
 a module. Add pure checks to the offline contract, which follows indirect
@@ -460,6 +464,34 @@ for registered changes. Its baseline fixture runs the launcher's Python command,
 including the staged driver, argument parsing and receipt writer. It replaces
 the cluster identity lookup and storage probes in the disposable fixture.
 Use the driver's fixture tests for Job, claim, failure and recovery behavior.
+
+### Installed package checks
+
+Run `make package-check` to exercise [the two unittest entry points](../../harness/tests/installable_package.py).
+They share temporary sources and a caller outside the checkout. The editable
+case also checks the locked staged runtime without a project install. The
+wheel case checks exact contents, strict types on unpacked code, transfer
+without extras and the installed commands with extras. Both exercise a
+competing reviewed checkout, shadowing, missing sources and uninstall.
+
+Use [the installation fixtures](../../harness/tests/installation/fixtures.py) to extend the matrix.
+
+- Review public names in `exports.py`, wheel-only behavior in `transfer.py`
+  and exact files in `wheel.py` independently of what the build produced.
+- Stage required inputs in `fixtures.py`. Cover missing reviewed files in
+  `missing.py` and competing source selection in `shadow.py`.
+- Follow [the network example](../../harness/tests/installation/replays/network.py).
+  Add a sibling in `replays/` and include its module in `CAPABILITIES` in
+  `replays/__init__.py`. The package gate compares that list with the files
+  and rejects missing, extra or empty entries. Run
+  `uv run --locked --offline --no-sync pytest -q harness/tests/test_installation_inventory.py`
+  for the omission fixtures.
+- Each item in `PROGRAMS` runs in a fresh isolated interpreter using the
+  same installation. Import the installed API before inserting the reviewed
+  root from the first argument. Check origin, then reuse ordinary offline
+  test cases for behavior. Keep only interpreter-sensitive setup and
+  assertions in the program. Transition shows two variants. Cold start,
+  image staging and peak sampling share the same bootstrap and digest.
 
 ## Manual stages
 
