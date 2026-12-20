@@ -15,7 +15,13 @@ from scripts.providers.local_kind.capacity.policy import (
     quantity,
     verify_allocatable,
 )
-from scripts.providers.local_kind.profile import Target, configuration, load_profile
+from scripts.providers.local_kind.profile import (
+    NETWORK_PROFILES,
+    PROFILES,
+    Target,
+    configuration,
+    load_profile,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures/kubeadm"
 RAW = {"cpu": "4", "memory": "16Gi"}
@@ -129,26 +135,31 @@ class ReservationExperiment(unittest.TestCase):
 
     def test_experiment_is_absent_from_fresh_profiles_and_preserves_foundation(self):
         with tempfile.TemporaryDirectory() as root:
-            for profile, port in (
-                ("isolated-local", None),
-                ("isolated-argo-local", None),
-                ("minimal-demo", 18443),
-            ):
-                target = Target("qual-reservations", "default", Path(root), profile, port)
-                config = configuration(target)
-                self.assertNotIn("kubeadmConfigPatches", config)
-                control, worker = config["nodes"]
-                self.assertNotIn("kubeadmConfigPatches", worker)
-                for node in config["nodes"]:
-                    self.assertNotIn("extraMounts", node)
-                if port is None:
-                    self.assertNotIn("kubeadmConfigPatches", control)
-                else:
-                    (foundation,) = control["kubeadmConfigPatches"]
-                    self.assertEqual(
-                        yaml.safe_load(foundation)["patches"],
-                        {"directory": "/kind/minimal-demo-patches"},
-                    )
+            cases = [(name, 18443 if name in NETWORK_PROFILES else None) for name in PROFILES]
+            cases.append(("minimal-demo", 18443))
+            for profile, port in cases:
+                with self.subTest(profile=profile, port=port):
+                    target = Target("qual-reservations", "default", Path(root), profile, port)
+                    config = configuration(target)
+                    control, worker = config["nodes"]
+                    for scope in (config, control, worker):
+                        self.assertNotIn("kubeadmConfigPatchesJSON6902", scope)
+                    self.assertNotIn("kubeadmConfigPatches", config)
+                    self.assertNotIn("kubeadmConfigPatches", worker)
+                    for node in (control, worker):
+                        self.assertNotIn("extraMounts", node)
+                    if profile == "minimal-demo" and port is not None:
+                        (foundation,) = control["kubeadmConfigPatches"]
+                        self.assertEqual(
+                            yaml.safe_load(foundation),
+                            {
+                                "apiVersion": "kubeadm.k8s.io/v1beta3",
+                                "kind": "InitConfiguration",
+                                "patches": {"directory": "/kind/minimal-demo-patches"},
+                            },
+                        )
+                    else:
+                        self.assertNotIn("kubeadmConfigPatches", control)
 
 
 def modeled_status(config: dict, raw: dict) -> dict:

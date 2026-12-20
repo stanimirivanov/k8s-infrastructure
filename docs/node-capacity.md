@@ -173,9 +173,27 @@ on separately approved fresh targets, compare first reports and limits
 under different headroom and recheck after a separately approved reboot.
 Never reboot a shared host for this proof.
 
-On mismatch stop and retain private evidence. Do not fall back to a rewrite,
-repair a retained target or change profiles. Keep the current provider
-revision and procedure for new attempts. Cleanup requires separate approval.
+### Fresh-node recovery
+
+[Decision for #260](https://github.com/stanimirivanov/k8s-infrastructure/issues/260).
+None of the [six profiles](#reviewed-profile-budgets) uses creation-time
+kubelet patches. Keep reconciliation from observed Node capacity on fresh
+targets. The equal result does not qualify the network profiles or the
+transition fixture. Minimal demo keeps its first-start Docker caps and
+dedicated HTTPS foundation patches. Existing pins, in-flight requests and
+transition journals stay on their original path.
+
+- **Preflight refuses a shrink.** Stop before handoff. Preserve the private
+  journal, kubeconfig and nodes. Compare assigned and pending Pod requests
+  with each corrected budget. More free host CPU cannot increase the
+  control-plane budget. Do not evict foundation Pods or bypass preflight.
+- **A positive probe stays Pending.** Preserve the probe and scheduler
+  reason. Check remaining capacity on the selected node. An insufficient
+  CPU rejection here fails qualification even if allocatable is exact.
+- **Experimental values differ.** Stop and retain evidence. Never silently
+  rewrite the candidate, repair a retained target or switch profiles.
+  Use the pinned provider on a separately approved fresh target for a new
+  attempt. Cleanup requires separate authorization and identity checks.
 
 ## Reviewed profile budgets
 
