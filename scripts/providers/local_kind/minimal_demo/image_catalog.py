@@ -1,28 +1,15 @@
-"""Offline role inventories for the pinned minimal-demo phases."""
+"""Bind the deferred Argo and delegation producers to the selected catalog."""
 
-import yaml
+from importlib import import_module
+
+from src.k8s_infrastructure_provider.image_staging import Catalog
 
 from ....local_kind import ROOT
 
-ROLES = ("control-plane", "worker")
-PHASES = ("network", "database", "delegation", "argo")
-
-
-def expected_images(phase: str) -> dict[str, list[str]]:
-    """Read the reviewed inventory without downloading or rendering releases."""
-    if phase == "argo":
-        from .argo.assets import required_images
-
-        return {"control-plane": [], "worker": sorted(required_images())}
-    if phase == "delegation":
-        from .delegation.cli import probe_images
-
-        return {"control-plane": [], "worker": sorted(probe_images())}
-    catalog = ROOT / "clusters/local-kind/minimal-demo/staging-images.yaml"
-    return yaml.safe_load(catalog.read_bytes())[phase]
-
-
-def verify_rendered_images(phase: str, images: dict[str, list[str]]) -> None:
-    """Check that the pinned asset producer still agrees with the offline catalog."""
-    if images != expected_images(phase):
-        raise ValueError(f"Minimal-demo {phase} image catalog differs from the pinned asset render")
+catalog = Catalog(
+    ROOT,
+    lambda: import_module(".argo.assets", __package__).required_images(),
+    lambda: import_module(".delegation.cli", __package__).probe_images(),
+)
+expected_images = catalog.expected_images
+verify_rendered_images = catalog.verify_rendered_images

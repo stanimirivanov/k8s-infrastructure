@@ -17,7 +17,7 @@ from scripts import delegated_argo_config, minimal_argo, minimal_bootstrap
 from scripts.capabilities.host_admission import observation as host
 from scripts.capabilities.host_admission import policy as admission
 from scripts.providers.local_kind import runtime, state
-from scripts.providers.local_kind.minimal_demo import bootstrap, docker, network, preparation
+from scripts.providers.local_kind.minimal_demo import bootstrap, docker, preparation
 from scripts.providers.local_kind.minimal_demo.argo import assets as argo_assets
 from scripts.providers.local_kind.minimal_demo.delegation import cli as delegation_cli
 from scripts.providers.local_kind.profile import (
@@ -27,6 +27,7 @@ from scripts.providers.local_kind.profile import (
     identity,
     load_profile,
 )
+from src.k8s_infrastructure_provider import runtime as native_runtime
 from tests.test_host_admission import GIB, request
 
 ARTIFACT = "sha256:" + "a" * 64
@@ -459,15 +460,19 @@ class ReviewedImageStagingTests(unittest.TestCase):
         self.bad_digest = False
         stack.enter_context(patch.object(runtime, "run", side_effect=self.provider))
         stack.enter_context(
-            patch.object(network, "checked_output", side_effect=self.bound_image_command)
+            patch.object(native_runtime, "checked_output", side_effect=self.bound_image_command)
         )
         stack.enter_context(patch.object(host, "host_id", return_value=BOOT))
         stack.enter_context(patch.object(host, "mem_available", return_value=8 * GIB))
         stack.enter_context(
             patch.object(host, "memory_observation", return_value={"tools": {"cgroupId": SCOPE}})
         )
-        stack.enter_context(patch.object(bootstrap, "node_metrics", return_value=self.kernel))
-        stack.enter_context(patch.object(bootstrap, "physical_engine", return_value=self.stores))
+        stack.enter_context(
+            patch.object(bootstrap.operations, "node_metrics", return_value=self.kernel)
+        )
+        stack.enter_context(
+            patch.object(bootstrap.operations, "physical_engine", return_value=self.stores)
+        )
         stack.enter_context(patch.object(host, "physical_filesystem"))
         stack.enter_context(
             patch(
@@ -670,6 +675,15 @@ class ReviewedImageStagingTests(unittest.TestCase):
         self.assertEqual(published_early, [])
         self.assertEqual(json.loads(Path(result["receipt"]).read_text())["status"], "staged")
 
+    def test_unidentified_cache_entry_cannot_authorize_pull(self):
+        self.prepare_attempt()
+        self.fake_provider()
+        with patch.object(self, "runtime_image", return_value='{"images":[{}]}'):
+            code, result = self.execute()
+        self.assertEqual(code, 1)
+        self.assertFalse(any("pull" in args for args in self.calls))
+        self.assertEqual(result["failure"]["phase"], "image-cache")
+
     def test_existing_cache_reports_actual_digests_without_pulling(self):
         self.prepare_attempt()
         self.fake_provider()
@@ -696,6 +710,24 @@ class ReviewedImageStagingTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(result["failure"]["category"], "identity-mismatch")
         self.assertFalse(any("crictl" in args for args in self.calls))
+
+    def test_lost_deadline_or_pending_node_identity_cannot_authorize_another_pull(self):
+        self.prepare_attempt()
+        self.fake_provider()
+        self.cache.clear()
+        self.pull_error = KeyboardInterrupt()
+        _, interrupted = self.execute()
+        self.pull_error = None
+        for field in ("retryAfterMonotonic", "id"):
+            with self.subTest(field=field):
+                pending = interrupted["pendingPull"].copy()
+                pending["retryAfterMonotonic"] = 1
+                del pending[field]
+                self.write(Path(interrupted["receipt"]), {**interrupted, "pendingPull": pending})
+                code, result = self.execute()
+                self.assertEqual(code, 1)
+                self.assertEqual(result["failure"]["phase"], "prior-phase-receipts")
+                self.assertEqual(sum("pull" in args for args in self.calls), 1)
 
     def test_interruption_preserves_evidence_and_blocks_new_pulls_until_safe(self):
         self.prepare_attempt()

@@ -115,6 +115,9 @@ check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK
     "TRANSITION_TEST_PROFILE", "validate_consumer", "DelegationTarget", "NODE_FORMAT",
     "require_legacy_lifecycle", "deadline", "registered_operation", "read_bounded"})
 from k8s_infrastructure_provider import bounded_docker
+from k8s_infrastructure_provider import image_staging
+check_exports(image_staging, {"Catalog","Staging","NodeImages","compat"})
+check_exports(image_staging.compat, {"Attempt","UID","private_directory","receipt_object","prepared_attempt","stage_binding","verify_live"})
 from k8s_infrastructure_provider import cold_start
 check_exports(cold_start, {"Command","preview","Bootstrap","Preparation","Foundation","DockerAdapter","kubeadm_configuration","compat"})
 check_exports(cold_start.compat, {"bootstrap","checks","docker","foundation","preparation"})
@@ -991,6 +994,36 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode and b"_docker" in result.stderr, result
     finally:
         nested.write_bytes(original)
+from tests import test_minimal_staging as staging
+from scripts.providers.local_kind.minimal_demo import image_staging as adapter_stage
+from src.k8s_infrastructure_provider import image_staging as reviewed
+from k8s_infrastructure_provider import image_staging as images, runtime as native
+assert type(adapter_stage.operations) is reviewed.Staging is not images.Staging
+nested = root / "src/k8s_infrastructure_provider/image_staging/_policy.py"
+original = nested.read_bytes()
+try:
+    nested.write_bytes(original + b"# changed")
+    assert provider.source_digest() == cli.source_digest() != digest
+finally:
+    nested.write_bytes(original)
+def replay_staging():
+    suite = unittest.TestSuite(staging.ReviewedImageStagingTests(name) for name in (
+        "test_preview_binds_exact_attempt_and_requires_its_digest",
+        "test_refuses_mutable_image_without_provider_access_or_attempt_writes",
+        "test_existing_cache_reports_actual_digests_without_pulling",
+        "test_interruption_preserves_evidence_and_blocks_new_pulls_until_safe",
+        "test_unidentified_cache_entry_cannot_authorize_pull",
+    ))
+    result = unittest.TextTestRunner().run(suite)
+    assert result.wasSuccessful() and not result.skipped
+replay_staging()
+catalog = images.Catalog(root,refuse,refuse)
+operation = images.Staging(provider,catalog,isolated.compat.deadline)
+with patch.multiple(staging, minimal_bootstrap=installed.Command(provider,operation.stage_images),
+                    native_runtime=native, host=installed.compat.bootstrap.host), (
+     patch.object(staging.bootstrap,"operations",provider)), (
+     patch.object(commands,"run",lambda *a,**kw: staging.runtime.run(*a,**kw))):
+    replay_staging()
 """
 
 STORAGE_REPLAY = """
@@ -1205,6 +1238,10 @@ if ".network." in sys.argv[2]:
 if ".isolated." in sys.argv[2]:
     from k8s_infrastructure_provider import isolated
     modules = ("scripts.consumer_kind",)
+if ".image_staging." in sys.argv[2]:
+    from k8s_infrastructure_provider import image_staging
+    modules = ("scripts.providers.local_kind.minimal_demo.image_staging",
+               "scripts.providers.local_kind.minimal_demo.image_catalog")
 if ".cold_start." in sys.argv[2]:
     from k8s_infrastructure_provider import cold_start
     modules = ("scripts.minimal_bootstrap", "scripts.bounded_docker")
@@ -1247,6 +1284,7 @@ for module in modules:
             "src.k8s_infrastructure_provider.network._resources",
             "src.k8s_infrastructure_qualification.network._fixtures",
             "src.k8s_infrastructure_qualification.network._tls",
+            "src.k8s_infrastructure_provider.image_staging._attempt",
             "src.k8s_infrastructure_provider.cold_start._compat",
             "src.k8s_infrastructure_provider.cold_start._checks",
             "src.k8s_infrastructure_provider.cold_start._docker",
@@ -1382,6 +1420,7 @@ class InstallablePackageTests(unittest.TestCase):
             "isolated-network-full-local/profile.yaml",
             "isolated-network-transition-test-local/profile.yaml",
             "minimal-demo/profile.yaml",
+            "minimal-demo/staging-images.yaml",
             "isolated-network-local/cilium-values.yaml",
             "isolated-network-local/releases.json",
             "kind-perfeng-checkout/database.json",
@@ -1412,6 +1451,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_bounded_bootstrap.py",
             "test_minimal_preparation.py",
             "test_minimal_bootstrap.py",
+            "test_minimal_staging.py",
             "test_isolated_provider.py",
             "test_consumer_kind.py",
             "test_isolated_removal.py",
@@ -1623,6 +1663,11 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_provider/isolated/_state.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_owner.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_removal.py",
+            reviewed / "src/k8s_infrastructure_provider/image_staging/_attempt.py",
+            reviewed / "src/k8s_infrastructure_provider/image_staging/_catalog.py",
+            reviewed / "src/k8s_infrastructure_provider/image_staging/_native.py",
+            reviewed / "src/k8s_infrastructure_provider/image_staging/_policy.py",
+            reviewed / "src/k8s_infrastructure_provider/image_staging/_stage.py",
             reviewed / "src/k8s_infrastructure_provider/cold_start/_bootstrap.py",
             reviewed / "src/k8s_infrastructure_provider/cold_start/_checks.py",
             reviewed / "src/k8s_infrastructure_provider/cold_start/_cli.py",
@@ -1815,6 +1860,12 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/isolated/_owner.py",
                     "k8s_infrastructure_provider/isolated/_removal.py",
                     "k8s_infrastructure_provider/bounded_docker/__init__.py",
+                    "k8s_infrastructure_provider/image_staging/__init__.py",
+                    "k8s_infrastructure_provider/image_staging/_attempt.py",
+                    "k8s_infrastructure_provider/image_staging/_catalog.py",
+                    "k8s_infrastructure_provider/image_staging/_native.py",
+                    "k8s_infrastructure_provider/image_staging/_policy.py",
+                    "k8s_infrastructure_provider/image_staging/_stage.py",
                     "k8s_infrastructure_provider/cold_start/__init__.py",
                     "k8s_infrastructure_provider/cold_start/_bootstrap.py",
                     "k8s_infrastructure_provider/cold_start/_checks.py",
