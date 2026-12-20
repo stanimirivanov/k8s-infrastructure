@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.k8s_infrastructure_provider import host_admission
-from tests.test_host_admission import request
+from tests.fixtures.host_admission import request
 
 
 class ObserverTests(unittest.TestCase):

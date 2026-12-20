@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
     sys.path.insert(0, sys.argv[1])
     from scripts import host_admission_cli as cli
-    from tests.test_host_admission import request
+    from tests.fixtures.host_admission import request
 
     Path("valid-request.json").write_text(json.dumps(request()))
     with contextlib.redirect_stdout(io.StringIO()) as output:

@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from src.k8s_infrastructure_provider import delegated_argo as provider
 from src.k8s_infrastructure_provider import reference
 from src.k8s_infrastructure_provider.isolated import Target
-from tests.test_delegated_argo import fixture_assets, fixture_workflow_crd
+from tests.fixtures.delegated_argo import fixture_assets, fixture_workflow_crd
 
 
 class AuthorityTests(unittest.TestCase):

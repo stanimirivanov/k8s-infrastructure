@@ -6,13 +6,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from test_delegated_argo import fixture_assets
-
 from scripts.capabilities.delegated_argo.config import Delegation
 from scripts.capabilities.delegated_argo.render import render
 from scripts.local_kind import CommandFailure
 from scripts.providers.local_kind.minimal_demo.argo import fence as minimal_argo_fence
 from scripts.providers.local_kind.profile import MINIMAL_PROFILE, Target
+from tests.fixtures.delegated_argo import fixture_assets
 
 
 class MinimalArgoAssetTests(unittest.TestCase):

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_delegated_argo import fixture_assets
 
 from src.k8s_infrastructure_provider import assets, sources
+from tests.fixtures.delegated_argo import fixture_assets
 
 
 @pytest.mark.parametrize("path", ["src", "src/package/file.py"])

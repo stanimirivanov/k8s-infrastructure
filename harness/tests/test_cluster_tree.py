@@ -3,7 +3,7 @@
 import subprocess
 from pathlib import Path
 
-from harness.tests.test_stages import HarnessCheckout
+from harness.tests.checkout import HarnessCheckout
 
 
 class ClusterTreeTests(HarnessCheckout):

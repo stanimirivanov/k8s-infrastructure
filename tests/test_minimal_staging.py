@@ -28,7 +28,7 @@ from scripts.providers.local_kind.profile import (
     load_profile,
 )
 from src.k8s_infrastructure_provider import runtime as native_runtime
-from tests.test_host_admission import GIB, request
+from tests.fixtures.host_admission import GIB, request
 
 ARTIFACT = "sha256:" + "a" * 64
 BOOT = "sha256:" + "b" * 64

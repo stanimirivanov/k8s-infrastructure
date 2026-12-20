@@ -493,6 +493,34 @@ Keep shared [input staging](../../harness/tests/installation/fixtures.py),
 4. Run `uv run --locked --offline --no-sync pytest -q harness/tests/test_installation_inventory.py`
    for the omission cases, then run `make package-check` for both installations.
 
+### Test dependencies and complexity
+
+`make check` runs the checkout import contracts with
+`uv run --locked --offline --no-sync lint-imports --no-cache --no-logo harness/checkout.toml`.
+The installed package contracts still run separately. Keep test inputs shared
+by several suites in focused fixture modules. Support modules cannot import
+a collected suite, even through a replay. Only registered installation replays
+and the installation discovery probe may load suites as fixtures. Keep Python
+fixture directories importable with `__init__.py` so Import Linter sees them.
+The two engineering adapters `scripts.check_docs` and `scripts.repository_policy`
+can call the harness.
+
+In a Git checkout, rerun the comparison with
+`uv run --locked --offline --no-sync python -m harness.complexity`. Use the same
+reviewed `REFACTOR_BASE` as script-sprawl (default `origin/main`). A missing
+base blocks the check. Source archives run the import contracts but cannot
+provide Git comparison evidence.
+
+The comparison measures changed and untracked Python files in `tests/` and
+`harness/`, including `harness/tests/`, helpers and fixture programs. Ruff uses the project
+limits of 10 for C901 and 30 for PLR0915. The cognitive complexity limit is
+15 (CCR001). Inline suppressions do not change the result. For each rule, a
+function over its limit may keep or reduce the score at the same path and
+qualified name in the base. Renaming or moving it requires meeting the limit.
+Once merged, a reduction lowers the ceiling and a resolved excess disappears.
+To fix a failure, simplify the reported function or extract a cohesive
+responsibility and rerun the comparison.
+
 ## Manual stages
 
 After bootstrap, run these commands from a Git checkout:

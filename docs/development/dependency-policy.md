@@ -25,6 +25,10 @@ current use, maintained releases, a compatible license, bounded input behavior,
 and a proportionate replacement boundary. Keep dependency-only updates focused
 and run `make verify` and `make supply-chain` after each update.
 
+The test complexity comparison uses the MIT-licensed `cognitive-complexity`
+library directly. This is the same locked engine used by the Flake8 CCR001
+check on `src/`. Keep the two checks aligned when updating the plugin.
+
 The development group uses Typeshed's Apache-2.0 `types-jsonschema`
 stubs for strict checks of registered declarations and host admission. Keep them
 aligned with the locked `jsonschema` release and remove them when it
@@ -67,7 +71,8 @@ converts a wider quantity language. Adopting it would remove the scale
 factors but still require local type, length, syntax, unit, precision,
 integrality, zero and signed 64-bit checks.
 
-The [offline corpus](../../tests/test_resource_quantities.py) checks 49
+The [offline tests](../../tests/test_resource_quantities.py) check a
+[shared corpus](../../tests/fixtures/resource_quantities.py) of 49
 examples and 780 generated cases. An independent rational calculation
 checks the 13 CPU and memory scales at and around five magnitudes and
 four decimal positions. All 829 passed locally even at caller precision

@@ -6,11 +6,11 @@ from hashlib import sha256
 from unittest.mock import patch
 
 import yaml
-from test_delegated_argo import fixture_assets
 
 from scripts.capabilities.delegated_argo.config import Delegation
 from scripts.capabilities.delegated_argo.render import render
 from scripts.providers.local_kind.minimal_demo.argo.assets import selection
+from tests.fixtures.delegated_argo import fixture_assets
 
 
 class ArgoOverlayTests(unittest.TestCase):

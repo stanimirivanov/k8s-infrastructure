@@ -21,7 +21,7 @@ def test_first_sample_failure_retains_owned_partial_evidence(tmp_path, monkeypat
     import pytest
 
     from scripts.providers.local_kind.minimal_demo import bootstrap
-    from tests.test_host_admission import observation, request
+    from tests.fixtures.host_admission import observation, request
 
     operations = bootstrap.operations
     target = Target("qual-sample", "default", tmp_path, "minimal-demo")

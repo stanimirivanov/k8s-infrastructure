@@ -11,7 +11,7 @@ def reviewed_programs(directory: Path = FIXTURES / "replays") -> list[Path]:
     with (HARNESS / "manifest.toml").open("rb") as stream:
         modules = tomllib.load(stream)["inventory"]["python"]
     names = {Path(path).name for path, kind in modules.items() if kind == "installation-replay"}
-    files = {path.name for path in directory.glob("*.py")}
+    files = {path.name for path in directory.glob("*.py") if path.name != "__init__.py"}
     if not names or names != files:
         raise AssertionError(f"Replay inventory mismatch: {sorted(names ^ files)}")
     programs = [directory / name for name in sorted(names)]

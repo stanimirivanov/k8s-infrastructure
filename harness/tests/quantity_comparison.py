@@ -5,7 +5,7 @@ from decimal import DecimalException, localcontext
 from importlib import import_module
 from importlib.metadata import version
 
-from tests.test_resource_quantities import MAXIMUM, Case, examples, scaled_cases
+from tests.fixtures.resource_quantities import MAXIMUM, Case, examples, scaled_cases
 
 
 def candidate(case: Case) -> int | None:
