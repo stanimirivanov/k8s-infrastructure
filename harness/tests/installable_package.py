@@ -115,6 +115,10 @@ check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK
     "TRANSITION_TEST_PROFILE", "validate_consumer", "DelegationTarget", "NODE_FORMAT",
     "require_legacy_lifecycle", "deadline", "registered_operation", "read_bounded"})
 from k8s_infrastructure_provider import bounded_docker
+from k8s_infrastructure_provider import cold_start
+check_exports(cold_start, {"Command","preview","Bootstrap","Preparation","Foundation","DockerAdapter","kubeadm_configuration","compat"})
+check_exports(cold_start.compat, {"bootstrap","checks","docker","foundation","preparation"})
+assert cold_start.preview(isolated.Target("qual-demo","default",Path.cwd(),"minimal-demo"))["installedAcceptance"] is False
 check_exports(bounded_docker, {"create_node", "compat"})
 check_exports(bounded_docker.compat, {"INSPECT", "node_arguments", "write_receipt"})
 check_exports(registered, {"plan_destroy","destroy","create_plan","saved_operation","Refusal","config_identity","live_uid","locked_target","observe_daemon","read_receipt","register","write_receipt"})
@@ -907,6 +911,88 @@ suite.addTest(DockerProtocolTests("test_private_executable_preserves_docker_stre
 assert unittest.TextTestRunner().run(suite).wasSuccessful()
 """
 
+COLD_REPLAY = """
+import io, os, subprocess, sys, tempfile, unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from k8s_infrastructure_provider import cold_start as installed, isolated
+root = Path(sys.argv.pop(1))
+sys.path.insert(0,str(root))
+from src.k8s_infrastructure_provider import cold_start as selected
+from scripts import minimal_bootstrap as cli, bounded_docker as worker, minimal_foundation
+from scripts.providers.local_kind.minimal_demo import preparation
+from tests import test_minimal_preparation as fixtures, test_bounded_bootstrap as docker_tests
+assert type(cli.operations) is selected.Bootstrap is not installed.Bootstrap
+assert type(worker.operations) is selected.DockerAdapter is not installed.DockerAdapter
+assert type(preparation.operations) is selected.Preparation is not installed.Preparation
+assert minimal_foundation.kubeadm_configuration is selected.kubeadm_configuration
+old = cli.operations.lifecycle
+source = old.profiles
+profiles = isolated.Profiles(root, source.image, source.capacity, installed.kubeadm_configuration)
+def refuse(*args, **kwargs):
+    raise AssertionError("offline check reached the provider")
+commands = isolated.Commands(refuse, ValueError, 30)
+runtime = isolated.Runtime(profiles, commands.command)
+state = isolated.State(profiles, old.state.reject_pending)
+lifecycle = isolated.Lifecycle(profiles, runtime, state, refuse, refuse, refuse)
+adapter = installed.DockerAdapter(profiles, installed.Foundation(refuse))
+provider = installed.Bootstrap(lifecycle, commands, adapter)
+command = installed.Command(provider, refuse)
+digest = provider.source_digest()
+assert digest == cli.source_digest()
+nested = root / "src/k8s_infrastructure_provider/cold_start/_docker.py"
+original = nested.read_bytes()
+try:
+    nested.write_bytes(original + b"# changed")
+    assert provider.source_digest() == cli.source_digest() != digest
+finally:
+    nested.write_bytes(original)
+assert provider.source_digest() == digest
+def capture(main, args):
+    stream = io.StringIO()
+    with redirect_stdout(stream):
+        code = main(args)
+    return code,stream.getvalue()
+args = ["--consumer","qual-demo","--docker-context","default","--state-root",str(Path.cwd())]
+for action, code in [(["source-digest"],0),(["qualify",*args],0),(["down",*args],0),
+                     (["create",*args,"--execute"],1),(["prepare"],1),(["stage-images"],1)]:
+    result = capture(command.main,action)
+    assert result == capture(cli.main,action) and result[0]==code, result
+case = fixtures.PreparationTests("test_preview_uses_the_reviewed_checkout_and_leaves_attempts_untouched")
+with patch.object(fixtures, "minimal_bootstrap",command):
+    case.debug()
+from tests.test_minimal_bootstrap import CreationTests
+from scripts.providers.local_kind import profile
+def exercise():
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(CreationTests)
+    result = unittest.TextTestRunner().run(suite)
+    assert result.wasSuccessful() and not result.skipped
+exercise()
+with patch.object(cli,"create",provider.create), patch.multiple(cli,operations=provider,qualify=provider.qualify,
+                    down=provider.down,source_digest=provider.source_digest,compat=installed.compat,
+                    host=installed.compat.bootstrap.host), patch.object(worker,"operations",adapter), (
+     patch.object(profile,"Target",isolated.Target)):
+    exercise()
+for prepare in (worker.prepare, adapter.prepare):
+    with patch.object(worker,"prepare",prepare):
+        docker_tests.DockerProtocolTests("test_private_executable_preserves_docker_streams_and_context_without_global_install").debug()
+# The generated process must fail before even a read-only Docker observation
+# when its reviewed worker is missing, despite the competing installed wheel.
+with tempfile.TemporaryDirectory() as tmp:
+    directory = Path(tmp) / "worker"
+    target = isolated.Target("qual-demo","default",Path(tmp),"minimal-demo")
+    with patch.object(worker.shutil,"which",return_value="/bin/true"):
+        overlay = adapter.prepare(target,"attempt",directory)
+    try:
+        nested.unlink()
+        result = subprocess.run([directory / "docker","version"],env=os.environ | overlay,
+                                capture_output=True, timeout=10)
+        assert result.returncode and b"_docker" in result.stderr, result
+    finally:
+        nested.write_bytes(original)
+"""
+
 STORAGE_REPLAY = """
 import sys, unittest
 from k8s_infrastructure_qualification import assert_job_completed as installed
@@ -1119,6 +1205,9 @@ if ".network." in sys.argv[2]:
 if ".isolated." in sys.argv[2]:
     from k8s_infrastructure_provider import isolated
     modules = ("scripts.consumer_kind",)
+if ".cold_start." in sys.argv[2]:
+    from k8s_infrastructure_provider import cold_start
+    modules = ("scripts.minimal_bootstrap", "scripts.bounded_docker")
 if ".bounded_docker." in sys.argv[2]:
     from k8s_infrastructure_provider import bounded_docker
     modules = ("scripts.bounded_docker",)
@@ -1158,6 +1247,11 @@ for module in modules:
             "src.k8s_infrastructure_provider.network._resources",
             "src.k8s_infrastructure_qualification.network._fixtures",
             "src.k8s_infrastructure_qualification.network._tls",
+            "src.k8s_infrastructure_provider.cold_start._compat",
+            "src.k8s_infrastructure_provider.cold_start._checks",
+            "src.k8s_infrastructure_provider.cold_start._docker",
+            "src.k8s_infrastructure_provider.cold_start._bootstrap",
+            "src.k8s_infrastructure_provider.cold_start._preparation",
             "src.k8s_infrastructure_provider.bounded_docker._compat",
             "src.k8s_infrastructure_provider.resource_metrics._compat",
                                 "src.k8s_infrastructure_qualification.registered_audit._compat"} or (
@@ -1316,6 +1410,8 @@ class InstallablePackageTests(unittest.TestCase):
             "test_registered_audit.py",
             "test_registered_qualification.py",
             "test_bounded_bootstrap.py",
+            "test_minimal_preparation.py",
+            "test_minimal_bootstrap.py",
             "test_isolated_provider.py",
             "test_consumer_kind.py",
             "test_isolated_removal.py",
@@ -1354,6 +1450,7 @@ class InstallablePackageTests(unittest.TestCase):
             path = Path("tests") / name
             (reviewed / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, reviewed / path)
+        shutil.copyfile(ROOT / "uv.lock", reviewed / "uv.lock")
         for replay in (
             DELEGATED_REPLAY,
             TRANSITION_REPLAY + "exercise()",
@@ -1364,6 +1461,7 @@ class InstallablePackageTests(unittest.TestCase):
             NETWORK_REPLAY,
             ISOLATED_REPLAY,
             BOUNDED_REPLAY,
+            COLD_REPLAY,
             STORAGE_REPLAY,
             AUDIT_REPLAY,
             ADMISSION_REPLAY,
@@ -1525,6 +1623,14 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_provider/isolated/_state.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_owner.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_removal.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_bootstrap.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_checks.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_docker.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_foundation.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_preparation.py",
+            reviewed / "src/k8s_infrastructure_provider/cold_start/_types.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_creation.py",
             reviewed / "src/k8s_infrastructure_provider/bounded_docker/_protocol.py",
@@ -1709,6 +1815,15 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/isolated/_owner.py",
                     "k8s_infrastructure_provider/isolated/_removal.py",
                     "k8s_infrastructure_provider/bounded_docker/__init__.py",
+                    "k8s_infrastructure_provider/cold_start/__init__.py",
+                    "k8s_infrastructure_provider/cold_start/_bootstrap.py",
+                    "k8s_infrastructure_provider/cold_start/_checks.py",
+                    "k8s_infrastructure_provider/cold_start/_cli.py",
+                    "k8s_infrastructure_provider/cold_start/_compat.py",
+                    "k8s_infrastructure_provider/cold_start/_docker.py",
+                    "k8s_infrastructure_provider/cold_start/_foundation.py",
+                    "k8s_infrastructure_provider/cold_start/_preparation.py",
+                    "k8s_infrastructure_provider/cold_start/_types.py",
                     "k8s_infrastructure_provider/bounded_docker/_compat.py",
                     "k8s_infrastructure_provider/bounded_docker/_creation.py",
                     "k8s_infrastructure_provider/bounded_docker/_protocol.py",

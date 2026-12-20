@@ -47,7 +47,7 @@ class PreparationTests(unittest.TestCase):
         )
         profile = Path("clusters/local-kind/minimal-demo/profile.yaml")
         (self.checkout / profile).parent.mkdir(parents=True)
-        shutil.copyfile(profile, self.checkout / profile)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / profile, self.checkout / profile)
         (self.checkout / ".gitignore").write_text("/scripts/ignored_local.py\n")
         self.git("init", "--quiet", "--template=")
         self.git("add", ".")
@@ -168,8 +168,10 @@ class PreparationTests(unittest.TestCase):
         self.boot = BOOT
         self.memory = 19 * GIB
         self.command = stack.enter_context(patch.object(runtime, "run", side_effect=self.provider))
-        stack.enter_context(patch.object(bootstrap, "peer", return_value=2))
-        stack.enter_context(patch.object(bootstrap, "native_process", return_value=["dockerd"]))
+        stack.enter_context(patch.object(bootstrap.compat.bootstrap, "peer", return_value=2))
+        stack.enter_context(
+            patch.object(bootstrap.compat.bootstrap, "native_process", return_value=["dockerd"])
+        )
         stack.enter_context(patch.object(host, "host_id", side_effect=lambda: self.boot))
         stack.enter_context(patch.object(host, "CGROUP_ROOT", cgroups))
         stack.enter_context(patch.object(host, "collector_cgroup", return_value=self.scope))
@@ -405,7 +407,9 @@ class PreparationTests(unittest.TestCase):
             self.attempts.rename(original_root)
             self.attempts.mkdir(mode=0o700)
 
-        with patch.object(preparation, "reviewed_checkout", side_effect=redirected):
+        with patch.object(
+            type(preparation.operations), "reviewed_checkout", side_effect=redirected
+        ):
             code, result = self.prepare("--execute")
         self.assertEqual(code, 1)
         self.assertEqual(

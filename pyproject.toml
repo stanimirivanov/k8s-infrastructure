@@ -228,6 +228,12 @@ protected_modules = ["k8s_infrastructure_provider.isolated.*"]
 allowed_importers = ["k8s_infrastructure_provider.isolated"]
 
 [[tool.importlinter.contracts]]
+name = "Use the cold start package boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.cold_start.*"]
+allowed_importers = ["k8s_infrastructure_provider.cold_start"]
+
+[[tool.importlinter.contracts]]
 name = "Use the bounded Docker package boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.bounded_docker.*"]

@@ -2,7 +2,6 @@
 
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from scripts.providers.local_kind.minimal_demo import bootstrap
 from scripts.providers.local_kind.profile import Target
@@ -26,7 +25,9 @@ class AdmissionTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "12GiB"):
             bootstrap.validate_request(
-                SimpleNamespace(name="qual-demo-local"), request, request["artifactDigest"]
+                Target("qual-demo", "default", Path("/tmp"), "minimal-demo"),
+                request,
+                request["artifactDigest"],
             )
 
     def test_physical_aliases_cannot_reduce_full_reservation(self):
@@ -55,26 +56,26 @@ class AdmissionTests(unittest.TestCase):
         nested = Path("scripts/capabilities/delegated_argo/config.py")
         checkout = Path(__file__).resolve().parents[1]
         packages = tuple(path for path in source_paths(checkout) if path.parts[0] == "src")
-        for changed in (*selections, *packages, nested):
-            with self.subTest(changed=changed), TemporaryDirectory() as root:
-                with patch.object(bootstrap, "ROOT", Path(root)):
-                    for relative in (*selections, *packages):
-                        inventory = Path(root) / relative
-                        inventory.parent.mkdir(parents=True, exist_ok=True)
-                        inventory.write_bytes(
-                            (Path(__file__).resolve().parents[1] / relative).read_bytes()
-                        )
-                    (Path(root) / "uv.lock").touch()
-                    provider = Path(root) / nested
-                    provider.parent.mkdir(parents=True)
-                    provider.write_bytes(b"# Reviewed provider source\n")
-                    value = request()
-                    value.update(target=target.name, artifactDigest=bootstrap.source_digest())
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(type(bootstrap.operations), "root", Path(directory)),
+        ):
+            root = Path(directory)
+            inputs = (*selections, *packages, nested)
+            for relative in inputs:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((checkout / relative).read_bytes())
+            (root / "uv.lock").touch()
+            value = request()
+            value.update(target=target.name, artifactDigest=bootstrap.source_digest())
+            for changed in inputs:
+                with self.subTest(changed=changed):
                     inventory = Path(root) / changed
                     inventory.write_bytes(inventory.read_bytes() + b"\n")
                     self.assertNotEqual(value["artifactDigest"], bootstrap.source_digest())
                     with (
-                        patch.object(bootstrap.state, "load") as load,
+                        patch.object(bootstrap.operations.lifecycle.state, "load") as load,
                         self.assertRaisesRegex(ValueError, "artifact"),
                     ):
                         bootstrap.network_bootstrap(target, value, "boot")
@@ -82,12 +83,17 @@ class AdmissionTests(unittest.TestCase):
                     if changed in packages:
                         inventory.unlink()
                         self.assertNotEqual(value["artifactDigest"], bootstrap.source_digest())
+                    inventory.write_bytes((checkout / changed).read_bytes())
+            self.assertEqual(value["artifactDigest"], bootstrap.source_digest())
 
     def test_new_package_inputs_change_the_request_and_removal_restores_it(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        with TemporaryDirectory() as directory, patch.object(bootstrap, "ROOT", Path(directory)):
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(type(bootstrap.operations), "root", Path(directory)),
+        ):
             root = Path(directory)
             for relative in (
                 "uv.lock",
@@ -152,7 +158,8 @@ class AdmissionTests(unittest.TestCase):
         from tests.test_host_admission import request
 
         value = request()
-        target = SimpleNamespace(name=value["target"])
+        target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
+        value["target"] = target.name
         value["disk"][1]["limitBytes"] = 1
         with self.assertRaisesRegex(ValueError, "disk"):
             bootstrap.validate_request(target, value, value["artifactDigest"])
@@ -170,7 +177,7 @@ class BootstrapTests(unittest.TestCase):
         digest = "kindest/node@" + image.split("@", 1)[1]
         for architecture in ("amd64", "arm64"):
             with patch.object(
-                bootstrap.runtime,
+                bootstrap.operations.lifecycle.runtime,
                 "command",
                 return_value=json.dumps(
                     {"digests": [digest], "os": "linux", "architecture": architecture}
@@ -191,10 +198,16 @@ class BootstrapTests(unittest.TestCase):
         value = request()
         value.update(target=target.name, artifactDigest=bootstrap.source_digest())
         with (
-            patch.object(bootstrap.runtime, "prerequisites", return_value="unix:///socket"),
-            patch.object(bootstrap.runtime, "tools", return_value={}),
-            patch.object(bootstrap.runtime, "command", return_value="[]") as command,
-            patch.object(bootstrap.state, "reserve") as reserve,
+            patch.object(
+                bootstrap.operations.lifecycle.runtime,
+                "prerequisites",
+                return_value="unix:///socket",
+            ),
+            patch.object(bootstrap.operations.lifecycle.runtime, "tools", return_value={}),
+            patch.object(
+                bootstrap.operations.lifecycle.runtime, "command", return_value="[]"
+            ) as command,
+            patch.object(bootstrap.operations.lifecycle.state, "reserve") as reserve,
         ):
             with self.assertRaisesRegex(ValueError, "cached-node-image"):
                 bootstrap.create(target, value, "host")
@@ -241,7 +254,7 @@ class BootstrapTests(unittest.TestCase):
                 bootstrap.validate_engine(info)
 
     def test_qualification_requires_disposable_target(self):
-        target = SimpleNamespace(name="demo-local", profile="minimal-demo", consumer="demo")
+        target = Target("demo", "default", Path("/tmp"), "minimal-demo")
         with self.assertRaisesRegex(ValueError, "qual-"):
             bootstrap.qualify(target, {}, "host")
 
@@ -370,22 +383,51 @@ class NetworkContinuationTests(unittest.TestCase):
 
             for name, result in [
                 ("host.host_id", observed["hostId"]),
-                ("_node_metrics", (peaks, paths)),
-                ("physical_engine", {}),
-                ("tooling_metrics", []),
+                ("operations._node_metrics", (peaks, paths)),
+                ("operations.physical_engine", {}),
+                ("compat.bootstrap.tooling_metrics", []),
                 ("time.time", 1001),
             ]:
                 stack.enter_context(patch(f"{bootstrap.__name__}.{name}", return_value=result))
             stack.enter_context(patch.object(bootstrap.host, "observe", side_effect=observe))
             stack.enter_context(
                 patch(
-                    "scripts.providers.local_kind.minimal_demo.docker.read_journals",
+                    "scripts.providers.local_kind.minimal_demo.docker.compat.docker.read_journals",
                     return_value=journals,
                 )
             )
             stack.enter_context(
-                patch("scripts.providers.local_kind.lifecycle.owned", return_value=owner)
+                patch("scripts.providers.local_kind.lifecycle.operations.owned", return_value=owner)
             )
+            for growth, reason in [(-1, "at most"), (1024**3 + 1, "at most")]:
+                with self.assertRaisesRegex(ValueError, reason):
+                    bootstrap.network_bootstrap(
+                        target, value, observed["hostId"], retained_growth_bytes=growth
+                    )
+            with (
+                patch.object(bootstrap.host, "host_id", return_value="rebooted"),
+                self.assertRaisesRegex(ValueError, "boot identity"),
+            ):
+                bootstrap.network_bootstrap(target, value, observed["hostId"])
+            with (
+                patch.object(bootstrap.operations.commands, "remaining_timeout", return_value=1),
+                self.assertRaisesRegex(TimeoutError, "deadline"),
+            ):
+                bootstrap.network_bootstrap(target, value, observed["hostId"])
+            with (
+                patch.object(
+                    bootstrap.compat.docker,
+                    "read_journals",
+                    return_value=[dict(item, id="f" * 64) for item in journals],
+                ),
+                self.assertRaisesRegex(ValueError, "journals changed"),
+            ):
+                bootstrap.network_bootstrap(target, value, observed["hostId"])
+            with (
+                patch.dict(peaks[next(iter(peaks))], startedAt="restarted"),
+                self.assertRaisesRegex(ValueError, "lifetime changed"),
+            ):
+                bootstrap.network_bootstrap(target, value, observed["hostId"])
             result, retained = bootstrap.network_bootstrap(target, value, observed["hostId"])
             self.assertEqual(retained, journals)
             self.assertEqual(
@@ -433,7 +475,7 @@ class NetworkContinuationTests(unittest.TestCase):
                 },
             )
             with (
-                patch.object(bootstrap.runtime, "command") as command,
+                patch.object(bootstrap.operations.lifecycle.runtime, "command") as command,
                 self.assertRaisesRegex(ValueError, "bootstrap receipt"),
             ):
                 bootstrap.network_bootstrap(target, value, "boot")
@@ -450,7 +492,7 @@ class NetworkContinuationTests(unittest.TestCase):
             consumer_state.reserve(target, "unix:///run/docker.sock")
             with (
                 bootstrap.network_operation(target),
-                patch.object(bootstrap.runtime, "command") as command,
+                patch.object(bootstrap.operations.lifecycle.runtime, "command") as command,
                 self.assertRaisesRegex(ValueError, "target lock"),
             ):
                 bootstrap.down(target, target.name)
@@ -459,6 +501,12 @@ class NetworkContinuationTests(unittest.TestCase):
 
 class CreationTests(unittest.TestCase):
     def test_kind_failure_preserves_owner_and_partial_receipt_without_cleanup(self):
+        self._assert_partial(ValueError("kind failed"), "dependency-failure")
+
+    def test_interruption_preserves_owned_partial_state(self):
+        self._assert_partial(KeyboardInterrupt(), "cancelled")
+
+    def _assert_partial(self, error, category):
         import json
         from contextlib import ExitStack
         from pathlib import Path
@@ -475,32 +523,35 @@ class CreationTests(unittest.TestCase):
             value.update(target=target.name, artifactDigest=bootstrap.source_digest())
             observed = observation(value)
             for name, result in [
-                ("runtime.prerequisites", "unix:///var/run/docker.sock"),
-                ("runtime.tools", {}),
-                ("cached_image", None),
-                ("runtime.command", "[]"),
-                ("physical_engine", {}),
-                ("runtime.clusters", []),
+                ("operations.lifecycle.runtime.prerequisites", "unix:///var/run/docker.sock"),
+                ("operations.lifecycle.runtime.tools", {}),
+                ("operations.cached_image", None),
+                ("operations.lifecycle.runtime.command", "[]"),
+                ("operations.physical_engine", {}),
+                ("operations.lifecycle.runtime.clusters", []),
                 ("host.observe", observed),
-                ("verify_stores", None),
+                ("compat.bootstrap.verify_stores", None),
                 ("host.host_id", observed["hostId"]),
                 ("host.mem_available", 20 * 1024**3),
                 ("time.time", 1001),
             ]:
                 stack.enter_context(patch(f"{bootstrap.__name__}.{name}", return_value=result))
             stack.enter_context(
-                patch("scripts.providers.local_kind.minimal_demo.docker.prepare", return_value={})
+                patch(
+                    "scripts.providers.local_kind.minimal_demo.docker.operations.prepare",
+                    return_value={},
+                )
             )
             runner = stack.enter_context(
-                patch.object(bootstrap, "run_kind", side_effect=ValueError("kind failed"))
+                patch.object(bootstrap.compat.bootstrap, "run_kind", side_effect=error)
             )
-            with self.assertRaisesRegex(ValueError, "dependency-failure"):
+            with self.assertRaisesRegex(ValueError, category):
                 bootstrap.create(target, value, observed["hostId"])
             self.assertEqual(consumer_state.load(target)["phase"], "partial")
             receipt = json.loads(bootstrap.artifact_path(target, "bootstrap.json").read_text())
             self.assertFalse(receipt["coldBootstrapQualified"])
             self.assertEqual(receipt["phase"], "partial")
-            self.assertEqual(receipt["failure"]["category"], "dependency-failure")
+            self.assertEqual(receipt["failure"]["category"], category)
             self.assertEqual(receipt["failure"]["phase"], "kind-create")
             self.assertEqual(receipt["lastCompletedPhase"], "adapter-prepared")
             self.assertEqual(runner.call_count, 1)
@@ -553,25 +604,25 @@ class CreationTests(unittest.TestCase):
                     for name in nodes
                 }
                 for name, result in [
-                    ("runtime.prerequisites", "unix:///var/run/docker.sock"),
-                    ("runtime.tools", {}),
-                    ("cached_image", None),
-                    ("runtime.command", "[]"),
-                    ("physical_engine", {}),
-                    ("runtime.clusters", []),
+                    ("operations.lifecycle.runtime.prerequisites", "unix:///var/run/docker.sock"),
+                    ("operations.lifecycle.runtime.tools", {}),
+                    ("operations.cached_image", None),
+                    ("operations.lifecycle.runtime.command", "[]"),
+                    ("operations.physical_engine", {}),
+                    ("operations.lifecycle.runtime.clusters", []),
                     ("host.observe", observed),
-                    ("verify_stores", None),
+                    ("compat.bootstrap.verify_stores", None),
                     ("host.host_id", observed["hostId"]),
                     ("host.mem_available", 20 * 1024**3),
                     ("time.time", 1001),
-                    ("runtime.verify_context", None),
-                    ("runtime.node_identity", nodes),
-                    ("runtime.incarnation", "cluster-uid"),
-                    ("node_metrics", metrics),
-                    ("tooling_metrics", []),
+                    ("operations.lifecycle.runtime.verify_context", None),
+                    ("operations.lifecycle.runtime.node_identity", nodes),
+                    ("operations.lifecycle.runtime.incarnation", "cluster-uid"),
+                    ("operations.node_metrics", metrics),
+                    ("compat.bootstrap.tooling_metrics", []),
                     ("host.memory_observation", observed["memory"]),
                     (
-                        "configure_capacity",
+                        "operations.configure_capacity",
                         {
                             "cluster": target.name,
                             "incarnation": "cluster-uid",
@@ -595,10 +646,13 @@ class CreationTests(unittest.TestCase):
                     stack.enter_context(patch(f"{bootstrap.__name__}.{name}", return_value=result))
                 stack.enter_context(
                     patch(
-                        "scripts.providers.local_kind.minimal_demo.docker.prepare", return_value={}
+                        "scripts.providers.local_kind.minimal_demo.docker.operations.prepare",
+                        return_value={},
                     )
                 )
-                stack.enter_context(patch.object(bootstrap, "run_kind", side_effect=run_kind))
+                stack.enter_context(
+                    patch.object(bootstrap.compat.bootstrap, "run_kind", side_effect=run_kind)
+                )
                 if stuck_sampler:
                     sampler = stack.enter_context(patch.object(bootstrap.threading, "Thread"))
                     sampler.return_value.is_alive.return_value = True
@@ -624,8 +678,10 @@ class CreationTests(unittest.TestCase):
         from unittest.mock import patch
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
-        with patch(
-            "scripts.providers.local_kind.state.load", side_effect=AssertionError("state accessed")
+        with patch.object(
+            bootstrap.operations.lifecycle.state,
+            "load",
+            side_effect=AssertionError("state accessed"),
         ):
             with self.assertRaisesRegex(ValueError, "confirm-delete"):
                 bootstrap.down(target, "other-target")
@@ -655,16 +711,18 @@ class CreationTests(unittest.TestCase):
                 responses = [("b" * 64 if unexpected else identifier), "", ""]
                 with (
                     patch.object(
-                        bootstrap.runtime,
+                        bootstrap.operations.lifecycle.runtime,
                         "prerequisites",
                         return_value=owner["endpoint"],
                     ),
                     patch.object(
-                        bootstrap.runtime,
+                        bootstrap.operations.lifecycle.runtime,
                         "inspect_node",
                         return_value={"id": identifier},
                     ),
-                    patch.object(bootstrap.runtime, "command", side_effect=responses) as command,
+                    patch.object(
+                        bootstrap.operations.lifecycle.runtime, "command", side_effect=responses
+                    ) as command,
                 ):
                     if unexpected:
                         with self.assertRaisesRegex(ValueError, "Unrecorded"):
@@ -709,8 +767,10 @@ class FailureEvidenceTests(unittest.TestCase):
         ):
             with (
                 self.subTest(category=category),
-                patch.object(bootstrap, "create", side_effect=error),
-                patch.object(bootstrap.state, "read_bounded", return_value="{}"),
+                patch.object(bootstrap.operations, "create", side_effect=error),
+                patch.object(
+                    bootstrap.compat.bootstrap.isolated, "read_bounded", return_value="{}"
+                ),
                 redirect_stdout(io.StringIO()) as output,
             ):
                 self.assertEqual(
