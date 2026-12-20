@@ -32,7 +32,7 @@ _INTEGRATION = frozenset(
     test_bounded_bootstrap test_checkout_metadata_audit test_consumer_kind
     test_database test_database_provider test_registered_database test_database_documents test_database_entrypoints test_database_overlays
     test_delegated_argo test_delegated_authority test_delegation_refresh test_host_admission test_host_observer test_kind_baseline_argocd
-    test_kind_just test_kind_just_create test_kind_just_destroy test_kind_just_registry test_kind_just_routes test_kind_just_baseline_qualification test_kind_just_declaration_preflight
+    test_kind_just test_kind_just_bootstrap test_kind_just_create test_kind_just_destroy test_kind_just_registry test_kind_just_routes test_kind_just_baseline_qualification test_kind_just_declaration_preflight
     test_kind_just_declarations test_kind_just_plan_contract test_kind_storage
     test_kubeadm_reservations test_kubernetes test_local_kind test_perfeng_discovery test_minimal_argo_cycle test_minimal_bootstrap
     test_minimal_database test_minimal_delegation test_minimal_delegation_storage
@@ -54,3 +54,28 @@ def pytest_collection_modifyitems(items: list) -> None:
             item.add_marker("integration")
         if item.get_closest_marker("integration") is None:
             item.add_marker("disable_socket")
+
+
+def pytest_addoption(parser) -> None:
+    group = parser.getgroup("offline units")
+    group.addoption("--unit-feedback", action="store_true", help="Record one local unit run")
+    group.addoption("--unit-order-seed", type=int, help="Shuffle one unit run with this seed")
+
+
+def pytest_configure(config) -> None:
+    """Load feedback only for the serial, network-disabled pytest selection."""
+    seed = config.getoption("unit_order_seed")
+    if not config.getoption("unit_feedback") and seed is None:
+        return
+
+    import pytest
+
+    from harness.tests.feedback import UnitFeedback
+
+    overrides = ("--force-enable-socket", "--allow-hosts", "--allow-unix-socket", "numprocesses")
+    if not config.getoption("--disable-socket") or any(
+        config.getoption(flag, None) for flag in overrides
+    ):
+        raise pytest.UsageError("Unit feedback requires --disable-socket and serial execution")
+    if not config.option.collectonly:
+        config.pluginmanager.register(UnitFeedback(config.rootpath, seed))

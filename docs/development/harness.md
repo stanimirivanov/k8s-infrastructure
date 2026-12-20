@@ -602,6 +602,10 @@ If Make fails and Helm is absent from `PATH`, the harness reports incomplete
 Helm evidence alongside the native diagnostics. SIGTERM stops the Make process
 group and exits with status 143.
 
+Inspect [unit timing and independence](provider-coverage-qualification.md#unit-timing-and-independence)
+for the advisory reference, local history and opt-in reproduction steps.
+Preserve the failing output and run ID before trying another order.
+
 The workflow then uses [hosted fixture staging](#hosted-fixture-staging) to
 prepare the OpenTofu provider mirror and Argo CD render inputs in private
 scratch directories. It runs `make iac-pilot-check`, `make kind-baseline-check`,
