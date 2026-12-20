@@ -313,7 +313,14 @@ the image, node and retry horizon even if interruption leaves its cache
 outcome unknown. An approved retry repeats the same invocation, verifies the
 live target again and writes a new receipt. It can reuse any verified cache
 entries. If an earlier pull may still be running, an `earlier-pull-pending`
-refusal blocks further pulls until the earlier receipt's `retryAfter` time.
+refusal blocks further pulls until the monotonic deadline on the same host
+boot. Use `retryAfter` as a wall-clock estimate. If the prior receipt lacks
+the node binding or deadline, preserve it and stop. Never delete or edit
+evidence to enable a retry.
+
+For `invalid-runtime-inventory`, inspect the node's CRI image service.
+An unreadable listing or an unidentified entry cannot authorize a pull.
+A successful listing still requires exact digest readback for each image.
 
 ## Diagnose a refusal
 

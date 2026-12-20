@@ -1,4 +1,4 @@
-"""Connect the selected checkout and the image staging route retained until #286."""
+"""Connect the selected checkout and the deferred image staging route."""
 
 import socket as socket
 import threading as threading

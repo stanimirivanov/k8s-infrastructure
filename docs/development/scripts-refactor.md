@@ -111,10 +111,10 @@ The four adapters under `scripts/providers/local_kind/minimal_demo/` remain
 for the following callers.
 
 - `bootstrap.py` binds the checkout lifecycle and the deferred image staging
-  operation (#286). Peak measurements (#287) and network continuation (#288)
+  operation. Peak measurements (#287) and network continuation (#288)
   still read the cold receipt and verify the original node lifetimes.
-- `preparation.py` supplies staging with private selection and store checks.
-  Remove these aliases after staging uses the packaged interface.
+- `preparation.py` supplies private selection and store checks to the Argo
+  cycle. Remove these aliases when its worker uses the package directly.
 - `docker.py` connects `scripts.bounded_docker` to the reviewed profile.
   The generated worker uses the current interpreter in isolated mode and
   selects that archive before importing its command.
@@ -125,6 +125,28 @@ Retire the compatibility imports after the named callers and pinned archives
 pass direct package replay (#305). The missing kind pre-start hook has its
 own removal condition in [ADR 0016](../decisions/0016-bounded-kind-prestart.md).
 A cold receipt never grants installed acceptance.
+
+### Minimal-demo image staging
+
+The [image staging package](../../src/k8s_infrastructure_provider/image_staging/__init__.py)
+owns the offline inventory and explicitly approved pull for one prepared attempt.
+`Catalog` reads the selected YAML or invokes the deferred worker inventories.
+`Staging.stage_images` binds that catalog to the cold provider, preserves the
+original admission and records the current staging source digest separately.
+`NodeImages` shares Docker and CRI readback with network qualification.
+The [operator workflow](../minimal-preparation.md) has no new steps.
+
+The remaining adapters under `scripts/providers/local_kind/minimal_demo/`
+are tied to these callers.
+
+- `image_catalog.py` binds Argo and delegation producers and serves the network
+  and database render checks. Remove it once all four use the package directly.
+- `image_staging.py` connects the bootstrap command to the operation deadline.
+  Its `compat` bindings serve the Argo cycle's historical receipt and live
+  identity checks. Retire them after the peak and Argo migrations (#287, #291)
+  and pinned command replay (#305).
+- `network.py` forwards shared image operations and the disk floor until
+  network qualification (#288) consumes the provider directly.
 
 ### Isolated kind consumer compatibility
 

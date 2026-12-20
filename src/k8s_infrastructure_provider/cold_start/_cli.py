@@ -19,10 +19,10 @@ from ._types import Document
 
 
 class Staging(Protocol):
-    """The existing image continuation remains checkout-bound until #286."""
+    """Bind the separate image staging operation to the selected checkout."""
 
     def __call__(
-        self, attempt: Path, phase: str, inventory: Path, *, approved_digest: str | None
+        self, attempt: Path, phase: str, inventory_path: Path, *, approved_digest: str | None
     ) -> Document: ...
 
 

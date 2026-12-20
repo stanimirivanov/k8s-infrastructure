@@ -1,4 +1,4 @@
-"""Forward selection and admission calls used by staging until #286."""
+"""Forward private selection and store checks for the Argo cycle."""
 
 from src.k8s_infrastructure_provider.cold_start import Preparation, compat
 

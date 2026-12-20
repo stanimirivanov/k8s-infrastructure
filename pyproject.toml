@@ -228,6 +228,12 @@ protected_modules = ["k8s_infrastructure_provider.isolated.*"]
 allowed_importers = ["k8s_infrastructure_provider.isolated"]
 
 [[tool.importlinter.contracts]]
+name = "Use the image staging package boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.image_staging.*"]
+allowed_importers = ["k8s_infrastructure_provider.image_staging"]
+
+[[tool.importlinter.contracts]]
 name = "Use the cold start package boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.cold_start.*"]
@@ -364,6 +370,7 @@ source_modules = [
     "k8s_infrastructure_provider.database._pins",
     "k8s_infrastructure_qualification.database",
     "k8s_infrastructure_qualification.network._fixtures",
+    "k8s_infrastructure_provider.image_staging._policy",
     "k8s_infrastructure_provider.bounded_docker._protocol",
     "k8s_infrastructure_provider.host_admission._policy",
     "k8s_infrastructure_provider.host_admission._request",

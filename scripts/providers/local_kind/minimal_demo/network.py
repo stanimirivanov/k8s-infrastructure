@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+from src.k8s_infrastructure_provider.image_staging import NodeImages
+
 from .... import bootstrap_failure as failure
 from ....capabilities.host_admission import observation as host_observation
 from ....capabilities.host_admission import policy as host_admission
@@ -28,8 +30,6 @@ from ....capabilities.network.assets import (
 )
 from ....capabilities.network.fixtures import workloads
 from ....kube.objects import contains, reference
-from ....local_kind import ROOT
-from ....runtime.processes import checked_output
 from .. import runtime
 from ..kubernetes import kube
 from ..profile import (
@@ -793,59 +793,12 @@ def cached_images(
     return staged_images(target, journals, resources.required_images(controllers, fixtures))
 
 
-def image_command(
-    target: Target, node_id: str, args: list[str], *, endpoint: str | None = None
-) -> str:
-    """Address the original immutable node and its CRI image service."""
-    if endpoint is None:
-        return runtime.command(
-            target, ["docker", "--context", target.docker_context, "exec", node_id, *args]
-        )
-    return docker_at_endpoint(endpoint, ["exec", node_id, *args])
-
-
-def docker_at_endpoint(endpoint: str, args: list[str]) -> str:
-    """Run a bounded command against the previously verified physical daemon."""
-    return checked_output(
-        ["docker", "--host", endpoint, *args],
-        ROOT,
-        env={"PATH": os.environ.get("PATH", os.defpath)},
-        timeout=runtime.remaining_timeout(130),
-        limit=262144,
-    ).decode("utf-8")
-
-
-CRI_IMAGE = ["crictl", "--image-endpoint", "unix:///run/containerd/containerd.sock"]
-
-
-def repository_digest(image: str) -> str:
-    """Return the digest-qualified reference in the CRI repository format."""
-    tagged, digest = image.split("@", 1)
-    return tagged.rsplit(":", 1)[0] + "@" + digest
-
-
-def inspect_staged_image(
-    target: Target, journal: dict, image: str, *, endpoint: str | None = None
-) -> dict[str, str]:
-    """Read back configuration and repository identities for the exact ref."""
-    response = image_command(
-        target,
-        journal["id"],
-        [*CRI_IMAGE, "inspecti", "-o", "json", image],
-        endpoint=endpoint,
-    )
-    observed = json.loads(response)["status"]
-    expected = repository_digest(image)
-    config = observed.get("id")
-    digests = observed.get("repoDigests")
-    if (
-        not isinstance(digests, list)
-        or expected not in digests
-        or not isinstance(config, str)
-        or not re.fullmatch(r"sha256:[a-f0-9]{64}", config)
-    ):
-        raise ValueError(f"Exact immutable image must already be staged on the {journal['role']}")
-    return {"configDigest": config, "repoDigest": expected}
+_images = NodeImages(minimal_bootstrap.operations)
+image_command = _images.image_command
+docker_at_endpoint = _images.docker_at_endpoint
+repository_digest = _images.repository_digest
+inspect_staged_image = _images.inspect_staged_image
+disk_floor = _images.disk_floor
 
 
 def staged_images(target: Target, journals: list[dict], images: dict[str, list[str]]) -> dict:
@@ -856,21 +809,6 @@ def staged_images(target: Target, journals: list[dict], images: dict[str, list[s
         }
         for journal in journals
     }
-
-
-def disk_floor(request: dict, host_id: str, decision: dict) -> dict[str, int]:
-    available = {}
-    for account in request["disk"]:
-        path = host_observation.ordinary_path(account["path"])
-        filesystem = host_admission.digest([host_id, path.stat().st_dev])
-        if filesystem not in available:
-            status = os.statvfs(path)
-            available[filesystem] = status.f_bavail * status.f_frsize
-    if set(available) != {store["filesystemId"] for store in decision["filesystems"]}:
-        raise ValueError("Network disk charge moved to a different observed filesystem")
-    if min(available.values()) < 10 * host_admission.GIB:
-        raise ValueError("Physical disk free space fell below the reviewed floor")
-    return available
 
 
 def check_failure_events(target: Target) -> None:
