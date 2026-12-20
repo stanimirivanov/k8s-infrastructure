@@ -168,8 +168,11 @@ disposable target; an existing consumer needs a separately reviewed migration.
 Engine minimums do not prove free host capacity. Separate clusters share the
 engine, kernel, storage and host. They do not isolate Perfeng benchmark timing.
 The handoff reports raw machine capacity, Docker budgets and a verified safe
-scheduler envelope separately. New nodes configure kubelet reservations before
-readiness; health rejects inflated legacy allocatable values. Retained nodes need
+scheduler envelope separately. The provider verifies reservations before
+handoff. Kubernetes can schedule foundation Pods earlier. See the
+[fresh-node decision and recovery steps](node-capacity.md#fresh-node-recovery)
+if capacity preflight refuses a new cluster. Health rejects inflated legacy
+allocatable values. Retained nodes need
 an explicitly approved [capacity repair](node-capacity.md), never implicit ensure
 repair. Consumer workload budgets and placement still need their own acceptance.
 
