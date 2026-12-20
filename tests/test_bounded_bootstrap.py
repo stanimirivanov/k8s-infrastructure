@@ -49,10 +49,14 @@ class ProfileTests(unittest.TestCase):
             with (
                 patch.object(bootstrap.host, "CGROUP_ROOT", root),
                 patch.object(Path, "read_text", read),
-                patch.object(bootstrap.runtime, "inspect_node", return_value={"swap": memory}),
-                patch.object(bootstrap.runtime, "verify_nodes"),
                 patch.object(
-                    bootstrap.runtime,
+                    bootstrap.operations.lifecycle.runtime,
+                    "inspect_node",
+                    return_value={"swap": memory},
+                ),
+                patch.object(bootstrap.operations.lifecycle.runtime, "verify_nodes"),
+                patch.object(
+                    bootstrap.operations.lifecycle.runtime,
                     "command",
                     return_value='{"running":true,"restarts":0,"pid":123,"startedAt":"1970-01-01T00:00:01Z"}',
                 ),
@@ -229,6 +233,39 @@ class DockerProtocolTests(unittest.TestCase):
                 "limits": {"cpu": "100m", "memory": "64Mi"},
             },
         )
+
+        # Refuse changed upstream manifests before the first in-node write.
+        from scripts import minimal_foundation
+
+        for documents, diagnostic in (
+            ([config], "deployment inventory"),
+            (
+                [{**storage, "metadata": dict(storage["metadata"], name="foreign")}, config],
+                "deployment identity",
+            ),
+            (
+                [
+                    {
+                        **storage,
+                        "spec": dict(storage["spec"], template={"spec": {"containers": []}}),
+                    },
+                    config,
+                ],
+                "container inventory",
+            ),
+            ([storage], "configuration inventory"),
+            ([storage, {**config, "data": rendered_config["data"]}], "helper inventory"),
+        ):
+            with (
+                self.subTest(diagnostic=diagnostic),
+                self.assertRaisesRegex(ValueError, diagnostic),
+            ):
+
+                def changed(command, documents=documents):
+                    self.assertEqual(command[2], "cat")
+                    return yaml.safe_dump_all(documents)
+
+                minimal_foundation.prepare_control_plane(str(self.node["id"]), changed)
 
     def test_worker_gateway_publish_is_exact_and_inspected_before_start(self):
         import json
@@ -481,12 +518,14 @@ class DockerProtocolTests(unittest.TestCase):
         docker = self.root / "real-docker"
         calls = self.root / "calls.jsonl"
         docker.write_text(
-            f"#!{sys.executable}\nimport json, os, sys\n"
+            f"#!{sys.executable} -I\nimport json, os, sys\n"
             f"with open({str(calls)!r}, 'a') as stream: stream.write(json.dumps([sys.argv[1:], os.environ.get('DOCKER_CONTEXT'), os.environ.get('DOCKER_HOST')]) + '\\n')\n"
             f"node = {self.node!r}\n"
             "print(json.dumps(node) if sys.argv[1] == 'inspect' else node['id'])\n"
         )
         docker.chmod(0o700)
+        # A generated worker must ignore interpreter startup hooks from the caller.
+        (self.root / "sitecustomize.py").write_text("import os; os._exit(79)\n")
         directory = self.root / "adapter"
         with patch.object(adapter.shutil, "which", return_value=str(docker)):
             overlay = adapter.prepare(self.target, "owner-nonce", directory)
@@ -494,6 +533,7 @@ class DockerProtocolTests(unittest.TestCase):
         environment = {
             **os.environ,
             **overlay,
+            "PYTHONPATH": str(self.root),
             "DOCKER_HOST": "tcp://foreign:2375",
             "DOCKER_CONTEXT": "foreign",
         }

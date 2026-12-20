@@ -87,7 +87,7 @@ archived sources as data. The report contains counts only.
 | Import forwarding | Consumers and historical tests can import canonical modules directly | Retain shared module state and documented imports until the [caller audit](#import-only-compatibility-inventory) and archive replay permit retirement under #305. |
 | Historical OpenTofu pilot | The [rehearsal](../kind-iac-rehearsal.md) uses `scripts.iac_pilot` with native `tofu show -json`, kind and kubectl. The three grouped adapters bind the selected checkout and preserve imports. | Keep these paths until the archived command, pending receipts and runtime/state imports have passed replacement replay and the #305 caller audit. The installed preview remains offline. |
 | Perfeng kind discovery | `LocalKind.clusters()` guards native kind inventory with Docker context inspection. The metrics caller uses `verify_local_docker()` without inventory | Keep `scripts/local_kind.py` and the provider adapter for the Environment archive reader, metrics and bootstrap imports until all pins and imports migrate and pass replay (#305). |
-| Minimal-demo Docker generator | kind discovers Docker through PATH. kind v0.31.0 has no stopped-node callback | Keep the private launcher in `scripts/providers/local_kind/minimal_demo/docker.py` for minimal bootstrap until #285 packages the caller. Retire interception only with [equivalent pre-start proof](../decisions/0016-bounded-kind-prestart.md). |
+| Minimal-demo Docker generator | kind discovers Docker through PATH. kind v0.31.0 has no stopped-node callback | The packaged [Docker adapter](../../src/k8s_infrastructure_provider/cold_start/_docker.py) generates the private launcher for minimal bootstrap. Retire interception only with [equivalent pre-start proof](../decisions/0016-bounded-kind-prestart.md). |
 | Runbook authors | Operators and maintainers use native commands or existing harness checks | Retain local setup, explicit approvals and historical recovery instructions. Compare the same inputs and failure evidence before replacing a procedure. Keep archived pins replayable. |
 
 The scanner reports one generator per non-test Python source containing
@@ -96,6 +96,35 @@ Check computed commands, dynamically assembled scripts, unlabelled code
 blocks and task bodies manually. The inventory never evaluates Markdown
 or imports a scanned module. Follow the [repair instructions](../../harness/README.md#repair-script-sprawl-violations)
 when a registration changes.
+
+### Minimal-demo cold start compatibility
+
+[Cold start](../../src/k8s_infrastructure_provider/cold_start/__init__.py)
+binds one selected profile to preparation, admission and the capped worker.
+`Command` keeps the six `scripts.minimal_bootstrap` actions. The operator
+steps in [cold preparation](../minimal-preparation.md) stay the same.
+Git supplies the reviewed archive, the shared source inventory binds nested
+files, and the isolated profile calculates scheduler envelopes. Bootstrap
+receipts reuse the Docker journal writer, including directory sync.
+
+The four adapters under `scripts/providers/local_kind/minimal_demo/` remain
+for the following callers.
+
+- `bootstrap.py` binds the checkout lifecycle and the deferred image staging
+  operation (#286). Peak measurements (#287) and network continuation (#288)
+  still read the cold receipt and verify the original node lifetimes.
+- `preparation.py` supplies staging with private selection and store checks.
+  Remove these aliases after staging uses the packaged interface.
+- `docker.py` connects `scripts.bounded_docker` to the reviewed profile.
+  The generated worker uses the current interpreter in isolated mode and
+  selects that archive before importing its command.
+- `foundation.py` supplies profile rendering and the reviewed database helper
+  image to the Docker worker and storage checks.
+
+Retire the compatibility imports after the named callers and pinned archives
+pass direct package replay (#305). The missing kind pre-start hook has its
+own removal condition in [ADR 0016](../decisions/0016-bounded-kind-prestart.md).
+A cold receipt never grants installed acceptance.
 
 ### Isolated kind consumer compatibility
 
@@ -356,7 +385,7 @@ The inventory currently proposes zero retirement candidates.
   manifest-based [dynamic dispatch](../../harness/checks.py).
 - The network and database asset code starts `scripts.network_assets`
   and `scripts.database_assets` through `python -m`. The [generated Docker
-  wrapper](../../scripts/providers/local_kind/minimal_demo/docker.py)
+  wrapper](../../src/k8s_infrastructure_provider/cold_start/_docker.py)
   imports `scripts.bounded_docker`. The [storage
   fixture](../../tests/test_minimal_delegation_storage.py) imports
   `scripts.minimal_delegation_storage_worker` and compiles the embedded

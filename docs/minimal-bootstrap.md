@@ -173,6 +173,11 @@ The owner remains `provisioned`, not `ready`; no generic handoff becomes selecta
 ## Failure, diagnosis and explicit cleanup
 
 CLI failures report an allowlisted category and phase without raw provider output.
+If the first host memory sample fails after reservation, inspect the private
+`adapter-prepare` failure and owner before recovery. A sampled floor of zero
+can mean that a reading failed. Keep the attempt and resolve the host
+observation failure before qualifying a new target.
+
 After reservation, the bootstrap receipt also retains `lastCompletedPhase` and
 `failure` (including exit code or timeout where applicable). Adapter failures
 write private `failure-*.json` journals with safe categories such as

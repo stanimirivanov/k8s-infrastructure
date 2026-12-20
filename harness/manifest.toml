@@ -328,7 +328,7 @@ _kind = "operational"
 "clusters/local-kind/registered-kind/lib/registration.sh" = "registered-kind"
 
 [inventory.generated]
-"scripts/providers/local_kind/minimal_demo/docker.py" = "c7a7ec4881235fa12cec1987539926c1642112b60fc1b15d6947f39c4b8d950a"
+"src/k8s_infrastructure_provider/cold_start/_docker.py" = "dfddeb9ca445737553a6dfb345c345193e8a97f58bef40fbb2afcd187340e032"
 
 [inventory.routes]
 "scripts/argocd.py" = "scripts.capabilities.argo_cd.bootstrap"
