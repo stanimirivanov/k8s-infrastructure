@@ -90,7 +90,9 @@ def run_kind(target: Target, overlay: dict[str, str], timeout: int) -> None:
         raise subprocess.CalledProcessError(code, "kind")
 
 
-class _Monitor:
+class HostMonitor:
+    """Sample physical memory during an admitted cold or network operation."""
+
     def __init__(self) -> None:
         self.started = time.monotonic()
         self.floor: list[int] = []
@@ -109,14 +111,18 @@ class _Monitor:
         if self.sampler.is_alive():
             self.sampler.join(timeout=2)
 
-    def record(self, receipt: Document) -> None:
+    def record_floor(self, receipt: Document) -> None:
+        """Publish the same memory evidence for bootstrap and network attempts."""
         self.finish()
         receipt.update(
             sampledHostMemoryFloorBytes=min(self.floor, default=0),
             hostMemorySamplingIntervalSeconds=0.5,
-            elapsedSeconds=round(time.monotonic() - self.started, 3),
             finishedAt=int(time.time()),
         )
+
+    def record(self, receipt: Document) -> None:
+        self.record_floor(receipt)
+        receipt["elapsedSeconds"] = round(time.monotonic() - self.started, 3)
 
 
 @dataclass
@@ -272,7 +278,7 @@ class Bootstrap:
     ) -> Document:
         endpoint, receipt = self._admit(target, request, expected_host_id)
         directory = artifact_path(target, "bounded-docker")
-        monitor = _Monitor()
+        monitor = HostMonitor()
         with failure.phase("ownership-reservation", "identity-mismatch"):
             record = self.lifecycle.state.reserve(target, endpoint)
         receipt["nonce"] = record["nonce"]
@@ -696,7 +702,7 @@ class Bootstrap:
         request: Document,
         record: Document,
         receipt: Document,
-        monitor: _Monitor,
+        monitor: HostMonitor,
     ) -> None:
         with failure.phase("adapter-prepare", "missing-prerequisite"):
             write_receipt(target, receipt)

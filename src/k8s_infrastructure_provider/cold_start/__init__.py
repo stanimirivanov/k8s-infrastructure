@@ -1,7 +1,7 @@
 """Prepare and create bounded local nodes from an explicitly selected provider."""
 
 from . import _compat as compat
-from ._bootstrap import Bootstrap
+from ._bootstrap import Bootstrap, HostMonitor
 from ._checks import preview
 from ._cli import Command
 from ._docker import DockerAdapter
@@ -16,5 +16,6 @@ __all__ = [
     "DockerAdapter",
     "compat",
     "Bootstrap",
+    "HostMonitor",
     "Preparation",
 ]

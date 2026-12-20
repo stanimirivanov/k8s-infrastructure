@@ -128,7 +128,7 @@ if __name__ == "__main__":
     check_exports(drill, {"Drill"})
     check_exports(scheduler, {"Qualification"})
     check_exports(configuration, {"validate"})
-    from k8s_infrastructure_provider import isolated
+    from k8s_infrastructure_provider import isolated, minimal_network
     from k8s_infrastructure_provider import network as cni
     from k8s_infrastructure_qualification import network as probes
 
@@ -157,7 +157,26 @@ if __name__ == "__main__":
             "verify_pod_template",
         },
     )
-    check_exports(probes, {"Qualification", "fixtures", "tls", "CURL_PROBE", "one_header"})
+    check_exports(minimal_network, {"MinimalNetwork", "NetworkRun", "compat"})
+    check_exports(
+        minimal_network.compat,
+        {
+            "owner_uid",
+            "check_foundation_bounds",
+            "verify_pod_authority",
+            "completed_containers",
+            "reserve_receipt",
+            "save_receipt",
+            "FOUNDATION",
+            "STATIC_PODS",
+            "TOKEN_MOUNT_PATH",
+            "TOKEN_PROJECTION",
+        },
+    )
+    check_exports(
+        probes,
+        {"MinimalQualification", "Qualification", "fixtures", "tls", "CURL_PROBE", "one_header"},
+    )
     from k8s_infrastructure_provider import delegated_argo as delegated
     from k8s_infrastructure_qualification import delegated_argo as workflow
 
@@ -272,6 +291,7 @@ if __name__ == "__main__":
             "Command",
             "preview",
             "Bootstrap",
+            "HostMonitor",
             "Preparation",
             "Foundation",
             "DockerAdapter",

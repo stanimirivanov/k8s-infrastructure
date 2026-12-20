@@ -217,6 +217,12 @@ protected_modules = ["k8s_infrastructure_provider.network.*"]
 allowed_importers = ["k8s_infrastructure_provider.network"]
 
 [[tool.importlinter.contracts]]
+name = "Use the public minimal-demo network boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.minimal_network.*"]
+allowed_importers = ["k8s_infrastructure_provider.minimal_network"]
+
+[[tool.importlinter.contracts]]
 name = "Use the public network qualification boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_qualification.network.*"]
@@ -367,6 +373,7 @@ source_modules = [
     "k8s_infrastructure_provider.rollout",
     "k8s_infrastructure_provider.isolated",
     "k8s_infrastructure_provider.network._resources",
+    "k8s_infrastructure_provider.minimal_network._pods",
     "k8s_infrastructure_provider.delegated_argo._policy",
     "k8s_infrastructure_provider.delegated_argo._security",
     "k8s_infrastructure_qualification.delegated_argo",

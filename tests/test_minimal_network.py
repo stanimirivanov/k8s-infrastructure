@@ -282,13 +282,13 @@ class MinimalNetworkTests(unittest.TestCase):
         ):
             with (
                 self.subTest(changed=changed),
-                patch.object(minimal_network, "list_resources", return_value=[pod]),
+                patch.object(minimal_network.provider, "list_resources", return_value=[pod]),
             ):
                 minimal_network.fixture_pods(target, [document], staged)
                 with patch.dict(spec, changed), self.assertRaisesRegex(ValueError, "authority"):
                     minimal_network.fixture_pods(target, [document], staged)
         with (
-            patch.object(minimal_network, "list_resources", return_value=[pod]),
+            patch.object(minimal_network.provider, "list_resources", return_value=[pod]),
             patch.dict(container["securityContext"], {"privileged": True}),
             self.assertRaisesRegex(ValueError, "authority"),
         ):
@@ -383,12 +383,12 @@ class MinimalNetworkTests(unittest.TestCase):
         }
         with (
             patch.object(
-                minimal_network.network,
+                type(minimal_network.provider.network),
                 "inventory",
                 return_value={reference(controller): controller},
             ),
             patch.object(
-                minimal_network,
+                minimal_network.provider,
                 "list_resources",
                 side_effect=lambda _, key: [pod] if key == "pods" else [],
             ),
@@ -432,7 +432,7 @@ class MinimalNetworkTests(unittest.TestCase):
             patch.object(network_assets, "download", side_effect=AssertionError("unbounded fetch")),
             patch.object(_workers, "run_asset_worker", side_effect=timed_out) as child,
             patch.object(minimal_network.runtime, "command") as provider,
-            patch.object(minimal_network.network, "install_apis") as mutation,
+            patch.object(type(minimal_network.provider.network), "install_apis") as mutation,
             self.assertRaises(bootstrap_failure.Failure) as refused,
         ):
             minimal_network.install(target, [], receipt, Path("/unused"), lambda: None)
