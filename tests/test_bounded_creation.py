@@ -68,6 +68,46 @@ class CreationTests(unittest.TestCase):
         self.assertEqual(self.create(RUN, self.policy, self.invoke).strip(), NODE_ID)
         self.assertEqual(self.calls, ["create", "inspect", "start"])
 
+    def test_kind_api_publish_matches_docker_inspection(self):
+        self.check_publish("control-plane", "39837", "6443")
+
+    def test_kind_https_publish_matches_docker_inspection(self):
+        self.check_publish("worker", "18443", "8443")
+
+    def check_publish(self, role, host, port):
+        # Recorded with kind v0.31.0 and a fake Docker executable on Linux.
+        target = Target(
+            "sample",
+            "default",
+            self.root,
+            "minimal-demo",
+            18443 if role == "worker" else None,
+        )
+        selection = bounded_docker.policy(target, "attempt", self.root)
+        args = [arg.replace("worker", role) for arg in RUN[:-1]]
+        name = f"{target.name}-{role}"
+        mapping = f"--publish=127.0.0.1:{host}:{port}/TCP"
+        extra = ["-e", "KUBECONFIG=/etc/kubernetes/admin.conf"] if role == "control-plane" else []
+        for bad in (
+            mapping.replace("TCP", "UDP"),
+            mapping.replace("TCP", "Tcp"),
+            mapping.replace("127.0.0.1", "0.0.0.0"),
+            mapping.replace(host, "65536"),
+        ):
+            with self.assertRaisesRegex(ValueError, "adapter-protocol"):
+                self.create([*args, bad, *extra, IMAGE], selection, self.invoke)
+        self.assertEqual(self.calls, [])
+        memory = selection["nodes"][name]["memoryBytes"]
+        self.node.update(
+            name="/" + name,
+            role=role,
+            memory=memory,
+            swap=memory,
+            ports={port + "/tcp": [{"HostIp": "127.0.0.1", "HostPort": host}]},
+        )
+        self.create([*args, mapping, *extra, IMAGE], selection, self.invoke)
+        self.assertEqual(self.calls, ["create", "inspect", "start"])
+
     def test_version_change_stops_before_docker(self):
         with patch.object(
             runtime, "command", return_value="kind v0.32.0 go1.26 linux/amd64"

@@ -69,8 +69,13 @@ def node_arguments(args: list[str], selection: dict[str, Any]) -> tuple[str, lis
         "--init=false",
         "--cgroupns=private",
     ]
+    # kind v0.31.0 emits /TCP. Docker PortBindings and older replays use /tcp.
+    # Normalize only the listener slot before checking the entire command.
+    index = len(expected)
+    if len(args) > index and args[index].endswith("/TCP"):
+        args = args.copy()
+        args[index] = args[index].removesuffix("/TCP") + "/tcp"
     if node["role"] == "control-plane":
-        index = len(expected)
         if (
             len(args) <= index
             or not re.fullmatch(r"--publish=127\.0\.0\.1:[1-9][0-9]{0,4}:6443/tcp", args[index])
