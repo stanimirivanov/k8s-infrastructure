@@ -395,14 +395,9 @@ profile tests. The guard never executes the files it inspects.
 In Git checkouts, `make verify` runs the sprawl check. It includes untracked, staged and committed changes. It rejects
 new Python files, new function or class names and per-file executable statement
 growth under `scripts/` and `clusters/`. Imports and docstrings are excluded
-from the statement count. Under `tests/` and `harness/tests/` the check counts
-all physical lines in every Python file, including helper modules and embedded
-programs. A new file or a growing file must end below 1,000 lines. Existing
-files at or above that boundary may shrink or stay the same size. Put new
-tests in focused siblings even when shrinking an oversized file.
-The comparison uses qualified names so a
-method in another class cannot hide a new test. It defaults to the local
-`origin/main`. A missing or invalid base returns incomplete verification.
+from the statement count. Review tests and helpers by [behavior and
+ownership](engineering-standards.md#test-design). The comparison defaults to
+the local `origin/main`. A missing or invalid base returns incomplete verification.
 For a single-branch clone, set `REFACTOR_BASE` to an available reviewed
 commit before running the check or `make verify`. The PR workflow supplies
 the base SHA. Check the actual diff for policy
@@ -474,24 +469,29 @@ wheel case checks exact contents, strict types on unpacked code, transfer
 without extras and the installed commands with extras. Both exercise a
 competing reviewed checkout, shadowing, missing sources and uninstall.
 
-Use [the installation fixtures](../../harness/tests/installation/fixtures.py) to extend the matrix.
+Keep shared [input staging](../../harness/tests/installation/fixtures.py),
+[missing source cases](../../harness/tests/installation/missing.py) and the
+[reviewed wheel inventory](../../harness/tests/installation/wheel.py) in
+`harness/tests/installation/`. Maintain independent expectations for
+[public exports](../../harness/tests/fixtures/installation/exports.py),
+[wheel transfers](../../harness/tests/fixtures/installation/transfer.py) and
+[competing sources](../../harness/tests/fixtures/installation/shadow.py).
 
-- Review public names in `exports.py`, wheel-only behavior in `transfer.py`
-  and exact files in `wheel.py` independently of what the build produced.
-- Stage required inputs in `fixtures.py`. Cover missing reviewed files in
-  `missing.py` and competing source selection in `shadow.py`.
-- Follow [the network example](../../harness/tests/installation/replays/network.py).
-  Add a sibling in `replays/` and include its module in `CAPABILITIES` in
-  `replays/__init__.py`. The package gate compares that list with the files
-  and rejects missing, extra or empty entries. Run
-  `uv run --locked --offline --no-sync pytest -q harness/tests/test_installation_inventory.py`
-  for the omission fixtures.
-- Each item in `PROGRAMS` runs in a fresh isolated interpreter using the
-  same installation. Import the installed API before inserting the reviewed
-  root from the first argument. Check origin, then reuse ordinary offline
-  test cases for behavior. Keep only interpreter-sensitive setup and
-  assertions in the program. Transition shows two variants. Cold start,
-  image staging and peak sampling share the same bootstrap and digest.
+1. Follow [the network replay](../../harness/tests/fixtures/installation/replays/network.py).
+   Add a Python file under `harness/tests/fixtures/installation/replays/`.
+   Guard execution so collection has no side effects. Ruff and ty check the
+   program directly. Reuse ordinary suites for behavior.
+2. Register its path as `installation-replay` in `[inventory.python]` in
+   [the manifest](../../harness/manifest.toml). The package gate compares
+   replays with the directory and rejects missing, extra or empty entries.
+   The separate `installation-probe` files run at specific installation
+   stages. The sprawl report counts test fixtures separately from commands.
+3. Each replay uses a fresh isolated interpreter in the same installation.
+   Import the installed API before inserting the reviewed root supplied as
+   the first argument. Verify origin, refusal and success. Transition runs
+   twice. Cold start, staging and peak sampling share a bootstrap and digest.
+4. Run `uv run --locked --offline --no-sync pytest -q harness/tests/test_installation_inventory.py`
+   for the omission cases, then run `make package-check` for both installations.
 
 ## Manual stages
 

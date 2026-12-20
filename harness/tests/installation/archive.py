@@ -2,25 +2,12 @@ import shutil
 from pathlib import Path
 
 from harness.tests.installed_cli import check_cli
+from scripts.local_kind import NODE_IMAGE
 
 from .environment import ROOT, InstallationCase
 from .fixtures import stage_checkout
+from .inventory import FIXTURES, reviewed_programs
 from .missing import check_missing
-from .replays import reviewed_programs
-from .shadow import REVIEWED_PROBE
-
-INSTALLED_PERFENG = """
-import sys
-from pathlib import Path
-from k8s_infrastructure_provider.perfeng import Lifecycle
-from k8s_infrastructure_provider.runtime import CommandRunner
-
-provider = sys.argv.pop(1)
-sys.path.insert(0, provider)
-from scripts.local_kind import NAME, NODE_IMAGE, COMMAND_TIMEOUT, ACTIONS
-target = Lifecycle(Path(provider), NAME, NODE_IMAGE, CommandRunner(COMMAND_TIMEOUT))
-raise SystemExit(target.main(actions=ACTIONS))
-"""
 
 
 class ReviewedCase(InstallationCase):
@@ -29,27 +16,28 @@ class ReviewedCase(InstallationCase):
     ) -> None:
         """Replay the original entrypoints with a competing provider in this test's venv."""
         stage_checkout(reviewed)
-        for capability, programs in reviewed_programs().items():
-            for index, replay in enumerate(programs, start=1):
-                with self.subTest(capability=capability, variant=index):
+        arguments = {
+            "configuration": [(NODE_IMAGE,)],
+            "transition": [("checkout",), ("installed",)],
+        }
+        for program in reviewed_programs():
+            for args in arguments.get(program.stem, [()]):
+                with self.subTest(capability=program.stem, arguments=args):
                     self.command(
                         environment / "bin/python",
                         "-I",
                         "-B",
-                        "-c",
-                        replay,
+                        program,
                         reviewed,
+                        *args,
                         cwd=self.caller,
                         environment=environment,
                     )
-        # Run the same fakes against the installed API with only the four archive
-        # literals as input. Import it before selecting the checkout.
         self.command(
             environment / "bin/python",
+            "-I",
             "-B",
-            "-c",
-            "from tests.test_perfeng_discovery import DiscoveryTests; import unittest; "
-            "DiscoveryTests.entry = " + repr(INSTALLED_PERFENG) + "; unittest.main()",
+            FIXTURES / "discovery.py",
             cwd=reviewed,
             environment=environment,
         )
@@ -98,8 +86,7 @@ class ReviewedCase(InstallationCase):
             environment / "bin/python",
             "-I",
             "-B",
-            "-c",
-            REVIEWED_PROBE,
+            FIXTURES / "shadow.py",
             reviewed,
             installed_root,
             cwd=self.caller,

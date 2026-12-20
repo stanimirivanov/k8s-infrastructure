@@ -1,24 +1,23 @@
-"""Make omissions in the installed replay matrix visible before building a wheel."""
+"""Verify the installation gate rejects changes to its reviewed fixture inventory."""
 
 from pathlib import Path
 
 import pytest
 
-from harness.tests.installation.replays import reviewed_programs
+from harness.tests.installation.inventory import reviewed_programs
 
 
-def test_replay_inventory_requires_registered_siblings(tmp_path: Path) -> None:
-    programs = reviewed_programs()
-    assert len(programs["transition"]) == 2
-    for name in programs:
-        (tmp_path / f"{name}.py").touch()
-    (tmp_path / "__init__.py").touch()
-    assert reviewed_programs(tmp_path) == programs
-    additional = tmp_path / "new_capability.py"
-    additional.touch()
-    with pytest.raises(AssertionError, match="new_capability"):
-        reviewed_programs(tmp_path)
-    additional.unlink()
-    (tmp_path / "network.py").unlink()
-    with pytest.raises(AssertionError, match="network"):
+@pytest.mark.parametrize("change", ["unregistered", "missing", "empty"])
+def test_replay_inventory_rejects_incomplete_coverage(tmp_path: Path, change: str) -> None:
+    for program in reviewed_programs():
+        (tmp_path / program.name).write_text("assert True\n")
+    network = tmp_path / "network.py"
+    if change == "missing":
+        network.unlink()
+    elif change == "empty":
+        network.write_text("   \n")
+    else:
+        network = tmp_path / "new_capability.py"
+        network.touch()
+    with pytest.raises(AssertionError, match=network.name):
         reviewed_programs(tmp_path)

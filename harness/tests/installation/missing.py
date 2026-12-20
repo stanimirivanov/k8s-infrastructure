@@ -4,114 +4,7 @@ import shutil
 from pathlib import Path
 
 from .environment import ROOT, InstallationCase
-
-MISSING_REVIEWED_PROBE = """
-import sys
-
-from k8s_infrastructure_provider.assets import fetch_assets
-
-assert fetch_assets([], limit=24) == []
-sys.path.insert(0, sys.argv[1])
-from importlib import import_module
-
-modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
-if ".transition." in sys.argv[2]:
-    from k8s_infrastructure_provider import transition
-    from k8s_infrastructure_qualification import transition as drill
-    modules = ("scripts.consumer_transition_drill",) if "qualification" in sys.argv[2] else ("scripts.consumer_transition",)
-if ".capacity." in sys.argv[2]:
-    from k8s_infrastructure_provider import capacity
-    from k8s_infrastructure_qualification import capacity as scheduler
-    modules = ("scripts.capacity_qualification",) if "qualification" in sys.argv[2] else ("scripts.consumer_capacity",)
-if ".configuration." in sys.argv[2]:
-    from k8s_infrastructure_provider import configuration
-    modules = ("scripts.configuration_check",)
-if sys.argv[2].endswith("._jobs"):
-    from k8s_infrastructure_qualification import assert_job_completed
-    modules = ("scripts.providers.local_kind.registered_qualification",)
-if ".delegated_argo." in sys.argv[2]:
-    from k8s_infrastructure_provider import delegated_argo
-    from k8s_infrastructure_qualification import delegated_argo as workflow
-    modules = ("scripts.delegated_argo",)
-if ".database." in sys.argv[2]:
-    from k8s_infrastructure_provider import database
-    from k8s_infrastructure_qualification import database as persistence
-    modules = ("scripts.providers.local_kind.registered_database",) if sys.argv[2].endswith("._checkout") else ("scripts.database",)
-if ".network." in sys.argv[2]:
-    from k8s_infrastructure_provider import network
-    from k8s_infrastructure_qualification import network as probes
-    modules = ("scripts.network",)
-if ".isolated." in sys.argv[2]:
-    from k8s_infrastructure_provider import isolated
-    modules = ("scripts.consumer_kind",)
-if ".resource_peaks." in sys.argv[2]:
-    from k8s_infrastructure_provider import resource_peaks
-    modules = ("scripts.resource_peaks","scripts.peak_observation")
-if ".image_staging." in sys.argv[2]:
-    from k8s_infrastructure_provider import image_staging
-    modules = ("scripts.providers.local_kind.minimal_demo.image_staging",
-               "scripts.providers.local_kind.minimal_demo.image_catalog")
-if ".cold_start." in sys.argv[2]:
-    from k8s_infrastructure_provider import cold_start
-    modules = ("scripts.minimal_bootstrap", "scripts.bounded_docker")
-if ".bounded_docker." in sys.argv[2]:
-    from k8s_infrastructure_provider import bounded_docker
-    modules = ("scripts.bounded_docker",)
-if ".registered_audit." in sys.argv[2]:
-    from k8s_infrastructure_qualification import registered_audit
-    modules = ("scripts.providers.local_kind.registered_audit",)
-if ".rollout." in sys.argv[2]:
-    modules = ("scripts.argocd", "scripts.argocd_status")
-if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
-    modules = ("scripts.providers.local_kind.perfeng",)
-if ".host_admission." in sys.argv[2]:
-    modules = ("scripts.host_admission", "scripts.host_admission_cli", "scripts.host_observation")
-if sys.argv[2].endswith("._processes"):
-    modules += ("scripts.host_observation",)
-if ".argo_workflows." in sys.argv[2]:
-    modules = ("scripts.workflows",)
-elif sys.argv[2].endswith(("._workflows", "._argo", "._transport")):
-    modules += ("scripts.workflows",)
-if ".resource_metrics." in sys.argv[2]:
-    modules = ("scripts.resource_metrics", "scripts.metrics_chart")
-if ".argo_cd." in sys.argv[2]:
-    modules = ("scripts.argocd", "scripts.argocd_status")
-if ".pilot." in sys.argv[2]:
-    modules = ("scripts.iac_pilot",)
-for module in modules:
-    try:
-        import_module(module)
-    except ModuleNotFoundError as error:
-        assert error.name == sys.argv[2], error
-    except ImportError as error:
-        # A missing package-relative "from . import _compat" reports its parent.
-        parent, name = sys.argv[2].rsplit(".", 1)
-        assert sys.argv[2] in {"src.k8s_infrastructure_provider.capacity._policy", "src.k8s_infrastructure_provider.isolated._compat",
-            "src.k8s_infrastructure_provider.delegated_argo._compat",
-            "src.k8s_infrastructure_provider.database._compat",
-            "src.k8s_infrastructure_provider.network._compat",
-            "src.k8s_infrastructure_provider.network._resources",
-            "src.k8s_infrastructure_qualification.network._fixtures",
-            "src.k8s_infrastructure_qualification.network._tls",
-            "src.k8s_infrastructure_provider.resource_peaks._cli",
-            "src.k8s_infrastructure_provider.resource_peaks._compat",
-            "src.k8s_infrastructure_provider.resource_peaks._native",
-            "src.k8s_infrastructure_provider.image_staging._attempt",
-            "src.k8s_infrastructure_provider.cold_start._compat",
-            "src.k8s_infrastructure_provider.cold_start._checks",
-            "src.k8s_infrastructure_provider.cold_start._docker",
-            "src.k8s_infrastructure_provider.cold_start._bootstrap",
-            "src.k8s_infrastructure_provider.cold_start._preparation",
-            "src.k8s_infrastructure_provider.bounded_docker._compat",
-            "src.k8s_infrastructure_provider.resource_metrics._compat",
-                                "src.k8s_infrastructure_qualification.registered_audit._compat"} or (
-            parent == "src.k8s_infrastructure_provider.host_admission" and name in {"_compat", "_policy", "_observation"}
-        ), error
-        assert error.name == parent and repr(name) in str(error), error
-    else:
-        raise AssertionError("Missing reviewed source was accepted")
-"""
-
+from .inventory import FIXTURES
 
 MISSING_SOURCES = (
     "src/k8s_infrastructure_qualification/_jobs.py",
@@ -240,18 +133,7 @@ def check_missing(case: InstallationCase, environment: Path, reviewed: Path) -> 
         environment / "bin/python",
         "-I",
         "-B",
-        "-c",
-        """
-import contextlib, io, json, sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from scripts import host_admission_cli as cli
-from tests.test_host_admission import request
-Path("valid-request.json").write_text(json.dumps(request()))
-with contextlib.redirect_stdout(io.StringIO()) as output:
-    assert cli.main(["preview", "--request", "valid-request.json"]) == 1
-assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
-""",
+        FIXTURES / "schema.py",
         reviewed,
         cwd=case.caller,
         environment=environment,
@@ -264,8 +146,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             environment / "bin/python",
             "-I",
             "-B",
-            "-c",
-            MISSING_REVIEWED_PROBE,
+            FIXTURES / "missing.py",
             reviewed,
             ".".join(missing.relative_to(reviewed).with_suffix("").parts),
             cwd=case.caller,

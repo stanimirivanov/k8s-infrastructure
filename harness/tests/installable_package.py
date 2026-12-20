@@ -9,7 +9,7 @@ from tests.fixtures import asset_http
 
 from .installation.archive import ReviewedCase
 from .installation.fixtures import stage_asset_cases
-from .installation.transfer import WHEEL_TRANSFER_PROBE
+from .installation.inventory import FIXTURES
 from .installation.wheel import WHEEL_MEMBERS
 
 
@@ -140,8 +140,7 @@ class InstallablePackageTests(ReviewedCase):
                 environment / "bin/python",
                 "-I",
                 "-B",
-                "-c",
-                WHEEL_TRANSFER_PROBE,
+                FIXTURES / "transfer.py",
                 *sorted(
                     ".".join(Path(name).parent.parts)
                     for name in members

@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from tests.test_kind_just_declarations import SCHEMA, declaration_examples, invalid_declarations
 
-from .exports import PROBE
+from .inventory import FIXTURES
 
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT_FILES = (".python-version", "pyproject.toml", "uv.lock", "README.md")
@@ -88,16 +88,20 @@ class InstallationCase(unittest.TestCase):
                 python,
                 "-I",
                 "-B",
-                "-c",
-                "import sys, unittest, k8s_infrastructure_provider.declarations; "
-                "sys.path.append(sys.argv.pop(1)); unittest.main(module=None)",
+                FIXTURES / "registration.py",
                 ROOT,
                 *cases,
                 cwd=self.caller,
                 environment=environment,
             )
         self.command(
-            python, "-I", "-B", "-c", PROBE, origin, cwd=self.caller, environment=environment
+            python,
+            "-I",
+            "-B",
+            FIXTURES / "exports.py",
+            origin,
+            cwd=self.caller,
+            environment=environment,
         )
         self.command(
             "uv",
@@ -114,11 +118,7 @@ class InstallationCase(unittest.TestCase):
             python,
             "-I",
             "-B",
-            "-c",
-            "from importlib.util import find_spec; "
-            "assert find_spec('k8s_infrastructure_provider') is None; "
-            "assert find_spec('k8s_infrastructure_qualification') is None; "
-            "assert find_spec('yaml') is not None",
+            FIXTURES / "uninstall.py",
             cwd=self.caller,
             environment=environment,
         )
