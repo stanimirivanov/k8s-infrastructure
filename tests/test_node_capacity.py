@@ -8,15 +8,15 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
-from scripts.providers.local_kind import lifecycle, runtime
-from scripts.providers.local_kind.capacity import cli as capacity
+from scripts.providers.local_kind.capacity.cli import main
+from scripts.providers.local_kind.capacity.cli import operations as capacity
 from scripts.providers.local_kind.capacity.policy import (
     envelope,
     kubelet_configuration,
@@ -25,6 +25,9 @@ from scripts.providers.local_kind.capacity.policy import (
     verify_allocatable,
 )
 from scripts.providers.local_kind.profile import LABEL, Target
+
+lifecycle = capacity.lifecycle
+runtime = lifecycle.runtime
 
 BUDGET = {"cpus": 2, "memoryBytes": 4 * 1024**3}
 MACHINE = {"cpu": "4", "memory": "16Gi"}
@@ -170,16 +173,22 @@ class CapacityExecutionTests(unittest.TestCase):
             }
             self.containers[name] = {"id": char * 64}
 
+        self.owner = {
+            "phase": "ready",
+            "incarnation": "original-incarnation",
+            "nodeIds": {name: node["id"] for name, node in self.containers.items()},
+        }
+
     def boundaries(self, stack=None):
         if stack is None:
             stack = ExitStack()
             self.addCleanup(stack.close)
-        selections: list[tuple[str, ModuleType, str, dict[str, Any]]] = [
+        selections: list[tuple[str, object, str, dict[str, Any]]] = [
             (
                 "owner",
                 lifecycle,
                 "owned",
-                {"return_value": {"phase": "ready"}},
+                {"return_value": self.owner},
             ),
             (
                 "identity",
@@ -365,7 +374,7 @@ class CapacityExecutionTests(unittest.TestCase):
                 mocks = self.boundaries(stack)
                 if failure == "owner":
                     mocks["owner"].side_effect = [
-                        {"phase": "ready"},
+                        self.owner,
                         ValueError("identity mismatch"),
                     ]
                 elif failure == "uid":
@@ -381,6 +390,24 @@ class CapacityExecutionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     capacity.configure(self.target)
                 mocks["command"].assert_not_called()
+
+    def test_replaced_container_after_owner_check_refuses_before_config_read(self):
+        mocks = self.boundaries()
+        self.containers["neutral-local-worker"]["id"] = "e" * 64
+        with self.assertRaisesRegex(ValueError, "container identity"):
+            capacity.configure(self.target)
+        mocks["read"].assert_not_called()
+        mocks["command"].assert_not_called()
+
+    def test_replaced_owner_after_preflight_refuses_before_write(self):
+        mocks = self.boundaries()
+        mocks["owner"].side_effect = [
+            self.owner,
+            {**self.owner, "incarnation": "replacement"},
+        ]
+        with self.assertRaisesRegex(ValueError, "owner changed"):
+            capacity.configure(self.target)
+        mocks["command"].assert_not_called()
 
     def test_unchanged_healthy_nodes_are_not_restarted(self):
         mocks = self.boundaries()
@@ -462,13 +489,13 @@ class CapacityExecutionTests(unittest.TestCase):
             n["status"]["allocatable"] = {**MACHINE, "pods": "110"}
         with (
             patch.object(capacity, "observations", return_value=self.nodes),
-            patch.object(capacity.time, "monotonic", side_effect=[0, 121]),
+            patch.object(time, "monotonic", side_effect=[0, 121]),
             self.assertRaises(ValueError),
         ):
             capacity.wait_allocatable(self.target)
         with (
             patch.object(capacity, "observations", side_effect=ValueError("API failed")),
-            patch.object(capacity.time, "sleep") as sleep,
+            patch.object(time, "sleep") as sleep,
             self.assertRaisesRegex(ValueError, "API failed"),
         ):
             capacity.wait_allocatable(self.target)
@@ -489,6 +516,48 @@ class CapacityExecutionTests(unittest.TestCase):
         self.assertIn('mv -T -- "$n" "$p"', capacity.WRITE)
         self.assertNotIn("rm ", capacity.WRITE)
 
+    def test_health_checks_observed_nodes_without_repair(self):
+        args = [
+            "health",
+            "--consumer",
+            "neutral",
+            "--profile",
+            self.target.profile,
+            "--docker-context",
+            "local-engine",
+            "--state-root",
+            str(self.target.state_root),
+            "--https-port",
+            "18443",
+        ]
+        with (
+            patch.object(lifecycle, "health") as health,
+            patch.object(runtime, "kubectl") as read,
+            patch.object(capacity, "configure") as repair,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(args), 0)
+            health.assert_not_called()
+            read.assert_not_called()
+            for drift in ("none", "cpu", "uid", "missing"):
+                with self.subTest(drift=drift):
+                    nodes = copy.deepcopy(list(self.nodes.values()))
+                    if drift == "cpu":
+                        nodes[0]["status"]["allocatable"]["cpu"] = "1751m"
+                    elif drift == "uid":
+                        nodes[1]["metadata"]["uid"] = ""
+                    elif drift == "missing":
+                        nodes.pop()
+                    read.return_value = json.dumps({"items": nodes})
+                    output.seek(0)
+                    output.truncate()
+                    self.assertEqual(main([*args, "--execute"]), 0 if drift == "none" else 1)
+                    if drift == "none":
+                        self.assertEqual(
+                            json.loads(output.getvalue())["worker"]["rawMachineCapacity"], MACHINE
+                        )
+            repair.assert_not_called()
+
     def test_cli_failure_does_not_disclose_config_content(self):
         args = [
             "apply",
@@ -508,7 +577,7 @@ class CapacityExecutionTests(unittest.TestCase):
             patch.object(capacity, "configure", side_effect=ValueError("private settings")),
             redirect_stdout(io.StringIO()) as output,
         ):
-            self.assertEqual(capacity.main(args), 1)
+            self.assertEqual(main(args), 1)
         self.assertNotIn("private settings", output.getvalue())
 
 

@@ -415,25 +415,25 @@ revision to qualify a future retirement.
 
 ## Q7. Move local-kind capacity first
 
-**Agreed.** After the import and test PRs, group `consumer_capacity.py`,
-`capacity_qualification.py`, and `node_capacity.py` under
-`scripts/providers/local_kind/capacity/`. Preserve the existing
-`python -m scripts.consumer_capacity` command and the deferred
-imports used by lifecycle and qualification.
-
 The [capacity provider](../../src/k8s_infrastructure_provider/capacity/__init__.py)
-owns the controller and active Pod namespace check. The repair adapter passes
-the target-bound kubectl runner and budgets the returned Pods. Retain the
-legacy route for repair, qualification and transition callers through #275,
-then verify remaining consumers and archive compatibility under Q19 before
-removal.
+owns the accounting policy, foundation inventory, explicit repair and command
+dispatch. `Repair` uses the selected isolated lifecycle for ownership, limits
+and bounded commands. `Command` accepts preview and execution callbacks for
+the [disposable scheduler proof](../../src/k8s_infrastructure_qualification/capacity/__init__.py).
+Only `qualify` loads that adapter and its network image selection.
+No profile enables creation-time patches after the [#259 trials](../node-capacity.md#live-comparison-and-decision).
 
 ## Q8. Move the capacity modules together
 
-**Agreed.** Keep `quantity()` and the kind-specific `envelope()`
-together in the capacity move. Existing networking callers use both.
-Review shared quantity parsing and the ownership of the kind-specific
-budget calculation in a follow-up.
+The three grouped adapters under `scripts/providers/local_kind/capacity/`
+also serve the original module names. Keep each until its callers have
+migrated and Q19 proves archive compatibility.
+
+| Adapter and original route | Remaining callers and reason |
+| --- | --- |
+| `policy` / `scripts.node_capacity` | Profile, readiness, network and transition callers use the same provider quantity parser, constants and envelope calculations. |
+| `cli` / `scripts.consumer_capacity` | Operators use `apply`, `health` and `qualify`. Fresh lifecycle and minimal bootstrap defer repair until ownership is established. Transition recovery also reads the original configs. |
+| `qualification` / `scripts.capacity_qualification` | The command and compatibility fixtures use the selected checkout's image pins and the same repair instance. |
 
 ## Q9. Verify capacity command and import parity
 

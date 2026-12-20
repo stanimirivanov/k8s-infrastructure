@@ -80,7 +80,11 @@ import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered, configuration
 from k8s_infrastructure_provider import capacity
-check_exports(capacity, {"foundation_pods"})
+from k8s_infrastructure_qualification import capacity as scheduler
+check_exports(capacity, {"foundation_pods","policy","Repair","Command"})
+check_exports(capacity.policy, {"CPU_HEADROOM_M","EVICTION_MEMORY","MEMORY_HEADROOM","POLICY",
+    "AllocatableMismatch","envelope","kubelet_configuration","pod_requests","quantity","reservations","verify_allocatable"})
+check_exports(scheduler, {"Qualification"})
 check_exports(configuration, {"validate"})
 from k8s_infrastructure_provider import isolated
 from k8s_infrastructure_provider import network as cni
@@ -780,15 +784,31 @@ CAPACITY_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
 from k8s_infrastructure_provider import capacity as installed
+from k8s_infrastructure_qualification import capacity as probes
 sys.path.insert(0, sys.argv.pop(1))
 from src.k8s_infrastructure_provider import capacity as selected
-from scripts import consumer_capacity as legacy
-from tests.test_node_capacity import CapacityExecutionTests
-assert legacy.foundation_pods is selected.foundation_pods is not installed.foundation_pods
-for api in (selected, installed):
-    with patch.object(legacy, "foundation_pods", api.foundation_pods):
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(CapacityExecutionTests)
-        assert unittest.TextTestRunner().run(suite).wasSuccessful()
+from src.k8s_infrastructure_qualification import capacity as evidence
+from scripts import consumer_capacity as legacy, capacity_qualification as scheduler, node_capacity
+from tests import test_node_capacity as repair, test_capacity_qualification as proof
+assert type(legacy.operations) is selected.Repair is not installed.Repair
+assert type(scheduler.operations) is evidence.Qualification is not probes.Qualification
+assert node_capacity.envelope is selected.policy.envelope is not installed.policy.envelope
+
+def exercise():
+    loader=unittest.defaultTestLoader
+    suite=unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in (
+        repair.CapacityPolicyTests, repair.CapacityExecutionTests, repair.CapacityShellTests,
+        proof.CapacityQualificationTests))
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
+
+exercise()
+operations=installed.Repair(legacy.lifecycle)
+qualification=probes.Qualification(operations,scheduler.selection,scheduler.LABEL)
+command=installed.Command(operations, qualification.preview, qualification.qualify)
+with patch.multiple(repair,capacity=operations,main=command.main,
+        **{key:getattr(installed.policy,key) for key in ("quantity","envelope","verify_allocatable","pod_requests","kubelet_configuration")}), patch.multiple(
+        proof,capacity=command,qualification=qualification):
+    exercise()
 """
 
 ISOLATED_REPLAY = """
@@ -1030,7 +1050,8 @@ from importlib import import_module
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
 if ".capacity." in sys.argv[2]:
     from k8s_infrastructure_provider import capacity
-    modules = ("scripts.consumer_capacity",)
+    from k8s_infrastructure_qualification import capacity as scheduler
+    modules = ("scripts.capacity_qualification",) if "qualification" in sys.argv[2] else ("scripts.consumer_capacity",)
 if ".configuration." in sys.argv[2]:
     from k8s_infrastructure_provider import configuration
     modules = ("scripts.configuration_check",)
@@ -1084,7 +1105,7 @@ for module in modules:
     except ImportError as error:
         # A missing package-relative "from . import _compat" reports its parent.
         parent, name = sys.argv[2].rsplit(".", 1)
-        assert sys.argv[2] in {"src.k8s_infrastructure_provider.isolated._compat",
+        assert sys.argv[2] in {"src.k8s_infrastructure_provider.capacity._policy", "src.k8s_infrastructure_provider.isolated._compat",
             "src.k8s_infrastructure_provider.delegated_argo._compat",
             "src.k8s_infrastructure_provider.database._compat",
             "src.k8s_infrastructure_provider.network._compat",
@@ -1273,6 +1294,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_registered_database.py",
             "test_configuration.py",
             "test_node_capacity.py",
+            "test_capacity_qualification.py",
             "test_database_persistence.py",
             "test_database_entrypoints.py",
             "test_network_operations.py",
@@ -1404,6 +1426,10 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/network/_assets.py",
             reviewed / "src/k8s_infrastructure_provider/network/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/capacity/_policy.py",
+            reviewed / "src/k8s_infrastructure_provider/capacity/_repair.py",
+            reviewed / "src/k8s_infrastructure_provider/capacity/_cli.py",
+            reviewed / "src/k8s_infrastructure_qualification/capacity/_scheduler.py",
             reviewed / "src/k8s_infrastructure_provider/capacity/_foundation.py",
             reviewed / "src/k8s_infrastructure_provider/configuration/_validation.py",
             reviewed / "src/k8s_infrastructure_provider/network/_compat.py",
@@ -1563,6 +1589,11 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
                     "k8s_infrastructure_provider/capacity/__init__.py",
+                    "k8s_infrastructure_provider/capacity/_policy.py",
+                    "k8s_infrastructure_provider/capacity/_repair.py",
+                    "k8s_infrastructure_provider/capacity/_cli.py",
+                    "k8s_infrastructure_qualification/capacity/_scheduler.py",
+                    "k8s_infrastructure_qualification/capacity/__init__.py",
                     "k8s_infrastructure_provider/capacity/_foundation.py",
                     "k8s_infrastructure_provider/configuration/__init__.py",
                     "k8s_infrastructure_provider/configuration/_validation.py",
