@@ -53,7 +53,9 @@ docs: docs-check
 check: fmt-check docs-check
 ifneq ($(wildcard .git),)
 	$(UV_RUN) python -m harness check script-sprawl
+	$(UV_RUN) python -m harness.complexity
 endif
+	$(UV_RUN) lint-imports --no-cache --no-logo harness/checkout.toml
 	uv sync --check --locked --offline --no-install-project --inexact
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ty check

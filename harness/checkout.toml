@@ -1,0 +1,27 @@
+# Checkout-only graph. The wheel has its own isolated contracts in pyproject.toml.
+[tool.importlinter]
+root_packages = ["src", "scripts", "harness", "tests"]
+include_external_packages = true
+contract_types = ["suite-independence: harness.imports.SuiteIndependence"]
+
+[[tool.importlinter.contracts]]
+name = "Provider and qualification code are independent of engineering code"
+type = "forbidden"
+source_modules = ["src"]
+forbidden_modules = ["harness", "tests"]
+
+[[tool.importlinter.contracts]]
+name = "Checkout adapters never depend on test infrastructure"
+type = "forbidden"
+source_modules = ["scripts"]
+forbidden_modules = ["tests", "harness.tests"]
+
+[[tool.importlinter.contracts]]
+name = "Only engineering entry points and tests import the harness"
+type = "protected"
+protected_modules = ["harness", "scripts.check_docs", "scripts.repository_policy"]
+allowed_importers = ["tests", "harness.tests", "scripts.check_docs", "scripts.repository_policy"]
+
+[[tool.importlinter.contracts]]
+name = "Only tests and reviewed suite replays depend on collected tests"
+type = "suite-independence"

@@ -315,7 +315,12 @@ timeouts without diagnosing the cause.
 - During review, identify which requirement would change each module.
   Keep behavior, its fixtures and related assertions easy to find. Share
   setup when it represents the same contract. Avoid dependencies on another
-  test's execution or mutable state. File size alone never blocks a change.
+  test's execution or mutable state. Use churn and complexity together to
+  prioritize review. File size alone never blocks a change.
+- Production MUST remain independent of tests and the harness. Test helpers
+  MUST remain independent of collected suites. Move shared setup to focused
+  fixtures. Follow the [test import and complexity checks](harness.md#test-dependencies-and-complexity)
+  for suite replays and existing functions above the limits.
 - Substantial executable programs and structured test inputs MUST live in
   reviewable fixture files. Run Python fixtures through Ruff and ty and
   validate data with its native parser. Keep small examples inline when

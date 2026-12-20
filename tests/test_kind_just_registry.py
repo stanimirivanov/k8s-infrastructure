@@ -160,7 +160,7 @@ class RegistryTests(fixture.RegisteredKindFixture):
 
     def test_two_owners_cannot_share_name_port_or_paths(self):
         from src.k8s_infrastructure_provider.registered import Refusal, register
-        from tests.test_kind_just_declarations import declaration_examples
+        from tests.fixtures.kind_just_declarations import declaration_examples
 
         profile = declaration_examples()["kind-perfeng-checkout"] | {
             "metadataAudit": True,
@@ -193,7 +193,7 @@ class RegistryTests(fixture.RegisteredKindFixture):
 
     def test_recovery_and_damaged_reservations(self):
         from src.k8s_infrastructure_provider.registered import Refusal, locked_target
-        from tests.test_kind_just_declarations import declaration_examples
+        from tests.fixtures.kind_just_declarations import declaration_examples
 
         profile = declaration_examples()["kind-recovery-qualification"]
         profile["audit"]["delegationClosure"] = True

@@ -9,7 +9,7 @@ from scripts.providers.local_kind.minimal_demo import bootstrap as cli
 from scripts.providers.local_kind.minimal_demo import preparation
 from src.k8s_infrastructure_provider import cold_start
 from src.k8s_infrastructure_provider.isolated import Target
-from tests.test_host_admission import observation, request
+from tests.fixtures.host_admission import observation, request
 
 
 @pytest.fixture

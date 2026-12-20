@@ -20,7 +20,7 @@ from scripts.capabilities.host_admission import policy as admission
 from scripts.providers.local_kind import runtime
 from scripts.providers.local_kind.minimal_demo import bootstrap, preparation
 from scripts.providers.local_kind.profile import load_profile
-from tests.test_host_admission import GIB, request
+from tests.fixtures.host_admission import GIB, request
 
 ARTIFACT = "sha256:" + "a" * 64
 BOOT = "sha256:" + "b" * 64

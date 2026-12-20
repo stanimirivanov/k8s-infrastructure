@@ -5,6 +5,7 @@ from pathlib import Path
 
 from scripts.providers.local_kind.minimal_demo import bootstrap
 from scripts.providers.local_kind.profile import Target
+from tests.fixtures.host_admission import observation, request
 
 
 class AdmissionTests(unittest.TestCase):
@@ -31,7 +32,6 @@ class AdmissionTests(unittest.TestCase):
             )
 
     def test_physical_aliases_cannot_reduce_full_reservation(self):
-        from tests.test_host_admission import observation, request
 
         value = request()
         images = value["disk"][1]
@@ -49,7 +49,6 @@ class AdmissionTests(unittest.TestCase):
         from scripts.capabilities.database.assets import RELEASE_PATH
         from scripts.capabilities.delegated_argo.config import SELECTION_PATH
         from src.k8s_infrastructure_provider.sources import source_paths
-        from tests.test_host_admission import request
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo", 18443)
         selections = (bootstrap.NETWORK_RELEASE_PATH, RELEASE_PATH, SELECTION_PATH)
@@ -115,7 +114,6 @@ class AdmissionTests(unittest.TestCase):
 
     def test_reservation_needs_full_35gib_plus_filesystem_floor(self):
         from scripts.capabilities.host_admission import policy as host_admission
-        from tests.test_host_admission import observation, request
 
         value = request()
         observed = observation(value)
@@ -127,8 +125,6 @@ class AdmissionTests(unittest.TestCase):
 
     def test_runtime_requires_positive_reservation_on_both_store_filesystems(self):
         from unittest.mock import Mock, patch
-
-        from tests.test_host_admission import request
 
         first, second = Mock(), Mock()
         first.stat.return_value.st_dev = 1
@@ -155,7 +151,6 @@ class AdmissionTests(unittest.TestCase):
             bootstrap.verify_stores(value, None, {"runtime": [first, second]})
 
     def test_disk_reservation_cannot_understate_the_bootstrap_envelope(self):
-        from tests.test_host_admission import request
 
         value = request()
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
@@ -191,8 +186,6 @@ class BootstrapTests(unittest.TestCase):
 
     def test_uncached_image_refuses_before_reservation(self):
         from unittest.mock import patch
-
-        from tests.test_host_admission import request
 
         target = Target("qual-demo", "default", Path("/tmp"), "minimal-demo")
         value = request()
@@ -301,7 +294,6 @@ class NetworkContinuationTests(unittest.TestCase):
 
         from scripts.providers.local_kind import state as consumer_state
         from scripts.providers.local_kind.profile import identity
-        from tests.test_host_admission import observation, request
 
         with TemporaryDirectory() as root, ExitStack() as stack:
             target = Target("qual-demo", "default", Path(root), "minimal-demo", 18443)
@@ -453,7 +445,6 @@ class NetworkContinuationTests(unittest.TestCase):
 
         from scripts.providers.local_kind import state as consumer_state
         from scripts.providers.local_kind.profile import identity
-        from tests.test_host_admission import request
 
         with TemporaryDirectory() as root:
             target = Target("qual-demo", "default", Path(root), "minimal-demo", 18443)
@@ -515,7 +506,6 @@ class CreationTests(unittest.TestCase):
 
         from scripts.providers.local_kind import state as consumer_state
         from scripts.providers.local_kind.profile import Target
-        from tests.test_host_admission import observation, request
 
         with TemporaryDirectory() as root, ExitStack() as stack:
             target = Target("qual-demo", "default", Path(root), "minimal-demo")
@@ -565,7 +555,6 @@ class CreationTests(unittest.TestCase):
 
         from scripts.providers.local_kind import state as consumer_state
         from scripts.providers.local_kind.profile import Target
-        from tests.test_host_admission import observation, request
 
         for foreign, stuck_sampler in ((False, False), (True, False), (False, True)):
             with (

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tests.test_kind_just_declarations import SCHEMA, declaration_examples, invalid_declarations
+from tests.fixtures.kind_just_declarations import SCHEMA, declaration_examples, invalid_declarations
 
 from .inventory import FIXTURES
 

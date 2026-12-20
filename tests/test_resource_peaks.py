@@ -588,7 +588,7 @@ class ProvenanceTests(unittest.TestCase):
             identity,
             load_profile,
         )
-        from tests.test_host_admission import request
+        from tests.fixtures.host_admission import request
 
         with tempfile.TemporaryDirectory() as directory:
             target = Target("qual-peaks", "local", Path(directory), MINIMAL_PROFILE)

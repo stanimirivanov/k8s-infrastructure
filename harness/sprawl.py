@@ -131,8 +131,8 @@ def _implementation(source: bytes) -> tuple[set[str], int]:
     return names, count
 
 
-def _changed_sources(root: Path) -> dict[str, str]:
-    """Map changed paths to their base blob IDs, leaving new files empty."""
+def reviewed_changes(root: Path, *paths: str) -> tuple[str, dict[str, str]]:
+    """Return the reviewed revision and base blobs for tracked and new paths."""
     base = os.environ.get("REFACTOR_BASE")
     if base is None:
         base = "refs/remotes/origin/main"
@@ -143,7 +143,6 @@ def _changed_sources(root: Path) -> dict[str, str]:
     if not base or base.startswith("-"):
         raise InventoryUnavailable("invalid REFACTOR_BASE")
     revision = _git_bytes(root, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip()
-    paths = ("scripts", "clusters")
     changes = _git_bytes(
         root,
         "diff",
@@ -162,6 +161,16 @@ def _changed_sources(root: Path) -> dict[str, str]:
         raise InventoryUnavailable("Git diff returned an incomplete path record")
     for header, path in zip(changes[::2], changes[1::2], strict=True):
         previous[os.fsdecode(path)] = "" if header.endswith(b"A") else header.split()[2].decode()
+    return revision, previous
+
+
+def base_source(root: Path, blob: str) -> bytes:
+    """New paths have no reviewed source."""
+    return _git_bytes(root, "cat-file", "blob", blob) if blob else b""
+
+
+def _changed_sources(root: Path) -> dict[str, str]:
+    revision, previous = reviewed_changes(root, "scripts", "clusters")
     # A staged edit to a frozen route can be masked by restoring only the
     # working copy. Include those paths even when the worktree matches base.
     staged = _git_bytes(
@@ -219,7 +228,7 @@ def _migration_findings(root: Path, changes: dict[str, str]) -> list[tuple[str, 
             continue
         if not path.is_file():
             continue
-        before = _git_bytes(root, "cat-file", "blob", blob) if blob else b""
+        before = base_source(root, blob)
         old, size = _implementation(before)
         new, current = _implementation(path.read_bytes())
         if not blob or new - old or current > size:

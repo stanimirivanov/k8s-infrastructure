@@ -1,6 +1,6 @@
 """Check the operator surface through the offline harness command."""
 
-from harness.tests.test_stages import HarnessCheckout
+from harness.tests.checkout import HarnessCheckout
 
 
 class InventoryTests(HarnessCheckout):

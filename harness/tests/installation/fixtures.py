@@ -13,7 +13,7 @@ def stage_asset_cases(directory: Path) -> None:
     from scripts.capabilities.database import assets as database
     from scripts.capabilities.delegated_argo import config as argo
     from scripts.capabilities.network import assets as network
-    from tests.test_delegated_argo import fixture_assets
+    from tests.fixtures.delegated_argo import fixture_assets
 
     net = network.selection()
     db = database.selection()
@@ -104,7 +104,8 @@ def stage_checkout(reviewed: Path) -> None:
         "test_argocd_status.py",
         "test_asset_downloads.py",
         "fixtures/argo-argocd.yaml",
-        "test_delegated_argo.py",
+        "fixtures/delegated_argo.py",
+        "fixtures/host_admission.py",
         "test_delegated_authority.py",
         "test_delegated_probes.py",
         "fixtures/database-controllers.yaml",

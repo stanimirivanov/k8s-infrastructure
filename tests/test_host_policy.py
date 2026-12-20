@@ -3,7 +3,7 @@
 import unittest
 
 from scripts import host_admission as admission
-from tests.test_host_admission import observation, request
+from tests.fixtures.host_admission import observation, request
 
 
 class PolicyTests(unittest.TestCase):
