@@ -499,7 +499,12 @@ time.time = lambda: 1001
     def test_tooling_digest_binds_the_bytes_of_each_measurement_implementation(self):
         checkout = self.root / "checkout"
         package = Path("src/k8s_infrastructure_provider")
-        for folder in (Path("scripts"), package / "host_admission", package / "runtime"):
+        for folder in (
+            Path("scripts"),
+            package / "host_admission",
+            package / "runtime",
+            package / "records",
+        ):
             shutil.copytree(
                 self.checkout / folder,
                 checkout / folder,

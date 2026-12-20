@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 
-__all__ = ["digest", "encoded", "sync_directory"]
-
 
 def encoded(value: object) -> bytes:
     """Encode canonical journal and owner bytes."""

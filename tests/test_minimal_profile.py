@@ -22,8 +22,8 @@ from scripts.providers.local_kind.profile import (
     load_profile,
 )
 from scripts.providers.local_kind.transition import cli, model
-from scripts.providers.local_kind.transition import runtime as transition
-from scripts.providers.local_kind.transition import state as store
+from scripts.providers.local_kind.transition.runtime import operations as transition
+from scripts.providers.local_kind.transition.state import operations as store
 
 
 class MinimalProfileTests(unittest.TestCase):

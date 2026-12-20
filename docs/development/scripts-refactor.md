@@ -448,6 +448,25 @@ Run the existing [capacity](../../tests/test_node_capacity.py),
 [network resource-accounting](../../tests/test_minimal_network.py)
 fixtures.
 
+### Retained profile transitions (#276)
+
+The [transition runbook](../retained-profile-transition.md) uses
+`scripts.consumer_transition` for preview, inspection, apply and recovery.
+Its grouped adapter binds the selected checkout's profiles and capacity
+operations to `k8s_infrastructure_provider.transition`. The same journal
+fences ordinary lifecycle calls through the local kind state adapter.
+The four `scripts.profile_transition_*` imports above preserve fixture and
+archive compatibility. Keep these routes until the Q19 caller and pin
+checks permit retirement.
+
+Only `scripts.consumer_transition_drill` binds
+`k8s_infrastructure_qualification.transition.Drill`. It can stop a fresh
+disposable apply after a successful effect. Recovery always uses the
+ordinary provider command. The [package harness](../../harness/tests/installable_package.py)
+replays both paths with synthetic nodes, private temporary state and real
+Linux file guards. An interrupted request stays on its original provider
+revision, even when the journal format is unchanged.
+
 ## Q10. Share the Kubernetes quantity parser
 
 **Agreed.** In a follow-up to the capacity move, put `quantity()` in

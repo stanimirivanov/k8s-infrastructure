@@ -13,19 +13,20 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from scripts.providers.local_kind import lifecycle
-from scripts.providers.local_kind import runtime as native
 from scripts.providers.local_kind import state as owner
-from scripts.providers.local_kind.capacity import cli as capacity
+from scripts.providers.local_kind.capacity.cli import operations as capacity
 from scripts.providers.local_kind.capacity.policy import (
     envelope,
     kubelet_configuration,
     verify_allocatable,
 )
+from scripts.providers.local_kind.lifecycle import operations as lifecycle
 from scripts.providers.local_kind.profile import LABEL, Target, identity, load_profile
-from scripts.providers.local_kind.transition import cli, model, private
-from scripts.providers.local_kind.transition import runtime as transition
-from scripts.providers.local_kind.transition import state as store
+from scripts.providers.local_kind.runtime import operations as native
+from scripts.providers.local_kind.transition import cli, model
+from scripts.providers.local_kind.transition.private import operations as private
+from scripts.providers.local_kind.transition.runtime import operations as transition
+from scripts.providers.local_kind.transition.state import operations as store
 
 REVISION = "c" * 40
 INCARNATION = "e8a7c276-73ff-4cee-bae6-867ac7ace49a"
@@ -38,6 +39,46 @@ BASE = {
     "cgroupDriver": "systemd",
     "privateMarker": "private-config-never-print",
 }
+
+
+class NodeFileTests(unittest.TestCase):
+    def test_backup_read_binds_command_and_checks_bytes_before_parsing(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(native, "command") as command:
+            target = Target("neutral", "local-engine", Path(root), model.PREDECESSOR, 18443)
+            node = "1" * 64
+            data = model.encoded(BASE)
+            expected = model.digest(data)
+            for identity, operation in ((target.name, OPERATION), (node, "../unsafe")):
+                with self.assertRaises(ValueError):
+                    private.backup_configuration(target, identity, operation, expected)
+            command.assert_not_called()
+            invalid = model.digest(b"[]")
+            for header, content, pin in (
+                ("bad", data, expected),
+                (expected, b"changed", expected),
+                (invalid, b"[]", invalid),
+            ):
+                command.return_value = f"{header}  backup\n{base64.b64encode(content).decode()}"
+                with self.assertRaises(ValueError):
+                    private.backup_configuration(target, node, OPERATION, pin)
+            command.return_value = f"{expected}  backup\n{base64.b64encode(data).decode()}"
+            self.assertEqual(private.backup_configuration(target, node, OPERATION, expected), BASE)
+            command.assert_called_with(
+                target,
+                [
+                    "docker",
+                    "--context",
+                    "local-engine",
+                    "exec",
+                    node,
+                    "sh",
+                    "-ceu",
+                    private.READ_BACKUP,
+                    "profile-transition",
+                    OPERATION,
+                ],
+                input_data=None,
+            )
 
 
 class TransitionFixture(unittest.TestCase):
@@ -155,7 +196,6 @@ class TransitionFixture(unittest.TestCase):
             ),
             patch.object(capacity, "preflight_workloads"),
             patch.object(capacity, "read_configuration", side_effect=self.config),
-            patch.object(private, "read_configuration", side_effect=self.config),
             patch.object(private, "execute", side_effect=self.private_command),
             patch.object(
                 transition,
@@ -454,6 +494,52 @@ class TransitionTests(TransitionFixture):
                 self.run_transition()
             self.assertFalse(self.target.path("transition.json").exists())
             self.assertEqual(self.events, [])
+
+    def test_missing_original_lock_blocks_recovery_without_recreating_it(self):
+        self.failure = "cap-control-plane"
+        with self.assertRaises(ValueError):
+            self.run_transition()
+        before = list(self.events)
+        lock = self.target.path("transition.lock")
+        lock.unlink()
+        for action in ("inspect", "recover", "apply"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "original lock"):
+                self.run_transition(action)
+        self.assertFalse(lock.exists())
+        self.assertEqual(self.events, before)
+
+    def test_broken_history_is_refused_before_recovery_or_lifecycle(self):
+        self.run_transition()
+        path = self.target.path("transition.json")
+        journal = json.loads(path.read_bytes())
+        before = list(self.events)
+        for key, value in (
+            ("predecessorOwner", None),
+            ("stages", list(model.ROLES)),
+            ("desiredHashes", list(model.ROLES)),
+            ("repairBackupHashes", list(model.ROLES)),
+            ("kindHash", "bad"),
+            ("stages", dict.fromkeys(model.ROLES, "pending")),
+        ):
+            with self.subTest(key=key):
+                path.write_bytes(model.encoded({**journal, key: value}))
+                with self.assertRaises(ValueError):
+                    self.run_transition("recover")
+                with self.assertRaises(ValueError):
+                    store.reject_pending(self.successor)
+                self.assertEqual(self.events, before)
+
+    def test_completed_transition_refuses_reverted_owner(self):
+        self.run_transition()
+        before = list(self.events)
+        self.target.path("owner.json").write_bytes(self.original_owner)
+        for action in ("inspect", "recover"):
+            with (
+                self.subTest(action=action),
+                self.assertRaisesRegex(ValueError, "Ownership changed"),
+            ):
+                self.run_transition(action)
+        self.assertEqual(self.events, before)
 
     def test_os_lock_excludes_overlapping_execution_and_releases_without_deleting_file(self):
         with store.locked(self.target):

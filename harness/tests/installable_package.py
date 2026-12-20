@@ -84,6 +84,10 @@ from k8s_infrastructure_qualification import capacity as scheduler
 check_exports(capacity, {"foundation_pods","policy","Repair","Command"})
 check_exports(capacity.policy, {"CPU_HEADROOM_M","EVICTION_MEMORY","MEMORY_HEADROOM","POLICY",
     "AllocatableMismatch","envelope","kubelet_configuration","pod_requests","quantity","reservations","verify_allocatable"})
+from k8s_infrastructure_provider import transition as retained
+from k8s_infrastructure_qualification import transition as drill
+check_exports(retained, {"Review", "Journal", "NodeFiles", "Transition", "Command", "AfterEffect"})
+check_exports(drill, {"Drill"})
 check_exports(scheduler, {"Qualification"})
 check_exports(configuration, {"validate"})
 from k8s_infrastructure_provider import isolated
@@ -120,7 +124,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert registered.read_receipt(path) == {"approved":False}
 check_exports(cli, {"main", "rehearsal"})
 check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
-check_exports(provider, {"contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl", "LocalKind"})
+check_exports(provider, { "contains", "fingerprint", "reference", "Readiness", "quantity", "Kubectl", "LocalKind"})
 from unittest.mock import Mock, call, patch
 import os
 with patch.dict(os.environ, {"DOCKER_HOST": ""}):
@@ -202,6 +206,7 @@ check_exports(pilot.compat, {
     "Rehearsal","Runtime","Target","check_path","digest","encoded","fingerprint","mapping","private_directory",
     "read_file","require","store","uid","validate_plan",
 })
+assert provider.records is runtime.records
 check_exports(runtime.records, {"digest","encoded","sync_directory"})
 check_exports(runtime, {"records", "CommandRunner", "kubectl_denial", "CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
@@ -780,6 +785,43 @@ for module in (operations, render):
             assert unittest.TextTestRunner().run(suite).wasSuccessful()
 """
 
+TRANSITION_REPLAY = """
+import sys, unittest
+from pathlib import Path
+from unittest.mock import patch
+from k8s_infrastructure_provider import transition as installed
+from k8s_infrastructure_qualification import transition as probes
+root=sys.argv.pop(1)
+sys.path[:0]=[root,str(Path(root)/"tests")]
+from src.k8s_infrastructure_provider import transition as selected
+from src.k8s_infrastructure_qualification import transition as evidence
+from scripts import consumer_transition as cli, consumer_transition_drill as drill
+from scripts import profile_transition_model as model, profile_transition_private as private
+import test_profile_transition as fixtures, test_profile_transition_shell as shell
+import test_transition_drill as checks, test_minimal_profile as minimal
+assert type(cli.operations) is selected.Command is not installed.Command
+assert type(drill.operations) is evidence.Drill is not probes.Drill
+
+def exercise():
+    suite=unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
+        for module in (fixtures,shell,checks,minimal))
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
+INSTALLED_TRANSITION = """
+review=installed.Review(model.profiles)
+journal=installed.Journal(review)
+files=installed.NodeFiles(private.capacity)
+operation=installed.Transition(journal, files)
+command=installed.Command(operation)
+proof=probes.Drill(command)
+with (patch.multiple(fixtures,model=review,store=journal,private=files,transition=operation,cli=command),
+      patch.multiple(checks,drill=proof,model=review,store=journal,transition=operation),
+      patch.object(shell,"private",files),
+      patch.multiple(minimal,cli=command,model=review,store=journal,transition=operation)):
+    exercise()
+"""
+
 CAPACITY_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
@@ -1048,6 +1090,10 @@ sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if ".transition." in sys.argv[2]:
+    from k8s_infrastructure_provider import transition
+    from k8s_infrastructure_qualification import transition as drill
+    modules = ("scripts.consumer_transition_drill",) if "qualification" in sys.argv[2] else ("scripts.consumer_transition",)
 if ".capacity." in sys.argv[2]:
     from k8s_infrastructure_provider import capacity
     from k8s_infrastructure_qualification import capacity as scheduler
@@ -1293,6 +1339,10 @@ class InstallablePackageTests(unittest.TestCase):
             "test_database_provider.py",
             "test_registered_database.py",
             "test_configuration.py",
+            "test_profile_transition.py",
+            "test_profile_transition_shell.py",
+            "test_transition_drill.py",
+            "test_minimal_profile.py",
             "test_node_capacity.py",
             "test_capacity_qualification.py",
             "test_database_persistence.py",
@@ -1306,6 +1356,8 @@ class InstallablePackageTests(unittest.TestCase):
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
             DELEGATED_REPLAY,
+            TRANSITION_REPLAY + "exercise()",
+            TRANSITION_REPLAY + INSTALLED_TRANSITION,
             CAPACITY_REPLAY,
             CONFIGURATION_REPLAY,
             DATABASE_REPLAY,
@@ -1426,6 +1478,12 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/network/_assets.py",
             reviewed / "src/k8s_infrastructure_provider/network/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/transition/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/transition/_files.py",
+            reviewed / "src/k8s_infrastructure_provider/transition/_journal.py",
+            reviewed / "src/k8s_infrastructure_provider/transition/_operations.py",
+            reviewed / "src/k8s_infrastructure_provider/transition/_review.py",
+            reviewed / "src/k8s_infrastructure_qualification/transition/_drill.py",
             reviewed / "src/k8s_infrastructure_provider/capacity/_policy.py",
             reviewed / "src/k8s_infrastructure_provider/capacity/_repair.py",
             reviewed / "src/k8s_infrastructure_provider/capacity/_cli.py",
@@ -1500,6 +1558,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_provider/_local_kind.py",
             reviewed / "src/k8s_infrastructure_provider/_objects.py",
             reviewed / "src/k8s_infrastructure_provider/_kubectl.py",
+            reviewed / "src/k8s_infrastructure_provider/records/_codec.py",
             reviewed / "src/k8s_infrastructure_provider/_quantities.py",
             reviewed / "src/k8s_infrastructure_provider/runtime/_diagnostics.py",
             reviewed / "src/k8s_infrastructure_provider/runtime/_processes.py",
@@ -1588,6 +1647,14 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/transition/__init__.py",
+                    "k8s_infrastructure_provider/transition/_cli.py",
+                    "k8s_infrastructure_provider/transition/_files.py",
+                    "k8s_infrastructure_provider/transition/_journal.py",
+                    "k8s_infrastructure_provider/transition/_operations.py",
+                    "k8s_infrastructure_provider/transition/_review.py",
+                    "k8s_infrastructure_qualification/transition/__init__.py",
+                    "k8s_infrastructure_qualification/transition/_drill.py",
                     "k8s_infrastructure_provider/capacity/__init__.py",
                     "k8s_infrastructure_provider/capacity/_policy.py",
                     "k8s_infrastructure_provider/capacity/_repair.py",
@@ -1681,7 +1748,8 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/pilot/_runtime.py",
                     "k8s_infrastructure_provider/pilot/_lifecycle.py",
                     "k8s_infrastructure_provider/pilot/_compat.py",
-                    "k8s_infrastructure_provider/runtime/_records.py",
+                    "k8s_infrastructure_provider/records/__init__.py",
+                    "k8s_infrastructure_provider/records/_codec.py",
                     "k8s_infrastructure_provider/_local_kind.py",
                     "k8s_infrastructure_provider/_kubectl.py",
                     "k8s_infrastructure_provider/_quantities.py",

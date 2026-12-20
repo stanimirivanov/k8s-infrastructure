@@ -179,7 +179,8 @@ phase/stages after the known phase-specific identity, caps, hash and backup
 checks; it does not retry work. A partially created backup at the backup phase
 can still require further private inspection before recovery is approved.
 A missing/malformed lock or journal is a stop condition. Initial inspection does
-not create a lock; apply creates the private lock before its repeated preflight.
+not create a lock. Apply creates the private lock before repeating preflight.
+Once a journal exists, neither apply nor recovery can recreate a lost lock.
 
 ## Step 4: Approve and execute the bounded transition
 
@@ -235,7 +236,9 @@ or allocatable blocks work on the next node.
 Interruption after owner replacement is recognized from the exact predecessor
 or successor owner bytes at the recorded finalization boundary. Recovery verifies
 the full target before completing the journal; it does not repeat node changes.
-Completed recovery is read-only/idempotent and still verifies the target.
+A completed journal requires the exact successor owner. A reverted
+predecessor is a stop condition. Repeating recovery after completion only
+verifies the target.
 
 Corrupt/truncated journals or partial backup bytes require a separate recovery
 proposal preserving all evidence. No automatic reconstruction or rollback is
