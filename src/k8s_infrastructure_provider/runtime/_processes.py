@@ -12,6 +12,10 @@ from time import monotonic
 from typing import BinaryIO, NotRequired, TypedDict, Unpack
 
 
+class OutputLimitExceeded(ValueError):
+    """The selected stream exceeded its byte budget."""
+
+
 class _Options(TypedDict):
     env: dict[str, str]
     timeout: int
@@ -20,6 +24,7 @@ class _Options(TypedDict):
     trace: NotRequired[bool]
     log: NotRequired[Path | None]
     umask: NotRequired[int]
+    pass_fds: NotRequired[tuple[int, ...]]
 
 
 def checked_output(command: list[str], cwd: Path, **options: Unpack[_Options]) -> bytes:
@@ -42,6 +47,7 @@ def checked_output(command: list[str], cwd: Path, **options: Unpack[_Options]) -
             stdout=subprocess.DEVNULL if trace else subprocess.PIPE,
             stderr=_stderr(trace=trace, log=log),
             start_new_session=True,
+            pass_fds=options.get("pass_fds", ()),
             umask=options.get("umask", -1),
         ) as process,
     ):
@@ -86,7 +92,7 @@ def _read(
             break
         output.extend(chunk)
         if len(output) > limit:
-            raise ValueError("Command output exceeded its limit")
+            raise OutputLimitExceeded("Command output exceeded its limit")
     return bytes(output)
 
 

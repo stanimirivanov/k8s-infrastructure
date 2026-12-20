@@ -383,7 +383,7 @@ class NetworkContinuationTests(unittest.TestCase):
 
             for name, result in [
                 ("host.host_id", observed["hostId"]),
-                ("operations._node_metrics", (peaks, paths)),
+                ("operations.node_observations", (peaks, paths)),
                 ("operations.physical_engine", {}),
                 ("compat.bootstrap.tooling_metrics", []),
                 ("time.time", 1001),

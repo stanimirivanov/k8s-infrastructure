@@ -228,6 +228,12 @@ protected_modules = ["k8s_infrastructure_provider.isolated.*"]
 allowed_importers = ["k8s_infrastructure_provider.isolated"]
 
 [[tool.importlinter.contracts]]
+name = "Use the resource peaks package boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.resource_peaks.*"]
+allowed_importers = ["k8s_infrastructure_provider.resource_peaks"]
+
+[[tool.importlinter.contracts]]
 name = "Use the image staging package boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.image_staging.*"]
@@ -370,6 +376,7 @@ source_modules = [
     "k8s_infrastructure_provider.database._pins",
     "k8s_infrastructure_qualification.database",
     "k8s_infrastructure_qualification.network._fixtures",
+    "k8s_infrastructure_provider.resource_peaks._summary",
     "k8s_infrastructure_provider.image_staging._policy",
     "k8s_infrastructure_provider.bounded_docker._protocol",
     "k8s_infrastructure_provider.host_admission._policy",

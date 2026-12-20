@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from scripts.providers.local_kind.minimal_demo import resource_peaks
+from src.k8s_infrastructure_provider.isolated import compat as isolated
 
 
 class KernelCountersTests(unittest.TestCase):
@@ -525,9 +526,13 @@ class CollectionTests(unittest.TestCase):
         records: list[dict] = []
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch.object(resource_peaks, "bind", side_effect=[measurement, final]),
-            patch.object(resource_peaks, "sample", side_effect=frame),
-            patch.object(resource_peaks, "observe_tooling", return_value={"tools": after_charge}),
+            patch.object(resource_peaks.sampler, "bind", side_effect=[measurement, final]),
+            patch.object(resource_peaks.sampler, "sample", side_effect=frame),
+            patch.object(
+                resource_peaks.compat.native,
+                "observe_tooling",
+                return_value={"tools": after_charge},
+            ),
             patch.object(resource_peaks.time, "monotonic_ns", side_effect=lambda: elapsed),
             patch.object(resource_peaks.time, "sleep", side_effect=sleep),
         ):
@@ -700,15 +705,15 @@ class PrivateReceiptTests(unittest.TestCase):
             with (
                 redirect_stdout(output),
                 patch.object(
-                    resource_peaks, "bootstrap_identity", return_value=({}, cold, "digest")
+                    resource_peaks.sampler, "bootstrap_identity", return_value=({}, cold, "digest")
                 ),
-                patch.object(resource_peaks, "tooling_endpoint", return_value={}),
+                patch.object(resource_peaks.compat.native, "tooling_endpoint", return_value={}),
                 patch.object(host_observation, "mount_records", return_value=[(root, "ext4")]),
                 patch.object(host_observation, "allocated_disk_bytes", return_value={root: 0}),
                 patch(
                     "os.fstatvfs", return_value=SimpleNamespace(f_bavail=4_000_000, f_frsize=4096)
                 ),
-                patch.object(resource_peaks, "bind", side_effect=KeyboardInterrupt),
+                patch.object(resource_peaks.sampler, "bind", side_effect=KeyboardInterrupt),
                 patch("subprocess.Popen", side_effect=AssertionError("Live process")),
             ):
                 self.assertEqual(resource_peaks.main(args), 1)
@@ -743,9 +748,11 @@ class PrivateReceiptTests(unittest.TestCase):
                 with (
                     redirect_stdout(output),
                     patch.object(
-                        resource_peaks, "bootstrap_identity", return_value=({}, cold, "digest")
+                        resource_peaks.sampler,
+                        "bootstrap_identity",
+                        return_value=({}, cold, "digest"),
                     ),
-                    patch.object(resource_peaks, "tooling_endpoint", return_value={}),
+                    patch.object(resource_peaks.compat.native, "tooling_endpoint", return_value={}),
                     patch.object(host_observation, "mount_records", return_value=[(root, kind)]),
                     patch.object(
                         host_observation, "allocated_disk_bytes", return_value={root: resident}
@@ -755,7 +762,7 @@ class PrivateReceiptTests(unittest.TestCase):
                         return_value=SimpleNamespace(f_bavail=4_000_000, f_frsize=4096),
                     ),
                     patch.object(
-                        resource_peaks,
+                        resource_peaks.sampler,
                         "collect",
                         side_effect=AssertionError("Uncharged collection"),
                     ),
@@ -780,7 +787,7 @@ class PrivateReceiptTests(unittest.TestCase):
                 root = Path(directory)
                 args, receipt, cold = self.invocation(root)
                 output = io.StringIO()
-                real_read = resource_peaks.state.read_bounded
+                real_read = isolated.read_bounded
                 sync_count = 0
 
                 def read_request(path, stage=stage, real_read=real_read):
@@ -802,11 +809,17 @@ class PrivateReceiptTests(unittest.TestCase):
                 }
                 with (
                     redirect_stdout(output),
-                    patch.object(resource_peaks.state, "read_bounded", side_effect=read_request),
                     patch.object(
-                        resource_peaks, "bootstrap_identity", return_value=({}, cold, "digest")
+                        isolated,
+                        "read_bounded",
+                        side_effect=read_request,
                     ),
-                    patch.object(resource_peaks, "tooling_endpoint", return_value={}),
+                    patch.object(
+                        resource_peaks.sampler,
+                        "bootstrap_identity",
+                        return_value=({}, cold, "digest"),
+                    ),
+                    patch.object(resource_peaks.compat.native, "tooling_endpoint", return_value={}),
                     patch.object(host_observation, "mount_records", return_value=[(root, "ext4")]),
                     patch.object(host_observation, "allocated_disk_bytes", return_value={root: 0}),
                     patch(
@@ -814,7 +827,7 @@ class PrivateReceiptTests(unittest.TestCase):
                         return_value=SimpleNamespace(f_bavail=4_000_000, f_frsize=4096),
                     ),
                     patch("os.fsync", side_effect=sync),
-                    patch.object(resource_peaks, "collect", return_value=result),
+                    patch.object(resource_peaks.sampler, "collect", return_value=result),
                 ):
                     self.assertEqual(resource_peaks.main(args), 0 if stage == "success" else 1)
                 public = json.loads(output.getvalue())

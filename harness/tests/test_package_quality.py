@@ -71,6 +71,8 @@ class PackageQualityTests(unittest.TestCase):
             (f"../{QUALIFICATION}/capacity/_scheduler", "subprocess"),
             (f"../{QUALIFICATION}/_jobs", f"{QUALIFICATION}.capacity._scheduler"),
             ("assets/_workers", f"{PROVIDER}.capacity._foundation"),
+            ("resource_peaks/_summary", "subprocess"),
+            ("assets/_workers", f"{PROVIDER}.resource_peaks._native"),
             ("image_staging/_policy", "subprocess"),
             ("assets/_workers", f"{PROVIDER}.image_staging._native"),
             ("network/_resources", "subprocess"),

@@ -115,6 +115,9 @@ check_exports(isolated.compat, {"LABEL", "PROFILES", "MINIMAL_PROFILE", "NETWORK
     "TRANSITION_TEST_PROFILE", "validate_consumer", "DelegationTarget", "NODE_FORMAT",
     "require_legacy_lifecycle", "deadline", "registered_operation", "read_bounded"})
 from k8s_infrastructure_provider import bounded_docker
+from k8s_infrastructure_provider import resource_peaks
+check_exports(resource_peaks, {"Command","Sampler","operation_limit","summarize","compat"})
+check_exports(resource_peaks.compat, {"cli","inventory","model","native","sampling","summary"})
 from k8s_infrastructure_provider import image_staging
 check_exports(image_staging, {"Catalog","Staging","NodeImages","compat"})
 check_exports(image_staging.compat, {"Attempt","UID","private_directory","receipt_object","prepared_attempt","stage_binding","verify_live"})
@@ -215,7 +218,7 @@ check_exports(pilot.compat, {
 })
 assert provider.records is runtime.records
 check_exports(runtime.records, {"digest","encoded","sync_directory"})
-check_exports(runtime, {"records", "CommandRunner", "kubectl_denial", "CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
+check_exports(runtime, {"OutputLimitExceeded", "records", "CommandRunner", "kubectl_denial", "CommandFailure", "Failure", "IdentityMismatch", "evidence", "phase", "terminate", "checked_output"})
 assert provider.quantity("1.5Ki") == 1536
 assert provider.quantity("1.25", cpu=True) == 1250
 try:
@@ -1024,6 +1027,31 @@ with patch.multiple(staging, minimal_bootstrap=installed.Command(provider,operat
      patch.object(staging.bootstrap,"operations",provider)), (
      patch.object(commands,"run",lambda *a,**kw: staging.runtime.run(*a,**kw))):
     replay_staging()
+from tests import test_resource_peaks as peak_tests
+from scripts import resource_peaks as peak_cli, peak_observation as observations
+from src.k8s_infrastructure_provider import resource_peaks as selected_peaks
+from k8s_infrastructure_provider import resource_peaks as peaks
+assert type(peak_cli.sampler) is selected_peaks.Sampler is not peaks.Sampler
+assert observations.inventory is selected_peaks.compat.native.inventory
+assert peak_cli.summarize is selected_peaks.summarize
+nested = root / "src/k8s_infrastructure_provider/resource_peaks/_summary.py"
+original = nested.read_bytes()
+try:
+    nested.write_bytes(original + b"# changed")
+    assert provider.source_digest() == cli.source_digest() != digest
+finally:
+    nested.write_bytes(original)
+def replay_peaks():
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(case)
+        for case in (peak_tests.OfflineCliTests, peak_tests.CollectionTests, peak_tests.KernelCountersTests))
+    result = unittest.TextTestRunner().run(suite)
+    assert result.wasSuccessful() and not result.skipped
+replay_peaks()
+sampler = peaks.Sampler(provider)
+with patch.multiple(peak_cli,main=peaks.Command(sampler).main, sampler=sampler,
+                    collect=sampler.collect, compat=peaks.compat,
+                    read_cgroup=peaks.compat.native.read_cgroup):
+    replay_peaks()
 """
 
 STORAGE_REPLAY = """
@@ -1238,6 +1266,9 @@ if ".network." in sys.argv[2]:
 if ".isolated." in sys.argv[2]:
     from k8s_infrastructure_provider import isolated
     modules = ("scripts.consumer_kind",)
+if ".resource_peaks." in sys.argv[2]:
+    from k8s_infrastructure_provider import resource_peaks
+    modules = ("scripts.resource_peaks","scripts.peak_observation")
 if ".image_staging." in sys.argv[2]:
     from k8s_infrastructure_provider import image_staging
     modules = ("scripts.providers.local_kind.minimal_demo.image_staging",
@@ -1284,6 +1315,9 @@ for module in modules:
             "src.k8s_infrastructure_provider.network._resources",
             "src.k8s_infrastructure_qualification.network._fixtures",
             "src.k8s_infrastructure_qualification.network._tls",
+            "src.k8s_infrastructure_provider.resource_peaks._cli",
+            "src.k8s_infrastructure_provider.resource_peaks._compat",
+            "src.k8s_infrastructure_provider.resource_peaks._native",
             "src.k8s_infrastructure_provider.image_staging._attempt",
             "src.k8s_infrastructure_provider.cold_start._compat",
             "src.k8s_infrastructure_provider.cold_start._checks",
@@ -1452,6 +1486,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_minimal_preparation.py",
             "test_minimal_bootstrap.py",
             "test_minimal_staging.py",
+            "test_resource_peaks.py",
             "test_isolated_provider.py",
             "test_consumer_kind.py",
             "test_isolated_removal.py",
@@ -1663,6 +1698,13 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_provider/isolated/_state.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_owner.py",
             reviewed / "src/k8s_infrastructure_provider/isolated/_removal.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_compat.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_inventory.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_model.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_native.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_sampling.py",
+            reviewed / "src/k8s_infrastructure_provider/resource_peaks/_summary.py",
             reviewed / "src/k8s_infrastructure_provider/image_staging/_attempt.py",
             reviewed / "src/k8s_infrastructure_provider/image_staging/_catalog.py",
             reviewed / "src/k8s_infrastructure_provider/image_staging/_native.py",
@@ -1860,6 +1902,14 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/isolated/_owner.py",
                     "k8s_infrastructure_provider/isolated/_removal.py",
                     "k8s_infrastructure_provider/bounded_docker/__init__.py",
+                    "k8s_infrastructure_provider/resource_peaks/__init__.py",
+                    "k8s_infrastructure_provider/resource_peaks/_cli.py",
+                    "k8s_infrastructure_provider/resource_peaks/_compat.py",
+                    "k8s_infrastructure_provider/resource_peaks/_inventory.py",
+                    "k8s_infrastructure_provider/resource_peaks/_model.py",
+                    "k8s_infrastructure_provider/resource_peaks/_native.py",
+                    "k8s_infrastructure_provider/resource_peaks/_sampling.py",
+                    "k8s_infrastructure_provider/resource_peaks/_summary.py",
                     "k8s_infrastructure_provider/image_staging/__init__.py",
                     "k8s_infrastructure_provider/image_staging/_attempt.py",
                     "k8s_infrastructure_provider/image_staging/_catalog.py",
