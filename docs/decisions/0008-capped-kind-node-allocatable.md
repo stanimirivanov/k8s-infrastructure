@@ -76,7 +76,18 @@ envelope. Neither Docker's budget nor a host minimum establishes what the
 kubelet will report. The initial Node observation arrives too late to use
 as an input to its own first configuration.
 
-Reconsider only with matched pre-init and Node observations on approved
+The [asymmetric baseline](../node-capacity.md#asymmetric-baseline-refusal)
+matched the pre-init raw sample on both Nodes, yet foundation Pods requested
+950m on a control plane with a 750m corrected budget. Preflight correctly
+refused the shrink. Provider readiness cannot prevent earlier Kubernetes
+scheduling. The [live comparison](../node-capacity.md#live-comparison-and-decision)
+showed exact first allocatable with zero corrective restarts on both
+candidates. The equal pair passed scheduler qualification. On the asymmetric
+candidate the foundation used all 750m and the 20m positive control could
+not schedule. The equal result covers one machine configuration without a
+host reboot. No profile is selected for rollout.
+
+Reconsider only with repeatable pre-init and Node agreement on approved
 disposable targets, exact first allocatable before scheduling, unchanged
 Docker limits, scheduler proof and restart evidence. Do not select the
 candidate and silently repair it after a mismatch. Preserve the failed
