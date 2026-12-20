@@ -62,6 +62,8 @@ class PackageQualityTests(unittest.TestCase):
             (f"../{QUALIFICATION}/registered_audit/_projection", "pathlib"),
             (f"../{QUALIFICATION}/registered_audit/_witness", "subprocess"),
             ("assets/_workers", f"{PROVIDER}.configuration._validation"),
+            ("capacity/_foundation", "subprocess"),
+            ("assets/_workers", f"{PROVIDER}.capacity._foundation"),
             ("network/_resources", "subprocess"),
             ("assets/_workers", f"{PROVIDER}.network._operations"),
             (f"../{QUALIFICATION}/network/_fixtures", "socket"),

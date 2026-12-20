@@ -79,6 +79,8 @@ def check_exports(module, expected):
 import k8s_infrastructure_provider as provider
 import k8s_infrastructure_qualification as qualification
 from k8s_infrastructure_provider import cli, declarations, sources, registered, configuration
+from k8s_infrastructure_provider import capacity
+check_exports(capacity, {"foundation_pods"})
 check_exports(configuration, {"validate"})
 from k8s_infrastructure_provider import isolated
 from k8s_infrastructure_provider import network as cni
@@ -774,6 +776,21 @@ for module in (operations, render):
             assert unittest.TextTestRunner().run(suite).wasSuccessful()
 """
 
+CAPACITY_REPLAY = """
+import sys, unittest
+from unittest.mock import patch
+from k8s_infrastructure_provider import capacity as installed
+sys.path.insert(0, sys.argv.pop(1))
+from src.k8s_infrastructure_provider import capacity as selected
+from scripts import consumer_capacity as legacy
+from tests.test_node_capacity import CapacityExecutionTests
+assert legacy.foundation_pods is selected.foundation_pods is not installed.foundation_pods
+for api in (selected, installed):
+    with patch.object(legacy, "foundation_pods", api.foundation_pods):
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(CapacityExecutionTests)
+        assert unittest.TextTestRunner().run(suite).wasSuccessful()
+"""
+
 ISOLATED_REPLAY = """
 import sys, unittest
 from unittest.mock import patch
@@ -1011,6 +1028,9 @@ sys.path.insert(0, sys.argv[1])
 from importlib import import_module
 
 modules = ("scripts.capabilities.network.runtime", "scripts.capabilities.delegated_argo.qualification")
+if ".capacity." in sys.argv[2]:
+    from k8s_infrastructure_provider import capacity
+    modules = ("scripts.consumer_capacity",)
 if ".configuration." in sys.argv[2]:
     from k8s_infrastructure_provider import configuration
     modules = ("scripts.configuration_check",)
@@ -1252,6 +1272,7 @@ class InstallablePackageTests(unittest.TestCase):
             "test_database_provider.py",
             "test_registered_database.py",
             "test_configuration.py",
+            "test_node_capacity.py",
             "test_database_persistence.py",
             "test_database_entrypoints.py",
             "test_network_operations.py",
@@ -1263,6 +1284,7 @@ class InstallablePackageTests(unittest.TestCase):
             shutil.copyfile(ROOT / path, reviewed / path)
         for replay in (
             DELEGATED_REPLAY,
+            CAPACITY_REPLAY,
             CONFIGURATION_REPLAY,
             DATABASE_REPLAY,
             NETWORK_REPLAY,
@@ -1382,6 +1404,7 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
             reviewed / "src/k8s_infrastructure_qualification/registered_audit/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/network/_assets.py",
             reviewed / "src/k8s_infrastructure_provider/network/_cli.py",
+            reviewed / "src/k8s_infrastructure_provider/capacity/_foundation.py",
             reviewed / "src/k8s_infrastructure_provider/configuration/_validation.py",
             reviewed / "src/k8s_infrastructure_provider/network/_compat.py",
             reviewed / "src/k8s_infrastructure_provider/network/_operations.py",
@@ -1539,6 +1562,8 @@ assert json.loads(output.getvalue())["reason"] == "missing-prerequisite"
                     "k8s_infrastructure_provider/assets/_compat.py",
                     "k8s_infrastructure_provider/assets/_workers.py",
                     "k8s_infrastructure_provider/_objects.py",
+                    "k8s_infrastructure_provider/capacity/__init__.py",
+                    "k8s_infrastructure_provider/capacity/_foundation.py",
                     "k8s_infrastructure_provider/configuration/__init__.py",
                     "k8s_infrastructure_provider/configuration/_validation.py",
                     "k8s_infrastructure_provider/network/__init__.py",
