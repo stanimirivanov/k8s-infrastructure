@@ -119,6 +119,9 @@ capability, including work before its scheduled package migration.
    after the real import, argument and data boundaries under test. Report
    collected, passed and skipped cases separately. Keep tests for contracts
    until retirement is proven. Avoid unrelated suite rewrites.
+   Follow [test design](#test-design) in both test trees. Register new
+   [installed capability replays](harness.md#installed-package-checks)
+   alongside their fixtures.
 
 6. Treat each export as a contract. Identify its caller, required files,
    input and return guarantees, failure reasons and installation mode.
@@ -302,6 +305,26 @@ Tests are deterministic, isolated and independent of network, credentials,
 wall clock, locale, host paths and order unless one is the subject. Defect fixes
 SHOULD begin with a failing regression test. Never weaken assertions or extend
 timeouts without diagnosing the cause.
+
+### Test design
+
+- Tests in `tests/` and `harness/tests/` SHOULD each specify one observable
+  behavior through a public interface. Name what the system accepts, refuses
+  or recovers from. Parameterize equivalent cases. Explain when a private
+  boundary is the only way to prove a contract.
+- During review, identify which requirement would change each module.
+  Keep behavior, its fixtures and related assertions easy to find. Share
+  setup when it represents the same contract. Avoid dependencies on another
+  test's execution or mutable state. File size alone never blocks a change.
+- Substantial executable programs and structured test inputs MUST live in
+  reviewable fixture files. Run Python fixtures through Ruff and ty and
+  validate data with its native parser. Keep small examples inline when
+  seeing the literal input helps explain the assertion.
+- Use the [unit and integration selections](provider-coverage-qualification.md#offline-package-gate).
+  Keep units offline and independent of elapsed time. Exercise real local
+  process boundaries in integration tests. Record skips, runtime and any
+  inconsistent outcomes. Check risky behavior with branch evidence and
+  [targeted public API mutations](mutation-testing-qualification.md).
 
 ## Documentation and dependencies
 

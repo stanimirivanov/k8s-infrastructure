@@ -147,20 +147,25 @@ class ManualHarnessTests(HarnessCheckout):
         self.assertIn("harness/manifest.toml", result.stderr)
         self.assertIn("harness/README.md#repair-script-sprawl-violations", result.stderr)
 
-    def test_refactor_compares_non_runnable_logic_and_large_tests_to_the_base(self) -> None:
+    def test_sprawl_allows_behavior_regressions_regardless_of_module_size(self) -> None:
+        for directory in ("tests", "harness/tests"):
+            path = self.checkout / directory / "test_existing.py"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# existing\n" * 1000)
+        self.commit_fixture()
+        for directory in ("tests", "harness/tests"):
+            path = self.checkout / directory / "test_existing.py"
+            with path.open("a") as source:
+                source.write("def test_refuses_stale_identity(): pass\n")
+        result = self.harness("check", "script-sprawl")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refactor_compares_non_runnable_legacy_logic_to_the_base(self) -> None:
         legacy = self.checkout / "scripts/library.py"
         legacy.write_text("def existing():\n    return 1\n")
         tests = self.checkout / "tests"
         tests.mkdir()
-        large = tests / "test_large.py"
-        original = (
-            "# existing\n" * 1000 + "class A:\n    def test_existing(self): pass\nclass B: pass\n"
-        )
-        large.write_text(original)
         self.commit_fixture()
-        large.write_text(
-            original.replace("class B: pass", "class B:\n    def test_existing(self): pass")
-        )
         extra = self.checkout / "scripts/transport.py"
         extra.write_text("def fetch(): pass\n")
         legacy.write_text("def existing(): return 1\ndef probe(): pass\n")
@@ -168,13 +173,11 @@ class ManualHarnessTests(HarnessCheckout):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("library.py: legacy Python growth (probe)", result.stderr)
         self.assertIn("transport.py: legacy Python growth", result.stderr)
-        self.assertIn("test_large.py: put new tests", result.stderr)
 
         legacy.write_text("def existing():\n    check()\n    return 1\n")
         result = self.harness("check", "script-sprawl")
         self.assertIn("2 to 3 statements", result.stderr)
         extra.rename(self.checkout / "tests/test_transport.py")
-        large.write_text(original)
         legacy.write_text("from k8s_infrastructure_provider import existing\n")
         result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 0, result.stderr)

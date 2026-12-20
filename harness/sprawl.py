@@ -143,6 +143,7 @@ def _changed_sources(root: Path) -> dict[str, str]:
     if not base or base.startswith("-"):
         raise InventoryUnavailable("invalid REFACTOR_BASE")
     revision = _git_bytes(root, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip()
+    paths = ("scripts", "clusters")
     changes = _git_bytes(
         root,
         "diff",
@@ -154,13 +155,9 @@ def _changed_sources(root: Path) -> dict[str, str]:
         "--diff-filter=AMT",
         revision,
         "--",
-        "scripts",
-        "clusters",
-        "tests",
+        *paths,
     ).split(b"\0")
-    previous = dict.fromkeys(
-        _git_paths(root, "--others", "--exclude-standard", "--", "scripts", "clusters", "tests"), ""
-    )
+    previous = dict.fromkeys(_git_paths(root, "--others", "--exclude-standard", "--", *paths), "")
     if changes.pop() or len(changes) % 2:
         raise InventoryUnavailable("Git diff returned an incomplete path record")
     for header, path in zip(changes[::2], changes[1::2], strict=True):
@@ -223,13 +220,6 @@ def _migration_findings(root: Path, changes: dict[str, str]) -> list[tuple[str, 
         if not path.is_file():
             continue
         before = _git_bytes(root, "cat-file", "blob", blob) if blob else b""
-        if name.startswith("tests/"):
-            if len(before.splitlines()) < 1000:
-                continue
-            added = _implementation(path.read_bytes())[0] - _implementation(before)[0]
-            if any(item.rsplit(".", 1)[-1].startswith("test_") for item in added):
-                findings.append((name, "put new tests in a focused sibling module"))
-            continue
         old, size = _implementation(before)
         new, current = _implementation(path.read_bytes())
         if not blob or new - old or current > size:
@@ -455,6 +445,10 @@ class Surface:
         self.entries = set(compatibility).union(
             *(inventory[k] for k in ("python", "executable", "make", "just"))
         )
+        self.fixtures = {
+            path for path in inventory["python"] if path.startswith("harness/tests/fixtures/")
+        }
+        self.entries -= self.fixtures
         self.routes: dict[str, str] = {}
         self.inventory = inventory
         self.findings: list[tuple[str, str]] = []
@@ -468,6 +462,8 @@ class Surface:
         """Record one regular checkout or archived file."""
         if name in self.entries:
             self.counts["entries"] += 1
+        if name in self.fixtures:
+            self.counts["test_fixtures"] += 1
         self.findings.extend(
             (name, reason) for reason in _task_findings(path, name, self.inventory, self.counts)
         )
@@ -529,6 +525,7 @@ class Surface:
             key: self.counts[key]
             for key in (
                 "entries",
+                "test_fixtures",
                 "make_targets",
                 "make_aliases",
                 "just_recipes",
