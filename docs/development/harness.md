@@ -493,6 +493,13 @@ Keep shared [input staging](../../harness/tests/installation/fixtures.py),
 4. Run `uv run --locked --offline --no-sync pytest -q harness/tests/test_installation_inventory.py`
    for the omission cases, then run `make package-check` for both installations.
 
+The [minimal network replay](../../tests/test_minimal_network_run.py)
+uses the same local Helm chart as the shared Cilium render tests. Run it
+through the staged checkout and installed packages. A changed CRI reference,
+oversized render, missing controller, interrupted rollout or failed TLS check
+must leave the appropriate private checkpoint without claiming acceptance.
+Simulated Kubernetes observations cannot qualify a live target.
+
 ### Test dependencies and complexity
 
 `make check` runs the checkout import contracts with

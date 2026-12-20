@@ -103,6 +103,14 @@ separate input to this gate. The default neutral origin is
 
 ## Startup and evidence
 
+The [installed provider](../src/k8s_infrastructure_provider/minimal_network/__init__.py)
+uses the common Helm render and its resource ledger. Controller readiness
+allows the [qualification runner](../src/k8s_infrastructure_qualification/network/__init__.py)
+to start the probes. It records allowed and denied traffic separately from
+TLS routing. Only a final check of the same Pods, node lifetimes, budgets,
+host and source can set `installedNetworkQualified` to true.
+`installedAcceptance` stays false.
+
 The agent runs on both nodes. Its target is 100m/256Mi requested and 1000m/512Mi
 limited. Its five serial initializers fully request their individual limits;
 four use 512Mi and the upstream CNI binary installer keeps its 1024Mi ceiling.
@@ -146,7 +154,10 @@ Review the receipt's `lastCompletedPhase` and allowlisted `failure`. At image
 admission, verify that each exact digest is staged on the assigned node. At
 foundation or startup admission, inspect actual Pod placement, effective
 resources, cgroup peaks and container status. At the traffic stage, inspect both
-positive controls as well as denied-path results. Use the exact context and
+positive controls as well as denied-path results. If TLS fails after traffic,
+`lastCompletedPhase` remains `allowed-denied-traffic`. Check the hostname,
+listener and certificate against the original request. After an interruption,
+preserve even an empty reserved receipt. Never delete it to retry. Use the exact context and
 private kubeconfig when separately authorized to inspect the cluster. Keep raw
 provider output and the kubeconfig in private storage. Make resource or network
 changes through reviewed source and use a new cold target for requalification.

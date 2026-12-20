@@ -62,7 +62,11 @@ class AssetEvidenceTests(unittest.TestCase):
     def check_receipt(self, root, report, fields):
         request = root / "request.json"
         request.write_text("{}")
-        receipt = root / "receipt.json"
+        target = network.Target(
+            "qual-neutral", "local-engine", root, network.MINIMAL_PROFILE, 18443
+        )
+        target.directory.mkdir(mode=0o700)
+        receipt = target.directory / f"{target.name}.network-qualification.json"
         prior = dict.fromkeys(
             ("artifactDigest", "sourceProvenance", "nodeImage", "toolVersions", "networkAdmission"),
             {},
@@ -86,13 +90,13 @@ class AssetEvidenceTests(unittest.TestCase):
 
         output = io.StringIO()
         with (
-            patch.object(network.minimal_bootstrap, "network_operation"),
-            patch.object(network.minimal_bootstrap, "network_bootstrap", return_value=(prior, [])),
-            patch.object(network, "reserve_receipt", return_value=receipt),
-            patch.object(network, "identity", return_value={}),
-            patch.object(network.runtime, "incarnation", return_value="offline"),
+            patch.object(network.provider.bootstrap, "network_operation"),
+            patch.object(network.provider.bootstrap, "network_bootstrap", return_value=(prior, [])),
+            patch.object(
+                network.provider.network.lifecycle.runtime, "incarnation", return_value="offline"
+            ),
             patch.object(network.host_observation, "mem_available", return_value=0),
-            patch.object(network, "run_qualification", side_effect=fail_assets),
+            patch.object(network.operations, "run_qualification", side_effect=fail_assets),
             redirect_stdout(output),
         ):
             code = cli.main(

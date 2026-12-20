@@ -76,6 +76,8 @@ def stage_checkout(reviewed: Path) -> None:
         shutil.copyfile(ROOT / path, reviewed / path)
     for name in (
         "fixtures/asset_http.py",
+        "fixtures/network_chart.py",
+        "fixtures/minimal_network.py",
         "fixtures/argo-workflows.yaml",
         "test_perfeng_discovery.py",
         "test_iac_pilot.py",
@@ -122,6 +124,7 @@ def stage_checkout(reviewed: Path) -> None:
         "test_database_entrypoints.py",
         "test_network_operations.py",
         "test_network_render.py",
+        "test_minimal_network_run.py",
         "test_network_entrypoints.py",
     ):
         path = Path("tests") / name

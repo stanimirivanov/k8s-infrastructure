@@ -49,6 +49,10 @@ if __name__ == "__main__":
         import_module("k8s_infrastructure_provider.network")
         import_module("k8s_infrastructure_qualification.network")
         modules = ("scripts.network",)
+    if ".minimal_network." in sys.argv[2] or sys.argv[2].endswith(".network._minimal"):
+        import_module("k8s_infrastructure_provider.minimal_network")
+        import_module("k8s_infrastructure_qualification.network")
+        modules = ("scripts.minimal_network",)
     if ".isolated." in sys.argv[2]:
         import_module("k8s_infrastructure_provider.isolated")
         modules = ("scripts.consumer_kind",)
@@ -106,6 +110,7 @@ if __name__ == "__main__":
                 "src.k8s_infrastructure_provider.delegated_argo._compat",
                 "src.k8s_infrastructure_provider.database._compat",
                 "src.k8s_infrastructure_provider.network._compat",
+                "src.k8s_infrastructure_provider.minimal_network._compat",
                 "src.k8s_infrastructure_provider.network._resources",
                 "src.k8s_infrastructure_qualification.network._fixtures",
                 "src.k8s_infrastructure_qualification.network._tls",

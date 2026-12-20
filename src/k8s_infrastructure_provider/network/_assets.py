@@ -156,6 +156,13 @@ class Assets(_Selection):
         **options: Unpack[_RenderOptions],
     ) -> tuple[list[Document], list[Document]]:
         """Use upstream Helm templates; no custom operator or Helm release Secret state."""
+        shared, documents, _ = self.render_accounted(target, chart, crds, **options)
+        return shared, documents
+
+    def render_accounted(
+        self, target: Target, chart: bytes, crds: list[Document], **options: Unpack[_RenderOptions]
+    ) -> tuple[list[Document], list[Document], Document]:
+        """Return the exact minimal-demo ledger checked during rendering."""
         release = options.get("release")
         release = self.selection() if release is None else release
         gateway_node_labels = options.get("gateway_node_labels")
@@ -179,9 +186,12 @@ class Assets(_Selection):
         if target.profile == MINIMAL_PROFILE:
             network_resources.configure(target, network_resources.controllers(documents))
         validate_rendered(documents, images, minimal=target.profile == MINIMAL_PROFILE)
+        bounds = {}
         if target.profile == MINIMAL_PROFILE:
-            network_resources.rendered_bounds_with_envelopes(self.envelopes(target), documents)
-        return shared, documents
+            bounds = network_resources.rendered_bounds_with_envelopes(
+                self.envelopes(target), documents
+            )
+        return shared, documents, bounds
 
     def download_worker(self, path: Path) -> None:
         """Exchange the bounded download through the parent-owned private directory."""

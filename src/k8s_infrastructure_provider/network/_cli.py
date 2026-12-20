@@ -91,7 +91,7 @@ class Command:
         with tempfile.TemporaryDirectory(prefix="network-assets-") as directory:
             for profile in (*NETWORK_PROFILES, MINIMAL_PROFILE):
                 target = Target("qual-validation", "local-engine", Path(directory), profile, 18443)
-                shared, documents = self.network.assets.render(target, *assets)
+                shared, documents, bounds = self.network.assets.render_accounted(target, *assets)
                 if profile == MINIMAL_PROFILE:
                     minimal_images = resources.required_images(
                         resources.controllers(documents), self.workloads(target)
@@ -101,10 +101,7 @@ class Command:
                         json.dumps(
                             {
                                 "minimalDemoRequiredImages": minimal_images,
-                                "minimalDemoResourceEnvelope": resources.rendered_bounds_with_envelopes(
-                                    self.network.lifecycle.profiles.scheduler_envelopes(target),
-                                    documents,
-                                ),
+                                "minimalDemoResourceEnvelope": bounds,
                             },
                             sort_keys=True,
                         )

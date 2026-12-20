@@ -145,8 +145,27 @@ are tied to these callers.
   Its `compat` bindings serve the Argo cycle's historical receipt and live
   identity checks. Retire them after the Argo migration (#291) and pinned command
   replay (#305).
-- `network.py` forwards shared image operations and the disk floor until
-  network qualification (#288) consumes the provider directly.
+
+### Minimal-demo network qualification
+
+[MinimalNetwork](../../src/k8s_infrastructure_provider/minimal_network/__init__.py)
+uses the selected bootstrap, its `HostMonitor` and the staged image reader.
+`NetworkRun` carries the target, original node journals and receipt through
+one locked attempt. Each completed phase updates that private receipt.
+Helm renders once and returns the checked resource ledger. Kubernetes rollout
+status alone cannot prove the original initializer image IDs, node peaks or
+traffic outcomes. The provider checks those identities across startup and
+returns a bounded installation. The
+[MinimalQualification runner](../../src/k8s_infrastructure_qualification/network/__init__.py)
+uses the same traffic and TLS probes as isolated networking. The existing
+[preview, execution and recovery steps](../minimal-network.md) still apply.
+
+The [checkout adapter](../../scripts/providers/local_kind/minimal_demo/network.py)
+binds the deferred `scripts.network qualify` route. Database and delegation
+still use the inventory, image and receipt operations. Keep the compatibility
+imports until those callers use the installed packages and the #305 archive
+and wheel review confirms removal is safe. The old `scripts.minimal_network`
+path remains an alias for the same objects.
 
 ### Bounded resource peaks
 
