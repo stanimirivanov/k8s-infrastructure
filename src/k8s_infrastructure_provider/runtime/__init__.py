@@ -2,7 +2,7 @@
 
 from .. import records  # noqa: TID252  Preserve the selected journal codec.
 from ._diagnostics import CommandFailure, Failure, IdentityMismatch, evidence, phase
-from ._processes import checked_output, terminate
+from ._processes import OutputLimitExceeded, checked_output, terminate
 from ._runner import CommandRunner, kubectl_denial
 
 __all__ = [
@@ -12,6 +12,7 @@ __all__ = [
     "CommandFailure",
     "Failure",
     "IdentityMismatch",
+    "OutputLimitExceeded",
     "checked_output",
     "evidence",
     "phase",

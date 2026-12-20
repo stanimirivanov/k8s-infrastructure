@@ -111,7 +111,7 @@ The four adapters under `scripts/providers/local_kind/minimal_demo/` remain
 for the following callers.
 
 - `bootstrap.py` binds the checkout lifecycle and the deferred image staging
-  operation. Peak measurements (#287) and network continuation (#288)
+  operation. Packaged peak measurements and network continuation (#288)
   still read the cold receipt and verify the original node lifetimes.
 - `preparation.py` supplies private selection and store checks to the Argo
   cycle. Remove these aliases when its worker uses the package directly.
@@ -143,10 +143,34 @@ are tied to these callers.
   and database render checks. Remove it once all four use the package directly.
 - `image_staging.py` connects the bootstrap command to the operation deadline.
   Its `compat` bindings serve the Argo cycle's historical receipt and live
-  identity checks. Retire them after the peak and Argo migrations (#287, #291)
-  and pinned command replay (#305).
+  identity checks. Retire them after the Argo migration (#291) and pinned command
+  replay (#305).
 - `network.py` forwards shared image operations and the disk floor until
   network qualification (#288) consumes the provider directly.
+
+### Bounded resource peaks
+
+The [peak provider](../../src/k8s_infrastructure_provider/resource_peaks/__init__.py)
+owns one foreground sampling window. `Command` previews offline or confirms
+an exact disposable target and writes private JSONL. `Sampler` binds the
+original cold admission, samples within the deadline and rechecks identity.
+`summarize` derives evidence without I/O. Argo owns its acceptance decision.
+No collector service or additional operator step is required.
+
+- `scripts.resource_peaks` and the minimal-demo `resource_peaks.py` adapter
+  serve the [operator command](../minimal-resource-peaks.md), the Argo cycle
+  child, receipt verification and the staging deadline. The adapters bind
+  one selected provider. Retire the Argo bindings after #291 and the command
+  after all pinned archive callers pass replacement replay (#305).
+- `scripts.peak_observation` and the minimal-demo `peak_observation.py`
+  adapter retain attempt projection and limits for Argo until its inventory
+  and evidence readers use the package and pinned imports retire (#305).
+
+The shared runtime bounds kubectl output and terminates the owned process
+group. Only the anonymous configuration descriptor is inherited. A node
+directory is held open for its counter and Pod scope reads. A changed
+lifetime invalidates the frame even when counters are missing. Preserve the
+private receipt prefix and check the original target before a new window.
 
 ### Isolated kind consumer compatibility
 

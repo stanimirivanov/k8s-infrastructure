@@ -341,7 +341,7 @@ class Bootstrap:
         ):
             raise ValueError("Cold-bootstrap node journals changed")
         self.check_allocatable(receipt["allocatable"], target, owner["incarnation"])
-        current, cgroups = self._node_metrics(target, journals)
+        current, cgroups = self.node_observations(target, journals)
         if any(
             current[name][field] != receipt["kernelEvidence"][name][field]
             for name in current
@@ -439,11 +439,12 @@ class Bootstrap:
 
     def node_metrics(self, target: Target, journals: list[Document]) -> Document:
         """Resolve lifetime evidence only for the original journaled instances."""
-        return self._node_metrics(target, journals)[0]
+        return self.node_observations(target, journals)[0]
 
-    def _node_metrics(
+    def node_observations(
         self, target: Target, journals: list[Document]
     ) -> tuple[Document, dict[str, Path]]:
+        """Return verified node lifetimes and their exact cgroup paths for peak collection."""
         result = {}
         cgroups = {}
         for journal in journals:
