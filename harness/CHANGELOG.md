@@ -10,17 +10,17 @@
 
 - Reserved separate staging, watchdog, cancellation and log publication
   time for kind planning, supply chain and release assets. The inventory
-  rejects insufficient [hosted budgets](../docs/development/harness.md#hosted-verification-time-budgets).
+  rejects insufficient [hosted budgets](../docs/development/ci-recovery.md#hosted-verification-time-budgets).
   The local watchdogs and two lifecycle workers are unchanged.
 
 ## Provider Python coverage qualification
 
-- Recorded the [provider-only coverage baseline](../docs/development/provider-coverage-qualification.md)
+- Recorded the [provider-only coverage baseline](../docs/evaluations/coverage.md)
   and the effect of the dedicated fixtures for advisory use.
 
 ## Offline secrets scanner qualification
 
-- Recorded [synthetic Gitleaks results](../docs/development/secrets-qualification.md)
+- Recorded [synthetic Gitleaks results](../docs/evaluations/secrets.md)
   and kept the candidate advisory after observing misses, a false positive,
   and a scan error that returned success.
 

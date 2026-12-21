@@ -9,13 +9,20 @@
 - Read [the capability contract](architecture/substrate-capability.md) when
   changing the boundary with a consumer.
 
+## Contributor guides
+
+- [Development map](development/README.md) for testing, capability APIs and CI recovery.
+- [Report a vulnerability privately](../SECURITY.md#reporting-a-vulnerability).
+- [Security and cost](development/engineering-standards.md#security-networking-and-cost),
+  [publisher keys](development/dependency-policy.md#review-or-rotate-a-release-key)
+  and [supply-chain response](development/dependency-policy.md#supply-chain-response).
+- [Evaluation index](evaluations/README.md) for historical results and limitations.
+- [Architecture decisions](decisions/README.md) and imported [kind](migrations/local-kind-history-import.md) and [Argo CD](migrations/argocd-history-import.md) history.
+
+## Operator runbooks
+
 | Task | Read first |
 |:--|:--|
-| Contributing or reporting completion | [CONTRIBUTING.md](../CONTRIBUTING.md) |
-| Running or extending checks | [Harness](development/harness.md) |
-| Refactoring provider Python modules | [Scripts refactor decisions](development/scripts-refactor.md) |
-| Running optional mutation tests | [Mutation testing and qualification](development/mutation-testing-qualification.md) |
-| Adding or upgrading dependencies | [Dependency policy](development/dependency-policy.md) |
 | Changing infrastructure code or target safety | [Engineering standards](development/engineering-standards.md) |
 | Hand off local addons, credentials and recovery | [Local handoff](architecture/substrate-capability.md#local-handoff) |
 | Changing the substrate/consumer handoff | [Capability contract](architecture/substrate-capability.md) and [ADR index](decisions/README.md) |
@@ -47,8 +54,6 @@
 | Argo Workflows installation | [Local Argo Workflows guide](local-argo-workflows.md), [ADR 0003](decisions/0003-install-namespaced-argo-workflows.md) |
 | Resource Metrics API or kubelet serving certificates | [Verified resource metrics](resource-metrics.md), [ADR-0002](decisions/0002-verified-resource-metrics.md) |
 | Optional shared registry checks for tenant B | [Private GHCR qualification, evidence and recovery](private-ghcr-qualification.md) |
-| Why the local review pilot was retired | [Model review evaluation](evaluations/model-review.md) |
-| Reviewing imported history | [Local-kind](migrations/local-kind-history-import.md) and [Argo CD](migrations/argocd-history-import.md) migration records |
 
 This map routes readers to technical guidance. [AGENTS.md](../AGENTS.md) selects
 the installed Matt Pocock workflow; [CONTRIBUTING.md](../CONTRIBUTING.md) owns

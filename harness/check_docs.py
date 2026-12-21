@@ -90,11 +90,7 @@ def markdown_files(root: Path) -> list[Path]:
 
 def runbook_fences(name: str, text: str) -> list[ShellFence]:
     """Apply the same historical boundaries to inventory and command checks."""
-    archived = name in {
-        "docs/local-kind-opentofu.md",
-        "docs/development/provider-coverage-qualification.md",
-        "docs/development/mutation-testing-qualification.md",
-    }
+    archived = name == "docs/local-kind-opentofu.md"
     default = ShellFenceRole.ARCHIVED if archived else ShellFenceRole.OPERATION
     return shell_fences(text, default_role=default)
 

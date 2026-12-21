@@ -1,55 +1,10 @@
-# Optional mutation testing
+# Mutation experiments
 
 ## TL;DR
 
-- Run this check explicitly for Kubernetes object rules and Job evidence.
-  It is independent of bootstrap, preview, PR checks and normal verification.
-- Require a complete, nonempty run with at least 90% killed. The sample
-  killed 204 of 216 mutants in 4.65 seconds with two workers.
-- Keep generated code in pytest's private temporary directory. Never run
-  `mutmut apply` on the checkout.
-
-## Local replay
-
-From the repository root on Linux with Python 3.12 and uv 0.12.5, stage
-the locked mutation group once with registry access. Then run the second
-command offline. Neither command installs the project or updates its
-development environment.
-
-```sh operation
-uv run --isolated --locked --only-group mutation python -I -m mutmut --version
-uv run --isolated --locked --offline --only-group mutation python -B -m pytest -o addopts= -p no:cacheprovider -q -s harness/tests/mutation.py
-```
-
-The [pytest replay](../../harness/tests/mutation.py) stages the source,
-project configuration and only the [public API cases](../../harness/mutation_cases.py)
-as `tests/mutation_cases.py` in a fresh directory. It clears inherited
-credentials and plugin settings for Mutmut, disables pytest sockets and
-uses a private home. The explicit pytest options avoid loading the
-checkout's discovery plugin in that temporary project. No cluster, external
-program fixtures or integration suite are needed. Mutmut runs with
-`--max-children 2` and a 90-second deadline. Each report command also
-has a 90-second deadline.
-
-The [selection](../../pyproject.toml) mutates every generated case in
-`k8s_infrastructure_provider/_objects.py` and
-`k8s_infrastructure_qualification/_jobs.py` through the public package
-exports. It excludes other modules, adapters, launchers and live operations.
-There are no equivalent-mutant waivers or coverage filters. The denominator
-is Mutmut's full `total` across both files. Survivors, unmatched tests and
-skips all count against the score. Timeouts, suspicious outcomes, crashes,
-interruptions, incomplete counts and empty selections fail regardless of
-score. The check compares integer counts before rounding.
-
-## Investigate a failure
-
-Read the printed replay directory and mutant names. While that directory
-is retained, inspect `mutants/mutmut-cicd-stats.json` there. For a diff,
-run `uv run --isolated --locked --offline --only-group mutation mutmut show NAME`
-from that directory, replacing `NAME` with a reported identifier. Improve
-the public cases and repeat the original offline command in a fresh
-directory. Restage the tools if the cache is missing. A failed baseline
-or unavailable report provides no passing score.
+- The [optional replay](../development/mutation-testing.md) enforces its score only when selected.
+- The two-module result was recorded on 2026-12-17 in `7f23bc8`.
+- The earlier function trial was recorded on 2026-11-30 in `3825dee`. Its recommendation applies only to that trial.
 
 ## Qualification for #269
 
@@ -125,7 +80,7 @@ only_mutate = ["harness/check_docs.py"]
 pytest_add_cli_args_test_selection = ["harness/tests/test_check_docs.py"]
 ```
 
-```sh
+```sh archived
 python -m pytest -q harness/tests/test_check_docs.py
 /usr/bin/time -f 'wall_seconds=%e' timeout --kill-after=5s 90s \
   mutmut run --max-children 2 \
@@ -146,7 +101,7 @@ pytest_add_cli_args = ["-k", "CapacityPolicyTests"]
 pytest_add_cli_args_test_selection = ["tests/test_node_capacity.py"]
 ```
 
-```sh
+```sh archived
 python -m pytest -q tests/test_node_capacity.py -k CapacityPolicyTests
 /usr/bin/time -f 'wall_seconds=%e' timeout --kill-after=5s 90s \
   mutmut run --max-children 2 \
@@ -195,5 +150,5 @@ survivor may be equivalent, incidental to the supported contract, or a
 genuine test gap. Subprocess-based checks, module-level changes and
 cross-file effects need separate coverage. If a trial runs long or its
 mutation scope cannot be determined, stop the trial and use the existing
-[PR quality checks](harness.md#pr-quality-verification). A blocking score
+[PR quality checks](../development/harness.md#pr-quality-verification). A blocking score
 needs hosted runtime data and reviewed classifications across more changes.
