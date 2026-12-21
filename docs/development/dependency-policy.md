@@ -273,29 +273,32 @@ Preview commands do not call the advisory service.
    Keep the default hashes. Include runtime, TLS, registered declarations, host admission,
    build, development, audit and mutation dependencies. Omit only this
    project. An empty or failed export stops the check.
-2. Run locked pip-audit 2.10.1 in an isolated audit environment. The
-   development group includes the tools for offline tests. A cold runner
-   needs registry access to stage them. `--dry-run --require-hashes --disable-pip`
-   checks hash presence before filtering platform markers, without pip
-   resolution or advisory queries. The parser does not download and verify
-   artifact bytes. uv verifies artifacts against the lock at installation.
-   The [export test](../../harness/tests/test_supply_chain.py) compares
-   release pins and SHA-256 hashes with the lock.
+2. Make runs `python -m harness check-export` on the successful export
+   in an isolated locked audit environment. The
+   [MIT parser](https://pypi.org/project/pip-requirements-parser/32.0.1/)
+   previously shipped through pip-audit. Use its public requirements API
+   directly. It handles continuations, options and markers. The
+   [harness](../../harness/locked_export.py) compares each release and its
+   complete SHA-256 list with the lock, including inactive platform pins.
+   It rejects conflicting active versions, missing hashes and incomplete
+   exports. Installation still verifies downloaded bytes.
+   Keep the parser restricted to generated uv output. Its release cadence
+   is slow. Recheck compatibility on uv or Python changes using the
+   [export tests](../../harness/tests/test_supply_chain.py). Cold setup
+   needs registry access unless the audit group is staged.
 3. `uv audit --locked` is the sole advisory scan. Missing OSV evidence
    is incomplete. A finding rejects the change. See the
    [harness diagnostics](harness.md#supply-chain-verification).
 
 ### Audit recovery
 
-The [audit comparison](../evaluations/dependencies.md#python-audit-comparison)
-documents the difference between hashed export validation and advisory coverage.
-Review the dependency closure with `uv tree --locked --only-group audit`
-when refreshing the lock.
-
-To roll back, restore the previous Make target, dependency groups, lock
-and matching harness checks together from `44bd738`. Run `make bootstrap`
-and `make supply-chain` again. This retains the uv advisory scan and
-removes the export preflight. Requalify before changing scanners.
+The [parser comparison](../evaluations/dependencies.md#locked-export-parser-comparison)
+records installation costs, marker handling and advisory coverage.
+Review the closure with `uv tree --locked --only-group audit` on refresh.
+For rollback restore the previous Make target, audit group, lock and
+matching harness code and tests together from `831da59`. Repeat
+`make bootstrap`, `make verify` and `make supply-chain`. That revision
+checks hash presence but cannot detect swapped hashes during preflight.
 
 Findings are assessed for affected version, reachability,
 available fix, and operational exposure. Exceptions require an owner, scope,

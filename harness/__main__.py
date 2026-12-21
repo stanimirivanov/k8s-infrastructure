@@ -35,6 +35,17 @@ def _stage(root: Path, manifest: dict, stage: str) -> int:
     return status
 
 
+def _metadata_errors(root: Path, manifest: dict, command: str) -> list[str]:
+    checks = manifest.get("checks", {})
+    compatibility = manifest.get("compatibility", {})
+    errors = check_metadata_errors(checks)
+    if not errors and command in {"check", "lint", "stage"}:
+        errors = compatibility_errors(checks, compatibility)
+    if not errors and command == "lint":
+        errors = manifest_errors(root, manifest)
+    return errors
+
+
 def main() -> int:
     """Run a harness command using the process arguments.
 
@@ -50,6 +61,7 @@ def main() -> int:
     commands.add_parser(
         "adapters", help="report current compatibility routes and pinned callers as JSON"
     )
+    commands.add_parser("check-export", help="compare a full uv export on stdin with uv.lock")
     commands.add_parser("doctor", help="check the local toolchain before bootstrap")
     commands.add_parser("list", help="list registered checks and their stages")
     explain = commands.add_parser("explain", help="describe a check without running it")
@@ -75,6 +87,10 @@ def main() -> int:
         help="override the default download limit for kind, kubectl or baseline-argocd",
     )
     args = parser.parse_args()
+    if args.command == "check-export":
+        from .locked_export import check_export
+
+        return check_export(MANIFEST.parents[1] / "uv.lock")
     if args.command == "doctor":
         from .doctor import run_doctor
 
@@ -93,13 +109,8 @@ def main() -> int:
         return _manifest_failure([str(error)])
 
     checks = manifest.get("checks", {})
-    compatibility = manifest.get("compatibility", {})
-    errors = check_metadata_errors(checks)
-    if not errors and args.command in {"check", "lint", "stage"}:
-        errors = compatibility_errors(checks, compatibility)
     root = MANIFEST.resolve().parents[1]
-    if not errors and args.command == "lint":
-        errors = manifest_errors(root, manifest)
+    errors = _metadata_errors(root, manifest, args.command)
     if errors:
         return _manifest_failure(errors)
     if args.command == "adapters":

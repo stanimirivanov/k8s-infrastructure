@@ -259,8 +259,11 @@ prerequisites in the [verification tiers](#verification-tiers) for an offline re
 The `supply-chain` job uses Python from `.python-version` and uv 0.12.5.
 `python -m harness check supply-chain` runs `make supply-chain` from the
 checkout root. Make checks the lock and the [hashed export](dependency-policy.md#locked-python-audit)
-before `uv audit --locked`. A failed export or pip-audit preflight stops
-the scan. A cold runner may need registry access for the audit group. The harness forwards native diagnostics and
+before `uv audit --locked`. The internal `python -m harness check-export`
+command reads generated requirements on standard input and compares all
+releases and artifact hashes with `uv.lock`. Failed or empty exports and
+comparison failures stop the scan. A cold runner may need registry access
+for the audit group. The harness forwards native diagnostics and
 preserves Make's exit status. If Make fails and uv is absent from `PATH`, the
 harness reports incomplete uv evidence alongside the native diagnostics. An
 OSV cache miss in offline mode, a failed OSV request, an OSV HTTP error, or an
