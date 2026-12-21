@@ -1,11 +1,10 @@
 """Bind the minimal-demo lifecycle fence to the reviewed renderer."""
 
-from importlib import import_module
-
 from src.k8s_infrastructure_provider import reference as reference
 from src.k8s_infrastructure_provider.assets import shared_argo_apis as shared_argo_apis
 from src.k8s_infrastructure_provider.delegated_argo import Delegation as Delegation
 from src.k8s_infrastructure_provider.delegated_argo import Renderer, compat
+from src.k8s_infrastructure_provider.minimal_argo import documents_for
 
 from .config import selection as selection
 
@@ -18,9 +17,5 @@ resource = compat.resource
 stamp = compat.stamp
 LABEL = compat.LABEL
 
-operations = Renderer(
-    lambda delegation: import_module(
-        "...providers.local_kind.minimal_demo.argo.fence", __package__
-    ).documents_for(delegation)
-)
+operations = Renderer(documents_for)
 render = operations.render

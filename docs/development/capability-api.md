@@ -8,6 +8,24 @@
 
 ## Controller and host interfaces
 
+### Minimal-demo Argo
+
+The [provider](../../src/k8s_infrastructure_provider/minimal_argo/__init__.py)
+exports `required_images()` for worker staging and `documents_for(delegation)`
+for the delegated renderer. `Fence` reads back the selected policies and
+probes admission. `Lifecycle.operate` binds one target, delegation, action
+and timeout to the checkout lock, Kubernetes client and private receipt.
+`Command.main(argv)` selects preview or confirmed execution and delegates
+measured cycles to the coordinator. It returns 1 for refused or incomplete
+operations. The `compat` namespace preserves historical checkout imports.
+
+The [qualification API](../../src/k8s_infrastructure_qualification/minimal_argo/__init__.py)
+uses `Evidence` to validate the private JSONL window and native counters.
+`Qualification.qualify` requires the same restored Pods and initializer
+identities before and after assessment. It refuses to overwrite different
+evidence for the same window. Neither a running controller nor a qualified
+window establishes installed acceptance. See the [operator procedure](../minimal-argo-lifecycle.md).
+
 ### Argo Workflows
 
 The [installed operator](../../src/k8s_infrastructure_provider/argo_workflows/__init__.py)

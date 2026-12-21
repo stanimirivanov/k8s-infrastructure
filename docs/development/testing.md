@@ -73,6 +73,16 @@ For registered changes use the [offline fixture gate](registered-kind-lifecycle.
 The [consumer archive gate](provider-consumer-pin-qualification.md#automated-offline-gate)
 runs in integration. Stage the reviewed Git objects before going offline.
 
+### Verify minimal-demo Argo
+
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_minimal_argo.py tests/test_minimal_argo_assets.py tests/test_minimal_argo_recovery.py tests/test_minimal_argo_evidence.py tests/test_minimal_argo_cycle.py tests/test_argo_overlays.py`.
+Use the staged kubectl for local Kustomize rendering. The fixtures
+interrupt scaling, replace controller UIDs, drift grants and repeat a
+completed restore. The [installation replay](../../harness/tests/fixtures/installation/replays/minimal_argo.py)
+runs the lifecycle, recovery, evidence and manifest suites against the selected checkout and
+each installed package during `make package-check`. The measured child
+remains a checkout-only test. These checks use no live cluster.
+
 ### Verify the Workflows pilot
 
 Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_workflows.py tests/test_workflows_provider.py tests/test_package_inputs.py`.

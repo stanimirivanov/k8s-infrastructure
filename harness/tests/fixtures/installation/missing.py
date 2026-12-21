@@ -37,6 +37,10 @@ if __name__ == "__main__":
         import_module("k8s_infrastructure_provider.delegated_argo")
         import_module("k8s_infrastructure_qualification.delegated_argo")
         modules = ("scripts.delegated_argo",)
+    if ".minimal_argo." in sys.argv[2]:
+        import_module("k8s_infrastructure_provider.minimal_argo")
+        import_module("k8s_infrastructure_qualification.minimal_argo")
+        modules = ("scripts.minimal_argo",)
     if ".database." in sys.argv[2]:
         import_module("k8s_infrastructure_provider.database")
         import_module("k8s_infrastructure_qualification.database")
@@ -111,6 +115,11 @@ if __name__ == "__main__":
             assert sys.argv[2] in {
                 "src.k8s_infrastructure_provider.capacity._policy",
                 "src.k8s_infrastructure_provider.isolated._compat",
+                "src.k8s_infrastructure_provider.minimal_argo._compat",
+                "src.k8s_infrastructure_provider.minimal_argo._fence",
+                "src.k8s_infrastructure_provider.minimal_argo._inventory",
+                "src.k8s_infrastructure_provider.minimal_argo._pods",
+                "src.k8s_infrastructure_provider.minimal_argo._receipts",
                 "src.k8s_infrastructure_provider.delegated_argo._compat",
                 "src.k8s_infrastructure_provider.database._compat",
                 "src.k8s_infrastructure_provider.minimal_database._controllers",

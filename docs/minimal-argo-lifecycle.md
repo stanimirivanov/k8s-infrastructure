@@ -87,6 +87,11 @@ kinds. The fully dormant `closed` mode permits reviewed GitOps corrections
 while Workflow creation stays closed. The `open` mode returns both scopes to
 their normal admission policies.
 
+The [packaged lifecycle](development/capability-api.md#minimal-demo-argo)
+uses the same command and v1 receipts. A package migration changes the
+reviewed source digest. Finish an interrupted transition with its original
+checkout and lock. Never edit the receipt to accept a new digest.
+
 ## Recovery
 
 Keep `<target>.argo-lifecycle.json` in the target's private `.local` directory.

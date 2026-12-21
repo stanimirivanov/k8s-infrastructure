@@ -18,6 +18,7 @@ class ReviewedCase(InstallationCase):
         stage_checkout(reviewed)
         arguments = {
             "configuration": [(NODE_IMAGE,)],
+            "minimal_argo": [("checkout",), ("installed",)],
             "transition": [("checkout",), ("installed",)],
         }
         for program in reviewed_programs():
