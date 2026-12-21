@@ -146,3 +146,62 @@ conditional pins, and reported no vulnerabilities or adverse project
 statuses. Keep uv for that broader scope. The pip-audit dry run's
 generic success text is suppressed to avoid presenting a parser check
 as advisory evidence.
+
+## Locked export parser comparison
+
+Recorded 2026-12-21 for [#407](https://github.com/stanimirivanov/k8s-infrastructure/issues/407)
+against `831da59`. Keep `uv audit --locked` as the sole advisory check.
+Use the same [MIT requirements parser](https://pypi.org/project/pip-requirements-parser/32.0.1/)
+directly in the [preflight](../../harness/locked_export.py). Removing the
+pip-audit CLI eliminates 19 third-party releases and 282 artifact hashes.
+The [earlier audit comparison](#python-audit-comparison) used a different lock.
+
+| Locked configuration | Third-party releases | SHA-256 hashes | Isolated audit installs | Cold / warm median |
+| --- | ---: | ---: | ---: | ---: |
+| No audit group (measurement only) | 52 | 952 | 0 | No setup |
+| pip-audit 2.10.1 | 73 | 1,238 | 29 | 573 / 51 ms |
+| pip-requirements-parser 32.0.1 | 54 | 956 | 3 | 169 / 22 ms |
+
+Measure in disposable copies with the same Python 3.12.14 and uv 0.12.5.
+For the control remove the audit group and its inclusion in dev, then
+run `uv lock --offline` with staged metadata. Count third-party lock
+records and their sdist and wheel hashes. The parser adds two releases
+and four hashes over the control. Its third installed package, packaging,
+already belonged to the wider lock.
+
+Time `uv sync --locked --only-group audit --no-install-project` with
+`UV_LINK_MODE=copy`, a fresh environment for each run and a new
+`UV_CACHE_DIR` for each pair. The first run used registry access and
+the second used the same cache offline. The medians above cover three
+pairs per implementation on Linux x86-64, excluding the advisory request.
+These are observations, not time limits.
+
+### Refusal and scope evidence
+
+Replay both full exports against both parsers. Use the base Makefile's
+isolated pip-audit invocation and the current Makefile's isolated
+`python -m harness check-export` with the matching lock in the working
+copy. Start with an empty cache and allow registry staging, then repeat
+the negative cases offline. See the [real export fixtures](../../harness/tests/test_supply_chain.py)
+and [Make and harness controls](../../harness/tests/test_cli.py).
+
+- Both accepted the complete exports and refused malformed input and a
+  missing hash on an active or Windows-only requirement. The old parser
+  alone accepted empty input, a partial export and hashes swapped between
+  releases. Both Make targets stop on empty or failed export. The new
+  comparison also rejects incomplete release sets and misplaced hashes.
+- The uv-only candidate, `uv pip install --python 3.12 --no-deps --dry-run --require-hashes --offline --target EMPTY -r EXPORT`,
+  rejected a missing active hash but accepted the unhashed Windows-only
+  line on Linux. It also needed cached metadata for a valid full export.
+  A platform-specific install simulation cannot check this universal export.
+- Both targets refused missing and stale locks. A cold connected
+  `make supply-chain` passed on each lock. The advisory scan covered
+  73 and 54 releases respectively, including colorama and pyyaml-ft,
+  with no known vulnerabilities or adverse statuses. After staging,
+  `UV_OFFLINE=1 python3 -m harness check supply-chain` passed each hash
+  check and reported missing OSV data as incomplete.
+- Clean locked offline sync with all groups and extras and no project
+  installed 71 and 52 packages respectively. A second sync with
+  `--check` required no changes. Comparing the decompressed contents of
+  both `uv build --offline --wheel` outputs found 225 identical members,
+  including dependency metadata. Neither audit tool enters the wheel.

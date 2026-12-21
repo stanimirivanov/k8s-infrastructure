@@ -150,7 +150,9 @@ inputs.
 
 Stage Make and uv 0.12.5 and run `make supply-chain` to reproduce the native
 diagnostics. For a failed [export preflight](../docs/development/dependency-policy.md#locked-python-audit),
-check the lock and audit tools before retrying. Never drop hash checks.
+check `uv lock --check` and `uv tree --locked --only-group audit`.
+Compare the full export with the lock, including inactive markers,
+before retrying. Never drop hash checks or repair drift by editing hashes.
 If uv cannot obtain or read the required OSV data, inspect the
 native diagnostic and rerun the check when advisory data is available. A
 missing Make executable or a ten-minute timeout also reports incomplete

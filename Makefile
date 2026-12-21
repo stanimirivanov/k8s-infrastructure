@@ -130,16 +130,11 @@ pr-event-check:
 verify: export UV_OFFLINE := 1
 verify: check test configuration-check metrics-check package-check
 
-# pip-audit prints a vulnerability verdict even in dry-run mode. Surface
-# only its errors and let uv report the single real advisory result.
 supply-chain:
 	uv lock --check
 	@pins=$$(uv export --locked --offline --all-groups --all-extras --no-emit-project --no-header --quiet) || exit 1; \
 	test -n "$$pins" || { echo "Empty locked export" >&2; exit 1; }; \
-	report=$$(printf '%s\n' "$$pins" | uv run --locked --isolated --only-group audit pip-audit \
-		--dry-run --require-hashes --disable-pip -r /dev/stdin 2>&1) || \
-		{ printf '%s\n' "$$report" >&2; exit 1; }; \
-	echo "Locked export hash preflight passed"
+	printf '%s\n' "$$pins" | uv run --locked --isolated --only-group audit python -m harness check-export
 	uv audit --locked
 
 validate: verify supply-chain

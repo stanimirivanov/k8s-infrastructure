@@ -244,6 +244,7 @@ class HarnessCommandTests(TestCase):
         *,
         lock_status: int = 0,
         export_status: int = 0,
+        empty_export: bool = False,
         hash_status: int = 0,
         audit_status: int = 0,
         audit_diagnostic: str = "",
@@ -259,13 +260,13 @@ class HarnessCommandTests(TestCase):
                 f"        sys.exit({lock_status})\n"
                 "    case ['export', '--locked', '--offline', '--all-groups', '--all-extras',\n"
                 "          '--no-emit-project', '--no-header', '--quiet']:\n"
-                "        print('reviewed pins')\n"
+                f"        if not {empty_export}: print('reviewed pins')\n"
                 f"        sys.exit({export_status})\n"
-                "    case ['run', '--locked', '--isolated', '--only-group', 'audit', 'pip-audit',\n"
-                "          '--dry-run', '--require-hashes', '--disable-pip', '-r', '/dev/stdin']:\n"
+                "    case ['run', '--locked', '--isolated', '--only-group', 'audit', 'python',\n"
+                "          '-m', 'harness', 'check-export']:\n"
                 "        assert sys.stdin.read() == 'reviewed pins\\n'\n"
                 f"        if {hash_status}: sys.exit('requirement does not contain a hash')\n"
-                "        print('No known vulnerabilities found', file=sys.stderr)\n"
+                "        print('Locked export hash preflight passed')\n"
                 "    case ['audit', '--locked']:\n"
                 "        print('native audit evidence')\n"
                 f"        print({audit_diagnostic!r}, file=sys.stderr)\n"
@@ -305,6 +306,12 @@ class HarnessCommandTests(TestCase):
         self.assertEqual(harness.returncode, native.returncode, harness.stderr)
         self.assertEqual(harness.stdout, native.stdout)
         self.assertEqual(harness.stderr, native.stderr)
+
+    def test_empty_export_stops_before_preflight_and_audit(self) -> None:
+        for result in self.run_supply_chain(empty_export=True):
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Empty locked export", result.stderr)
+            self.assertNotIn("native audit evidence", result.stdout)
 
     def test_partial_export_or_missing_hash_stops_before_advisory_access(self) -> None:
         for export_status, hash_status in ((1, 0), (0, 1)):
