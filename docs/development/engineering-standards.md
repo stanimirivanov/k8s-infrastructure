@@ -2,351 +2,368 @@
 
 ## TL;DR
 
-- Keep provider implementations explicit and share validation before
-  abstraction.
-- Separate offline validation, plan, apply, status and destroy.
-- Treat state, target identity, credentials, network exposure and cost as
-  security boundaries.
-- Preserve cluster and resource identities during extraction and migration.
-- Keep Argo CD installation separate from consumer Application ownership.
-- Test success, refusal, timeout, partial failure and recovery behavior.
+- Use this checkout for engineering requirements and the
+  [local check map](#required-verification) for evidence.
+- Keep provider choices explicit and consumer workload ownership separate.
+- Protect target identity, state, credentials, network exposure and cost.
+- Test observable behavior across supported routes, including refusal,
+  timeout, partial failure and recovery.
+- Record deviations using the [contribution policy](../../CONTRIBUTING.md#policy-language-and-sources-of-truth).
 
 ## Policy strength
 
-Normative terms use the meanings in
-[CONTRIBUTING.md](../../CONTRIBUTING.md#policy-language-and-sources-of-truth).
-MUST and MUST NOT are requirements; SHOULD and SHOULD NOT are strong defaults
-requiring a recorded reason to deviate; MAY is optional.
+[CONTRIBUTING.md](../../CONTRIBUTING.md#policy-language-and-sources-of-truth)
+defines the policy terms and exception process. This document states the
+engineering rules. The [harness guide](harness.md#verification-tiers)
+explains how to run and troubleshoot checks. A rule still applies when
+its evidence needs human review.
 
 ## Architecture and ownership
 
-Organize code around provider profiles and independently operable capabilities:
-substrate lifecycle, access delivery, Argo CD bootstrap, capability
-qualification, cost policy and recovery.
+Infrastructure owns substrate lifecycle and Argo CD installation.
+Consumers own Applications and workload desired state. Providers MUST keep
+networking, IAM, storage and Kubernetes choices visible. Backend selection,
+credentials and kubeconfig MUST remain operator-controlled and outside Git
+and consumer handoff documents.
 
-- Provider networking, IAM, storage and Kubernetes resources remain explicit.
-- Share parsing, validation and policy only when semantics are genuinely equal.
-- Do not hide provider choices behind a lowest-common-denominator module.
-- The infrastructure repository owns the substrate and Argo CD installation;
-  consumers own Applications and workload desired state.
-- State backend, credentials and kubeconfig are operator-controlled inputs, not
-  repository artifacts or consumer handoff documents.
-
-Use SOLID and patterns as reasoning tools, not quotas. Prefer composition,
-precise names, small validators and direct provider configuration over generic
-managers, inheritance hierarchies or speculative frameworks.
+Code SHOULD group independently operable capabilities by provider profile,
+including access delivery, qualification, cost policy and recovery. Share
+parsing, validation or policy only where semantics agree. Prefer composition,
+precise names and small validators. Contributors MAY use design patterns
+to explain a choice. Review the provider behavior a shared abstraction
+preserves and the decisions it might hide.
 
 ## Declarative cluster tree
 
-All providers MUST keep `clusters/` declarative. Store cluster profiles,
-Kubernetes resources, Kustomize overlays, values, schemas, release data,
-OpenTofu configuration and native plan tests, locks and checksums here.
-Container commands in probe Jobs describe workloads running in the cluster.
-Host programs, executable files, symlinks, task recipes, embedded host
-scripts, provisioners and external command data sources MUST stay outside
-the tree. Renaming a script to a data extension violates the same rule.
+All providers MUST keep `clusters/` declarative. It holds profiles, Kubernetes
+resources, Kustomize overlays, values, schemas, release data, OpenTofu
+configuration, native plan tests, locks and checksums. Container commands
+in probe Jobs describe in-cluster workloads. Host programs, executable files,
+links, task recipes, embedded host scripts, provisioners and external command
+data sources MUST stay outside this tree, regardless of filename.
 
-Use native OpenTofu, kubectl and Kustomize operations first. Put remaining
-host policy in the provider package, qualification verdicts in the
-qualification package and engineering checks in `harness/`. Use the
-[Python migration rules](#python-migration) for installed APIs and source
-binding. Put optional task dispatch outside `clusters/`. Do not recreate
-the removed implementation in `scripts/`, Just or runbook fences.
+Contributors SHOULD use native OpenTofu, kubectl and Kustomize operations
+first. Remaining host logic MUST follow the [Python migration](#python-migration)
+rules. Task dispatch MAY live outside `clusters/`. Removed implementations
+MUST NOT reappear in adapters, Just recipes or runbook fences.
 
 The [five frozen paths](../../harness/cluster_tree.py) under
-`clusters/local-kind/registered-kind/` serve existing direct and Just
-callers. Their contents must match the comparison base until retirement.
-The schema remains declarative input.
+`clusters/local-kind/registered-kind/` MUST match the reviewed base until
+retired. The schema remains declarative input.
 
-| Temporary exception | Exit condition in the [#248 queue](https://github.com/stanimirivanov/k8s-infrastructure/issues/248) |
+| Temporary exception | Retirement condition |
 | --- | --- |
-| `lib/registration.sh` | Remaining bootstrap, qualification and delegation callers hold FD 9. Retire their identity adapters by #326. |
-| `lib/plans.sh` | Only private directory setup, evidence, pending-operation guards, runtime cleanup and qualification adapters remain. Retire them with their callers by #326. |
-| `run.sh`, `adapter.just`, `mod.just` | #326 proves direct, alias, recipe and pinned caller parity, moves dispatch out and deletes remaining libraries. #327 removes the exception mechanism before #305. |
+| `lib/registration.sh` | Migrate the bootstrap, qualification and delegation identity callers while preserving the lock on file descriptor 9. |
+| `lib/plans.sh` | Migrate private directory setup, evidence, pending-operation guards, runtime cleanup and qualification callers. |
+| `run.sh`, `adapter.just`, `mod.just` | Prove direct, alias, recipe and pinned caller parity. Move dispatch out, delete both libraries and remove the exception mechanism before final archive and wheel review. |
 
-In each migration PR remove the replaced path and its inventory and guard
-entries together. If a staged migration such as #266 needs to change a
-surviving file, review that exact transition in the same PR. Bind any
-temporary allowance to the path, reviewed before and after bytes, caller,
-issue and removal condition. Test that another edit fails. Keep new policy
-out of the adapter. Never change the comparison base to hide a change.
+A migration MUST remove the retired path, guard and inventory entries
+together. Any temporary transition MUST bind the exact path, before and
+after bytes, caller, issue and removal condition in the same PR, with a
+test refusing another edit. Contributors MUST NOT change the comparison
+base to hide a change.
 
-Run the [base comparison](harness.md#verify-a-python-migration) and
-[registered gate](registered-kind-lifecycle.md#run-the-offline-gate) for
-registered changes. Preserve locks through final evidence, old plans,
-approvals, immutable revisions and receipt recovery. Report code deleted
-separately from code moved. A consumer pin change needs its owner's approval.
+Registered changes MUST pass the [base comparison](harness.md#verify-a-python-migration)
+and [registered gate](registered-kind-lifecycle.md#run-the-offline-gate).
+They MUST preserve locks through final evidence, old plans, approvals,
+immutable revisions and receipt recovery. Consumer pin changes MUST have
+the consumer owner's approval.
 
 ## Python migration
 
-For [#248](https://github.com/stanimirivanov/k8s-infrastructure/issues/248),
-use the [Deploy Python layout](https://github.com/stanimirivanov/perfeng-deploy/blob/838b6de33f16fd0a3149d808642481bf68f8a20a/pyproject.toml)
-as the reference. The following rules apply from the first change to a
-capability, including work before its scheduled package migration.
+These rules apply from the first capability change. The
+[Deploy layout](https://github.com/stanimirivanov/perfeng-deploy/blob/838b6de33f16fd0a3149d808642481bf68f8a20a/pyproject.toml)
+records the design's provenance. All applicable settings and checks are
+local. No Deploy clone, external issue or installed agent skill is needed
+to interpret them.
 
-1. Trace the public command, worker, imports, data, digest, failure handling
-   and existing tests. Identify what a supported Kubernetes operation,
-   standard library or locked dependency can remove. Explain any remaining
-   local policy. Compare the old and new operator steps and implementation.
-2. Keep reusable operations in `src/k8s_infrastructure_provider/` and evidence
-   checks in `src/k8s_infrastructure_qualification/`. Use typed public APIs.
-   Group related operations in a package such as
-   `k8s_infrastructure_provider.assets`. Name implementation files
-   `_module.py`. Re-export supported names in the owning `__init__.py`
-   and declare them in `__all__`. Keep the implementation in one place.
-   Callers outside the package, including legacy adapters, import from
-   the package. Only package internals and focused tests of private
-   boundaries may import private modules. Exercise public behavior
-   through the exports in both editable and wheel installs.
-   Keep tests, engineering checks and declarative assets in their own trees.
-   For example, reuse the public Job completion assertion in qualification.
-   Keep a provider operation independent of the qualification verdict.
-3. Reduce existing `scripts/` and cluster-side Python to compatibility
-   imports or dispatch for identified callers. No new helper modules,
-   subprocess supervision, parsing, retries or policy there. Moving the
-   download loop while leaving new worker control in a shim is incomplete.
-   Do not copy the same rule into both trees or add another file-specific
-   loader. Record the caller, reason and removal condition for each adapter.
-4. Bind the required package sources and data to the reviewed revision,
-   including archive selection and any affected digest. Prove a conflicting
-   installed copy cannot win and a missing reviewed file fails. Keep prior
-   pins executable. If source binding blocks the change, report the exact
-   dependency on [#266](https://github.com/stanimirivanov/k8s-infrastructure/issues/266)
-   before extending legacy code. Use [source selection](harness.md#source-selection-and-recovery)
-   and native package discovery. Keep checkout adapters out of wheels.
-5. Put new tests in focused modules. Exercise both public and compatibility
-   routes with the same success and refusal cases. Mock external effects
-   after the real import, argument and data boundaries under test. Report
-   collected, passed and skipped cases separately. Keep tests for contracts
-   until retirement is proven. Avoid unrelated suite rewrites.
-   Follow [test design](#test-design) in both test trees. Register new
-   [installed capability replays](harness.md#installed-package-checks)
-   alongside their fixtures.
+### Required boundaries
 
-6. Treat each export as a contract. Identify its caller, required files,
-   input and return guarantees, failure reasons and installation mode.
-   Expose operations that complete a caller's task. Keep protocol helpers,
-   constants and source inventories private unless a named compatibility
-   caller still needs them. Review additions against the explicit export
-   list in the package checks. Never derive that list from current imports.
-7. Keep capability policy together. Share mechanisms such as bounded HTTP,
-   document decoding and local rendering. Keep process adapters outside
-   pure validation. Give each limit one owner, qualify inventories by
-   capability and distinguish release declarations, individual artifacts,
-   verified bytes, decoded resources and rendered output.
-8. Validate declaration fields offline before external work. Run the same
-   valid and refused inputs through preview, installed operations and staged
-   adapters. Trap premature transfers and tool launches. Check limits below,
-   at and above the boundary, including the extra byte in a bounded read.
-   Test matching digests with invalid content separately from changed bytes
-   and missing publisher evidence. Exercise real worker exits and timeouts
-   through to safe receipts. Keep machine-readable reasons independent of
-   display text and exclude raw output from evidence.
+1. Contributors MUST trace the public command, worker, imports, inputs,
+   digests, failure handling and tests. Compare old and new operator steps.
+   Identify what Kubernetes, the standard library or a locked dependency
+   can replace. Explain each remaining provider rule.
+2. Reusable operations MUST live in `src/k8s_infrastructure_provider/`,
+   evidence checks in `src/k8s_infrastructure_qualification/` and engineering
+   checks in `harness/`. Provider operations MUST remain independent of
+   qualification verdicts. Keep policy together by capability. Share
+   mechanisms such as bounded HTTP, document decoding and local rendering.
+3. Packages MUST define typed operations in private `_module.py` files and
+   expose supported names through `__init__.py` and explicit `__all__`.
+   Callers MUST import through the package. Only package internals and
+   focused tests of private boundaries MAY import private modules.
+   Reviewers MUST check each export's caller, required files, inputs,
+   results, failures and installation mode against an independent list.
+   Helpers, constants and source inventories MUST stay private unless
+   a named compatibility caller needs them.
+4. Checkout adapters MUST be limited to forwarding imports and dispatch for
+   named callers. Record why each survives and when it can be removed.
+   Contributors MUST NOT add helpers, subprocess supervision, parsing,
+   retries, duplicate policy or file-specific loaders in `scripts/` or
+   cluster-side Python. Checkout adapters MUST stay out of wheels.
+5. The selected revision MUST supply all required code and data. Update
+   source inventories and digests together. Prove that missing reviewed
+   files fail, a conflicting installation cannot win and prior pins still
+   work. Report the exact [source selection](harness.md#source-selection-and-recovery)
+   blocker before considering any legacy extension.
+6. Each new package MUST declare exports, protect implementation imports
+   in `tool.importlinter.contracts` and add a forbidden import fixture.
+   Command dispatch MAY compose process adapters. Dependencies MUST flow
+   from dispatch to operations to policy. Offline policy MUST use injected
+   I/O and remain independent of native adapters. The installed `k8s-infrastructure`
+   command and corresponding checkout routes MUST pass equivalent success
+   and refusal tests.
 
-Run the [offline migration checks](harness.md#verify-a-python-migration).
-For each acceptance criterion provide a command, observed result and remaining
-limitation. Report deleted duplication separately from moved code. A smaller
-diff alone cannot establish equivalence.
+### Migration evidence
+
+A migration MUST exercise public exports in editable and wheel installs
+and compare supported compatibility routes with the same accepted and
+refused inputs. Test the actual import, argument and data boundaries
+before substituting external effects. Register [installed replays](harness.md#installed-package-checks)
+alongside their fixtures. Preserve contract tests until retirement is proven.
+
+Each limit MUST have one owner. Distinguish release declarations, artifacts,
+verified bytes, decoded resources and rendered output. Asset checks MUST
+reject invalid declarations offline before any transfer or native launch.
+Exercise values below, at and above each boundary, including the extra byte
+in a bounded read. Distinguish matching digests with invalid content from
+changed bytes and missing publisher evidence. Test worker exits and timeouts
+through to safe receipts. Machine-readable reasons MUST remain independent
+of display text and exclude raw output.
+
+PR evidence MUST map each acceptance criterion to a command, observed
+result and limitation. Report removed duplication separately from moved
+code. Use the [migration procedure](harness.md#verify-a-python-migration)
+and [test design rules](#test-design).
 
 ### Installed Python quality gate
 
-Run `make package-check` for the maintained packages and `make verify` for
-the full offline gate. Follow the [Deploy reference](https://github.com/stanimirivanov/perfeng-deploy/blob/838b6de33f16fd0a3149d808642481bf68f8a20a/pyproject.toml)
-for Python 3.12 strict mypy, Ruff preview rules and formatting, McCabe
-complexity at most 10, at most 30 statements and cognitive complexity at
-most 15 per function. Keep this repository's 100-column formatter and
-existing repository-wide lint rules so unmigrated code keeps its checks.
-Use strict mypy once on both unpacked wheel packages. Keep ty scoped to
-`harness/`, `scripts/` and `tests/`. Avoid placeholder exclusions, blanket
-suppressions, ignored import edges and relaxed thresholds. A necessary
-line-level exception must identify its rule and explain the safety boundary.
+The [project configuration](../../pyproject.toml), [Python selection](../../.python-version)
+and [Makefile](../../Makefile) define the following distinct environments.
+Changes MUST preserve each mode and its checks.
 
-For each new package, declare its exports, protect the implementation in
-`tool.importlinter.contracts` and add a forbidden import fixture. Classify
-offline policy explicitly. Inject runners or use an adapter for external
-work. Dispatch may compose adapters. Keep imports pointing from dispatch
-to operations and from operations to policy. Add CLI contracts with the
-first installed CLI in #271. See the [extension procedure](harness.md#verify-a-python-migration).
+| Mode | Local contract and evidence |
+| --- | --- |
+| Checkout | `make bootstrap` uses `uv sync --locked --no-install-project`. The development group stages tools and dependencies, including TLS and registered declarations. Checkout commands use `uv run --locked --offline --no-sync`. |
+| Staged runtime | `make package-check` checks the dependency-only environment against staged Python, project and lock metadata before installing the project. |
+| Editable | In temporary sources, locked sync installs the project. The installed tests exercise public operations and uninstall from outside the source tree. |
+| Wheel | The same gate builds an sdist and wheel, checks exact members and types on unpacked code, installs the wheel without dependency resolution into a locked no-dev environment, tests core transfers, then exercises TLS, registered declarations and host admission extras and uninstall. |
+
+The distribution accepts Python `>=3.12`. Repository checks target Python
+3.12 and uv 0.12.5. The wheel contains the two maintained package trees,
+their type markers and reviewed package data. See the [installation tests](../../harness/tests/installable_package.py)
+and [local installation procedure](harness.md#install-the-library-slice).
 
 ## Python and command design
 
-- Use Python from `.python-version`, exact dependencies from `uv.lock`, Ruff
-  formatting and the configured type checker.
-- Keep import-time behavior side-effect-free.
-- Separate parsing, identity/policy validation, process execution and CLI
-  reporting so core behavior is testable without a live provider or cluster.
-- Type public functions and operational boundaries. Normalize external data
-  before core logic uses it.
-- Build subprocess arguments as sequences, never interpolated shell strings.
-- Capture text as UTF-8 with deliberate error behavior, bound execution and
-  diagnostic size, preserve exit status and redact sensitive output.
-- Use precise errors for invalid input, identity mismatch, missing prerequisite,
-  timeout, dependency failure, partial operation and internal defect.
-- Do not add lint-suppression comments merely to silence findings.
+- Imports MUST be side-effect-free. Public functions and operational
+  boundaries MUST be typed. Normalize external data before core processing.
+- Parsing, identity checks, policy, execution and reporting SHOULD be
+  separate so behavior can be tested without provider access.
+- Subprocesses MUST use argument sequences without shell interpolation.
+  Bound execution and diagnostics, handle UTF-8 decoding deliberately,
+  preserve exit status and redact sensitive output.
+- Errors MUST distinguish invalid input, identity mismatch, missing
+  prerequisite, timeout, dependency failure, partial operation and defect.
+- Blanket suppressions, ignored import edges, placeholder exclusions and
+  relaxed limits MUST NOT hide findings. A necessary line exception MUST
+  name the rule and explain the safety boundary.
 
 ### Python docstrings and comments
 
-- Use triple double quotes, an imperative summary that ends with a period, and
-  a blank line between the summary and any additional detail.
-  [PEP 257](https://peps.python.org/pep-0257/)
-- Use Google-style `Args`, `Returns`, `Raises`, or `Attributes` sections when
-  they help the reader. Put types in annotations. Use built-in generics such as
-  `list[str]` and `dict[str, int]` where appropriate. Describe constraints,
-  guarantees, side effects, and exceptions that callers need to handle.
-  [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
-  · [PEP 484](https://peps.python.org/pep-0484/)
-  · [PEP 585](https://peps.python.org/pep-0585/)
-- Wrap comment and docstring prose at 72 columns. Use complete sentences in
-  block comments. Keep inline comments sparse and use them to explain the reason
-  for a non-obvious constraint or workaround.
-  [PEP 8](https://peps.python.org/pep-0008/#maximum-line-length)
-- Document the purpose of public modules and the contracts of public entry
-  points and callable interfaces. Document private helpers when callers need
-  to know a non-obvious precondition or side effect. Use one sentence where it
-  conveys the contract. Trivial helpers, getters, special methods, and
-  overrides may rely on clear names, annotations, or inherited documentation.
-  Treat documented operator commands and consumer imports as public entry
-  points. Use the canonical docstrings for compatibility re-exports.
-- Treat docstrings that feed command help as part of the CLI output. Preserve
-  legacy help and diagnostics during documentation updates and verify parity
-  when editing their source.
+Public modules, operator commands, consumer imports and callable interfaces
+MUST document the constraints, guarantees, effects and exceptions callers
+need. Compatibility re-exports SHOULD reuse canonical documentation.
+Help generated from docstrings MUST retain CLI behavior and diagnostics.
 
-Start with the harness and compatibility code introduced by the first harness
-pull request. Apply the standard to provider modules as their package moves
-reach review.
+Docstrings SHOULD use triple double quotes, an imperative summary ending
+in a period and a blank line before detail. Comment and docstring prose SHOULD wrap
+at 72 columns. Use complete block comments and reserve inline comments for
+non-obvious constraints. Put types in annotations using built-in generics.
+Authors MAY add Google-style argument, result, exception or attribute
+sections. Trivial helpers, getters, special methods and overrides MAY rely
+on clear names, annotations or inherited documentation. Explain private
+preconditions and effects when they are surprising.
 
 ### Python documentation checks
 
-- On the Python files touched by the first harness pull request, run Ruff
-  with `D205`, `D400`, `D401`, and `W505` and a 72-column documentation
-  limit. Use the existing formatter for quote style. Review any expansion
-  of the lint scope separately.
-- Register deterministic, explanatory docstring examples with
-  `doctest.DocTestSuite` and include the module in pytest discovery. Use tests with
-  fixtures for filesystem, subprocess, Docker, and Kubernetes behavior.
-- Review docstrings for useful caller contracts and apply the documented
-  exemptions. Revisit `interrogate` if missing documentation becomes a
-  recurring issue. Exercise public behavior under the [separate statement
-  and branch floors](provider-coverage-qualification.md#offline-package-gate).
+`make package-check` selects Ruff's D1 rules for `src/`. Reviewers MUST
+check contract accuracy, exemptions and help parity manually. For the scoped
+documentation review, run `ruff check --select D205,D400,D401,W505 --config 'lint.pycodestyle.max-doc-length=72'`
+with the affected paths below as arguments. This manual invocation is
+separate from the Make gates.
+
+- Under `harness/` review `__init__.py`, `__main__.py`, `check_docs.py`,
+  `manifest.py` and `repository_policy.py`.
+- Under `harness/tests/` review `__init__.py`, `suite.py`, `test_check_docs.py`,
+  `test_cli.py` and `test_repository_policy.py`.
+- Under `scripts/` review `check_docs.py` and `repository_policy.py`.
+
+Review any expansion separately. Deterministic executable examples MUST
+be registered with `doctest.DocTestSuite` and included in pytest discovery.
+Use fixtures for filesystem, subprocess, Docker and Kubernetes behavior.
 
 ## Terraform and provider stacks
 
-- Pin Terraform/OpenTofu and provider versions; commit the dependency lock.
-- Keep state remote or in an explicitly protected local path outside Git.
-- Never pass secrets with `-var` command arguments or commit secret tfvars.
-- Format and validate every root. Run static/security checks selected by the
-  implementation before a plan can be accepted.
-- Plan and apply use the same reviewed variables, backend, provider account,
-  region and locked dependencies.
-- Persist a plan only when required for a reviewed apply; treat it as sensitive,
-  exclude it from Git and delete it through an explicit cleanup path.
-- Use stable resource addresses and `moved`/`import` blocks for reviewed state
-  transitions. Do not disguise replacement as refactoring.
-- Outputs expose only the non-secret capability handoff.
+- Stacks MUST pin Terraform or OpenTofu and provider versions, commit the
+  dependency lock and protect remote or local state outside Git.
+  Secrets MUST NOT travel through `-var` arguments or committed tfvars.
+- Each root MUST pass formatting, validation and its selected static and
+  security checks before accepting a plan. Apply MUST use the reviewed
+  variables, backend, account, region and locked dependencies.
+- Persisted plans MUST be necessary for a reviewed apply, protected as
+  sensitive and removed through explicit cleanup. Outputs MUST expose
+  only the non-secret capability handoff.
+- Transitions MUST preserve stable resource addresses and disclose
+  replacement. Use reviewed `moved` or `import` blocks where applicable.
 
 ## Kubernetes and Argo CD
 
-- Use a dedicated kubeconfig and exact context; never rely on the ambient
-  default context.
-- Verify provider, cluster name, server identity and ownership labels before
-  mutation.
-- Pin Kubernetes and controller releases according to the provider/profile
-  contract. Mutable branches are not deployment inputs.
-- Install Argo CD declaratively and prove each controller's rollout and
-  readiness with bounded waits.
-- Do not create consumer Projects, Applications, namespaces or workload
-  credentials in the infrastructure bootstrap.
-- Keep infrastructure controller ownership disjoint from consumer GitOps
-  ownership; never run competing reconcilers for one resource.
-- Destruction states retained resources and requires an exact confirmation
-  distinct from apply.
+- Operations MUST use a dedicated kubeconfig and exact context. Before
+  mutation, verify the provider, cluster name, server and ownership labels.
+- Profiles MUST pin Kubernetes and controller releases. Mutable branches
+  MUST NOT serve as deployment inputs.
+- Argo CD installation MUST be declarative and prove each controller's
+  rollout and readiness with bounded waits. Bootstrap MUST NOT create
+  consumer Projects, Applications, namespaces or workload credentials.
+  Reconcilers MUST have disjoint ownership.
+- Destruction MUST identify retained resources and require exact
+  confirmation separate from apply.
 
 ## Identity, idempotency and recovery
 
-- Define identity from stable provider/account/project/compartment, region,
-  cluster, context, backend and state/workspace values.
-- Refuse redirected state, an unexpected context or an unowned existing
-  resource.
-- Idempotency means the same reviewed input converges on the same owned target;
-  it does not mean adopting or replacing arbitrary matching names.
-- A partial operation records completed phase and safe inspection without
-  leaking credentials.
-- Recovery does not silently rotate credentials, replace state, delete retained
-  data, widen a firewall or select a billable fallback.
-- State migration and ownership cutover have explicit preconditions, backup,
-  validation and rollback.
+Operations MUST bind the applicable provider, account, project or compartment,
+region, cluster, context, backend and workspace. Identical reviewed inputs
+MUST converge on the same owned target. Refuse redirected state, unexpected
+contexts and unowned resources even when names match.
+
+Partial operations MUST record the completed phase and safe inspection
+steps. Recovery MUST NOT silently rotate credentials, replace state, delete
+retained data, widen access or select a billable fallback. State migration
+and ownership cutover MUST specify preconditions, backup, validation and
+rollback.
 
 ## Security, networking and cost
 
-- Apply least privilege to provider identities, state backends, Kubernetes
-  access and CI permissions.
-- Administrative endpoints are source-restricted or private. Public
-  `0.0.0.0/0` access is not a default.
-- Bound resource counts, sizes, retries, concurrency and execution time.
-- Fail closed when a free/low-cost profile selects an unapproved SKU, size,
-  region, architecture or supporting resource.
-- Quotas are enforcement where available. Budgets and anomaly alerts are
-  delayed notification and MUST NOT be described as spending caps.
-- Live changes include provider inventory and billing-eligibility verification.
-- Never fall back from unavailable free capacity to paid capacity implicitly.
+Identities, state access, Kubernetes permissions and CI permissions MUST
+follow least privilege. Administrative endpoints MUST be private or
+source-restricted. Operations MUST bound counts, sizes, retries,
+concurrency and time.
+
+For billable providers, operators MUST verify cost eligibility before
+apply and check provider inventory and billing afterward. A constrained profile MUST refuse unapproved SKUs, sizes,
+regions, architectures and supporting resources. Unavailable free capacity
+MUST NOT trigger implicit paid fallback. Use quotas where available.
+Delayed budgets and anomaly alerts MUST NOT be described as spending caps.
 
 ## Testing and validation
 
-Use the lowest boundary that proves behavior:
+Tests MUST be deterministic, isolated and independent of credentials,
+external networks, wall clock, locale, host paths and order unless the
+dependency is the subject under test. Defect fixes SHOULD start with a
+failing regression. Contributors MUST diagnose a failure before changing
+an assertion or timeout and MUST preserve equivalent coverage.
 
-- pure input, identity, capability and cost-policy tests;
-- orchestration tests with process/provider boundaries replaced;
-- Terraform format, validate, static analysis and reviewed plan assertions;
-- Kustomize rendering and Kubernetes schema/policy checks;
-- focused live acceptance only for behavior mocks cannot prove; and
-- consumer acceptance after a separately reviewed ownership cutover.
-
-Tests are deterministic, isolated and independent of network, credentials,
-wall clock, locale, host paths and order unless one is the subject. Defect fixes
-SHOULD begin with a failing regression test. Never weaken assertions or extend
-timeouts without diagnosing the cause.
+Use the lowest boundary that proves the claim. Start with pure validation,
+then exercise orchestration with substituted external effects, native plan
+assertions, rendering and schema or policy checks as applicable. A live
+claim MUST have separate [authorization](../../CONTRIBUTING.md#external-operations-and-destructive-actions)
+and evidence for the named target. Consumers own acceptance after their
+separately reviewed cutover.
 
 ### Test design
 
-- Tests in `tests/` and `harness/tests/` SHOULD each specify one observable
-  behavior through a public interface. Name what the system accepts, refuses
-  or recovers from. Parameterize equivalent cases. Explain when a private
-  boundary is the only way to prove a contract.
-- During review, identify which requirement would change each module.
-  Keep behavior, its fixtures and related assertions easy to find. Share
-  setup when it represents the same contract. Avoid dependencies on another
-  test's execution or mutable state. Use churn and complexity together to
-  prioritize review. File size alone never blocks a change.
-- Production MUST remain independent of tests and the harness. Test helpers
-  MUST remain independent of collected suites. Move shared setup to focused
-  fixtures. Follow the [test import and complexity checks](harness.md#test-dependencies-and-complexity)
-  for suite replays and existing functions above the limits.
-- Substantial executable programs and structured test inputs MUST live in
-  reviewable fixture files. Run Python fixtures through Ruff and ty and
-  validate data with its native parser. Keep small examples inline when
-  seeing the literal input helps explain the assertion.
-- Use the [unit and integration selections](provider-coverage-qualification.md#offline-package-gate).
-  Keep units offline and independent of elapsed time. Exercise real local
-  process boundaries in integration tests. Record skips, runtime and any
-  inconsistent outcomes. Follow the [unit timing and independence guide](provider-coverage-qualification.md#unit-timing-and-independence).
-  Keep repeats and reordering opt-in. Preserve first failures and compare
-  matching runs only. Check risky behavior with branch evidence and
-  [targeted public API mutations](mutation-testing-qualification.md).
+| Behavior under review | Owner and location |
+| --- | --- |
+| Provider operations, qualification verdicts, adapters, commands and manifests | The capability change owns regression cases in `tests/` and deterministic inputs in `tests/fixtures/`. |
+| Engineering checks, package contents, installed and pinned archive replays | The harness change owns `harness/tests/` and its fixtures. Reuse capability cases where the behavior is identical. |
+| Public executable examples | The module owner keeps deterministic doctests with the API. |
+| Real consumer lock, adoption and workload behavior | The consumer owns acceptance. Infrastructure tests the handoff contract against reviewed inputs. |
+
+A test SHOULD describe one observable behavior at a public boundary.
+Parameterize equivalent cases. Explain when only a private boundary can
+prove the contract. Reviewers SHOULD group cases by the requirement that
+would change them and use churn and complexity to prioritize work.
+Reviewers MUST NOT reject a file on length alone. For example, a restart
+test can show which receipt survives a failed resume and whether retry is refused.
+Counting helper calls cannot establish that behavior.
+
+Production MUST remain independent of tests and the harness. Shared helpers
+MUST remain independent of collected suites. Only [registered replays and the discovery probe](harness.md#test-dependencies-and-complexity)
+MAY load suites as fixtures. Substantial programs and structured inputs
+MUST live in reviewable fixture files. Check Python fixtures with Ruff and
+ty and parse data with its native parser. Small examples MAY stay inline.
+
+Units MUST run offline without depending on elapsed time. Real local
+process and loopback tests MUST run in the integration lane. Record
+collection, passes, skips, duration and inconsistent outcomes. The 60-second unit timing reference is
+advisory. Preserve
+first failures and compare matching runs. Contributors MAY opt into
+[reordering or repeats](provider-coverage-qualification.md#unit-timing-and-independence)
+and [targeted public API mutations](mutation-testing-qualification.md).
+For risky behavior, reviewers SHOULD examine missed branches and demonstrate
+a meaningful failure when the protection is removed.
 
 ## Documentation and dependencies
 
-- Document prerequisites, target identity, preview behavior, mutations,
-  healthy signals, failure classes, cost assumptions, recovery and destroy.
-- Operational behavior and troubleshooting change together.
-- Long documents follow the TL;DR policy in CONTRIBUTING.
-- Accepted ADRs remain historical and are superseded rather than rewritten.
-- Dependencies and external tools need a current use, compatible license,
-  maintained release, exact lock/checksum and proportionate replacement
-  boundary.
+Changes MUST document applicable prerequisites, identity, previews,
+mutations, health, failure modes, cost, recovery and destruction. Follow the
+[summary, troubleshooting and ADR rules](../../CONTRIBUTING.md#documentation).
+Dependencies and tools MUST have a current use, compatible license,
+maintained release, exact lock or checksum and proportionate replacement
+boundary. See the [dependency policy](dependency-policy.md).
 
 ## Required verification
 
-Run `make validate`. Each provider or cluster implementation adds its exact
-offline format, validation, policy and plan checks to the command surface and
-CI. Live validation is required only when the issue explicitly authorizes a
-named target.
+Contributors MUST follow the [verification procedure](../../CONTRIBUTING.md#verification-and-constrained-environments).
+Each provider or cluster implementation MUST add its applicable format,
+validation, security and plan checks to local targets and the associated CI
+job in the same PR. Hosted checks do not replace offline laptop evidence.
+
+### Local check map
+
+| Check | Machine-enforced scope |
+| --- | --- |
+| `make doctor` and `make bootstrap` | [Tool discovery](../../harness/doctor.py) and locked dependency setup. Bootstrap may need downloads. |
+| `make docs-check` | [Repository policy](../../harness/repository_policy.py) checks local links and anchors, summary placement by size, headings and path, template structure and ADR index consistency. Focused tests cover capacity, quickstart and runbook commands. |
+| `make check` | Includes docs and Ruff formatting with a 100-column target. Checks the locked environment, Ruff E4/E7/E9/F/I/UP/B, ty on `harness/`, `scripts/` and `tests/`, and [checkout import boundaries](../../harness/checkout.toml). |
+| `make check` in Git | Script-sprawl compares executable inventory, workflow wiring, adapter growth and cluster inputs with the reviewed base. [Complexity comparison](../../harness/complexity.py) checks changed Python under both `tests/` and `harness/`, including fixtures. |
+| `make package-check` | Ruff preview on `src/` and private import checks on `scripts/` and `clusters/`. Flake8 checks cognitive complexity on `src/`. [Install tests](../../harness/tests/installable_package.py) check private filenames, contents, exports, source selection, CLI behavior, uninstall, package imports and one strict mypy run across both unpacked packages. |
+| `make test` | Unit and integration pytest runs include doctests. [Coverage gate](../../harness/coverage_gate.py) requires at least 90% statements and 90% branch exits independently for each maintained package, both measurement contexts and the qualification Job child context. It rejects excluded lines and incomplete source inventories. Includes [Perfeng archive replay](provider-consumer-pin-qualification.md#automated-offline-gate) in a full clone. |
+| `make verify` | Combines check, test and package-check with `make configuration-check` for selected profiles and releases and `make metrics-check` for Helm lint and rendering. |
+| `make validate` | Includes verify plus `make supply-chain` for lock consistency, hashed export preflight and `uv audit --locked`. Advisory access can require a network connection. |
+
+In [pyproject.toml](../../pyproject.toml), Ruff sets McCabe and statement
+limits under `tool.ruff.lint.mccabe` and `tool.ruff.lint.pylint`.
+The [Makefile](../../Makefile) selects C901, PLR0915 and Flake8 CCR001
+for packages. The [comparison](../../harness/complexity.py) uses the same
+Ruff settings and computes cognitive complexity for test and harness code.
+
+The per-function ceilings are **10 McCabe complexity**, **30 statements**
+and **15 cognitive complexity**. They apply to `src/` through package-check.
+In the Git comparison for harness and test code, an existing excess MAY
+remain only at the same path and qualified name with no increase for that
+rule. A moved or renamed function MUST meet the limits. The formatter's
+100-column target is separate from the 72-column documentation review.
+
+### Dedicated checks and human review
+
+Use the [verification tiers](harness.md#verification-tiers) to select
+additional evidence. The following checks are outside the default verify
+target.
+
+| Affected surface | Dedicated evidence |
+| --- | --- |
+| Registered lifecycle and legacy routes | `make kind-plan-check` with pinned Just and reviewed Git fixtures. |
+| OpenTofu roots | `make iac-pilot-check`, `make kind-baseline-check`, `make kind-recovery-qualification-check` or `make kind-perfeng-checkout-check` for format, validation and native tests of the corresponding initialized root. |
+| Baseline Argo CD and upstream assets | `make kind-baseline-argo-check` uses staged inputs. `make workflows-asset-check` includes delegated Argo, network and database checks and fetches pinned assets. |
+| Provider independence | `python -m harness check provider-independence` in the locked environment exercises an archive without the harness. |
+| PR metadata | `make pr-event-check` checks the supplied event for issue linkage. Reviewers inspect the protected-path list and before/after evidence. |
+
+Reviewers MUST assess ownership, authorization, compatibility, semantic
+equivalence, failure recovery, security and cost for the affected surface.
+Check that tests would detect a changed outcome, that defaults have
+deviation evidence where needed and that any accepted decision remains
+intact. Automation samples commands and validates structure. It cannot
+establish operator intent, documentation quality, complete policy coverage
+or live readiness.

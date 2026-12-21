@@ -5,12 +5,13 @@
 - Read `CONTRIBUTING.md` for technical verification and external-operation rules.
 - Preserve infrastructure state, credentials, cluster identities and ownership
   boundaries.
-- Keep validation offline; make plan, apply and destroy explicit and bounded.
+- Keep infrastructure validation offline. Bound plan, apply and destroy.
 - Run the exact repository checks and report their results honestly.
 
 This is the concise, tool-facing entry point for contributors and coding
-agents. [CONTRIBUTING.md](CONTRIBUTING.md) owns technical verification and external-operation rules.
-Normative terms such as MUST, SHOULD and MAY have the meanings defined there.
+agents. Use [CONTRIBUTING.md](CONTRIBUTING.md#policy-language-and-sources-of-truth)
+for policy terms and deviation evidence. Before external or destructive
+actions, check the [authorization rules](CONTRIBUTING.md#external-operations-and-destructive-actions).
 
 ## Workflow authority
 
@@ -47,16 +48,16 @@ credentials, release selection, data migration or product acceptance.
 
 ## Infrastructure rules
 
-- Validation and preview MUST be offline and non-mutating.
-- Plan, apply and destroy MUST be distinct. Apply and destroy require explicit
+- Infrastructure validation and preview MUST be offline and non-mutating.
+- Plan, apply and destroy MUST be distinct. Apply and destroy MUST have explicit
   execution, an exact target and appropriate authorization.
 - Operations MUST use dedicated state and kubeconfig paths, verify target
   identity, use bounded timeouts and leave safe diagnostic evidence.
 - Credentials MUST NOT appear in arguments, logs, plans, fixtures or Git.
 - Terraform/OpenTofu state, Kubernetes Secrets and provider credentials MUST
   NOT become cross-repository handoff artifacts.
-- Cost eligibility is checked before apply and provider inventory/billing is
-  checked after it; budget alerts are not spending caps.
+- For billable providers, verify eligibility before apply and inventory and
+  billing afterward. Budget alerts MUST NOT be treated as spending caps.
 - Argo CD installation ownership is separate from ownership of Applications.
 
 ## Cluster definitions
@@ -71,22 +72,28 @@ paths are frozen for migration. Run the base-aware script-sprawl check.
 Read the [migration rules](docs/development/engineering-standards.md#python-migration)
 before editing a capability. Delete duplicate work first. Put remaining
 provider and qualification logic in their respective packages under `src/`.
-Legacy paths may shrink to forwarding adapters. Run the base comparison and
+Limit legacy paths to forwarding adapters. Run the base comparison and
 the real installed and staged entry points before reporting completion.
 
 ## Quality and documentation
+
+When adding or reviewing tests, use
+[test ownership and design](docs/development/engineering-standards.md#test-design).
+For a policy change, check [decision scope](docs/decisions/README.md)
+and [supersession rules](CONTRIBUTING.md#documentation).
 
 - Test observable behavior at the lowest boundary that proves it, including
   identity mismatch, stale state, timeout, partial failure and recovery.
 - Keep parsing and validation independent of live provider or cluster access.
 - Comments explain decisions and constraints, not syntax or lint findings.
-- Long documents MUST include the TL;DR required by CONTRIBUTING.
+- Long documents MUST follow the [summary rules](CONTRIBUTING.md#documentation).
 - Operational changes and troubleshooting guidance change together.
 
 ## Verification
 
-Run the exact checks in [CONTRIBUTING.md](CONTRIBUTING.md#verification-and-constrained-environments).
-Report passed, failed and unavailable checks with their limitations.
+Select checks and manual evidence from the
+[local check map](docs/development/engineering-standards.md#required-verification).
+Follow the [verification and reporting procedure](CONTRIBUTING.md#verification-and-constrained-environments).
 
 ## Agent skills
 
