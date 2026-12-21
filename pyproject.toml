@@ -217,6 +217,18 @@ protected_modules = ["k8s_infrastructure_provider.network.*"]
 allowed_importers = ["k8s_infrastructure_provider.network"]
 
 [[tool.importlinter.contracts]]
+name = "Use the public minimal-demo Argo provider boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_provider.minimal_argo.*"]
+allowed_importers = ["k8s_infrastructure_provider.minimal_argo"]
+
+[[tool.importlinter.contracts]]
+name = "Use the public minimal-demo Argo qualification boundary"
+type = "protected"
+protected_modules = ["k8s_infrastructure_qualification.minimal_argo.*"]
+allowed_importers = ["k8s_infrastructure_qualification.minimal_argo"]
+
+[[tool.importlinter.contracts]]
 name = "Use the public minimal-demo database boundary"
 type = "protected"
 protected_modules = ["k8s_infrastructure_provider.minimal_database.*"]
@@ -380,6 +392,8 @@ source_modules = [
     "k8s_infrastructure_provider.isolated",
     "k8s_infrastructure_provider.network._resources",
     "k8s_infrastructure_provider.minimal_network._pods",
+    "k8s_infrastructure_provider.minimal_argo._inventory",
+    "k8s_infrastructure_qualification.minimal_argo",
     "k8s_infrastructure_provider.minimal_database._resources",
     "k8s_infrastructure_provider.delegated_argo._policy",
     "k8s_infrastructure_provider.delegated_argo._security",

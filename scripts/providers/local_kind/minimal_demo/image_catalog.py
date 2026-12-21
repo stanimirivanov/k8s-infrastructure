@@ -3,12 +3,13 @@
 from importlib import import_module
 
 from src.k8s_infrastructure_provider.image_staging import Catalog
+from src.k8s_infrastructure_provider.minimal_argo import required_images
 
 from ....local_kind import ROOT
 
 catalog = Catalog(
     ROOT,
-    lambda: import_module(".argo.assets", __package__).required_images(),
+    required_images,
     lambda: import_module(".delegation.cli", __package__).probe_images(),
 )
 expected_images = catalog.expected_images

@@ -227,6 +227,16 @@ if __name__ == "__main__":
             "preview",
         },
     )
+    from k8s_infrastructure_provider import minimal_argo
+    from k8s_infrastructure_qualification import minimal_argo as argo_evidence
+
+    check_exports(
+        minimal_argo,
+        {"Command", "Lifecycle", "Fence", "compat", "documents_for", "required_images"},
+    )
+    check_exports(minimal_argo.compat, {"inventory", "pods", "fence_policy", "receipts"})
+    check_exports(argo_evidence, {"Evidence", "Qualification"})
+
     from k8s_infrastructure_provider import minimal_database
 
     check_exports(

@@ -110,6 +110,8 @@ def stage_checkout(reviewed: Path) -> None:
         "fixtures/host_admission.py",
         "test_delegated_authority.py",
         "test_delegated_probes.py",
+        "test_minimal_argo.py",
+        "test_minimal_argo_assets.py",
         "fixtures/database-controllers.yaml",
         "test_database_provider.py",
         "test_database_controllers.py",

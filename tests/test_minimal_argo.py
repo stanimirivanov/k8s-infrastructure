@@ -17,6 +17,48 @@ from scripts.providers.local_kind.minimal_demo.argo import cli as minimal_argo
 
 
 class MinimalArgoTests(unittest.TestCase):
+    def test_install_requires_execute_and_exact_confirmation_before_any_operation(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(minimal_argo, "operate") as run,
+        ):
+            delegation = Path(directory) / "delegation.json"
+            delegation.write_text(
+                json.dumps(
+                    {
+                        "consumer": "qual-argo",
+                        "workloadNamespaces": ["qual-argo-apps"],
+                        "approvedTemplates": ["qual-template"],
+                    }
+                )
+            )
+            args = [
+                "install",
+                "--consumer",
+                "qual-argo",
+                "--docker-context",
+                "default",
+                "--state-root",
+                directory,
+                "--delegation",
+                str(delegation),
+            ]
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(minimal_argo.main(args), 0)
+            preview = json.loads(output.getvalue())
+            self.assertEqual(preview["execution"], "not-performed")
+            self.assertEqual(preview["timeoutSeconds"], 300)
+            self.assertEqual(
+                preview["requiredWorkerImages"],
+                list(minimal_argo.minimal_argo_assets.required_images()),
+            )
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(
+                    minimal_argo.main([*args, "--execute", "--confirm-target", "other"]), 1
+                )
+            self.assertIn("requires exact --confirm-target", output.getvalue())
+            run.assert_not_called()
+
     def test_stale_installation_identity_blocks_any_cluster_resource_access(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
             root = Path(directory)
@@ -135,6 +177,33 @@ class MinimalArgoTests(unittest.TestCase):
                 self.assertEqual(1, len(result_entry["pods"]))
                 self.assertNotEqual(previous[name], result_entry["pods"])
 
+    def test_resume_refuses_replaced_controller_without_installing_or_scaling(self):
+        with LifecycleFixture() as fixture:
+            fixture.started()
+            fixture.invoke("suspend")
+            before = fixture.receipt.read_bytes()
+            fixture.workloads["argocd-server"]["metadata"]["uid"] = "replacement"
+            with (
+                patch.object(minimal_argo.delegated_argo_config, "download_assets") as download,
+                self.assertRaisesRegex(ValueError, "controller identity"),
+            ):
+                fixture.invoke("resume")
+            download.assert_not_called()
+            self.assertEqual(before, fixture.receipt.read_bytes())
+            self.assertFalse(any(count for _, count in fixture.patches))
+
+    def test_repeat_resume_preserves_completed_receipt_without_another_patch(self):
+        with LifecycleFixture() as fixture:
+            fixture.started()
+            fixture.invoke("suspend")
+            result = fixture.invoke("resume")
+            patches = list(fixture.patches)
+            before = fixture.receipt.read_bytes()
+            self.assertEqual(result, fixture.invoke("resume"))
+            self.assertEqual({**result, "workflowAdmission": "open"}, fixture.invoke("status"))
+            self.assertEqual(before, fixture.receipt.read_bytes())
+            self.assertEqual(patches, fixture.patches)
+
     def test_resume_freezes_gitops_before_compatibility_check(self):
         with LifecycleFixture() as fixture:
             fixture.started()
@@ -199,31 +268,62 @@ class MinimalArgoTests(unittest.TestCase):
             self.assertEqual(before, fixture.patches)
 
     def test_resume_refuses_drifted_governing_support(self):
+        for kind, reviewed, changed in (
+            (
+                "ConfigMap",
+                {"data": {"application.resourceTrackingMethod": "label"}},
+                {"data": {"application.resourceTrackingMethod": "annotation"}},
+            ),
+            (
+                "Role",
+                {
+                    "rules": [
+                        {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get"]}
+                    ]
+                },
+                {
+                    "rules": [
+                        {
+                            "apiGroups": ["apps"],
+                            "resources": ["deployments"],
+                            "verbs": ["get", "patch"],
+                        }
+                    ]
+                },
+            ),
+        ):
+            with self.subTest(kind=kind):
+                self.check_governing_drift(kind, reviewed, changed)
+
+    def check_governing_drift(self, kind, reviewed, changed):
         from scripts.kubernetes import reference
 
         with LifecycleFixture() as fixture:
             fixture.started()
             fixture.invoke("suspend")
             resource = {
-                "apiVersion": "v1",
-                "kind": "ConfigMap",
-                "metadata": {"name": "argocd-cm", "namespace": fixture.delegation.gitops},
+                "apiVersion": "v1" if kind == "ConfigMap" else "rbac.authorization.k8s.io/v1",
+                "kind": kind,
+                "metadata": {
+                    "name": "argocd-cm" if kind == "ConfigMap" else "release",
+                    "namespace": fixture.delegation.gitops,
+                },
             }
             wanted = {
                 **resource,
-                "metadata": {**resource["metadata"], "uid": "map"},
-                "data": {"application.resourceTrackingMethod": "label"},
+                "metadata": {**resource["metadata"], "uid": "support-id"},
+                **reviewed,
             }
             receipt = fixture.read()
             receipt["governingSupport"] = [
                 {
                     "resource": resource,
-                    "uid": "map",
+                    "uid": "support-id",
                     "digest": minimal_argo.governing_digest(wanted),
                 }
             ]
             fixture.receipt.write_text(json.dumps(receipt))
-            live = {**wanted, "data": {"application.resourceTrackingMethod": "annotation"}}
+            live = {**wanted, **changed}
             before = list(fixture.patches)
             with (
                 patch.object(
@@ -490,7 +590,7 @@ class LifecycleFixture(contextlib.ExitStack):
             patch.object(
                 minimal_argo.minimal_argo_fence,
                 "read_fence",
-                return_value={"metadata": {"uid": "fence-uid"}},
+                return_value={"metadata": {"uid": "fence-uid"}, "data": {"mode": "open"}},
             )
         )
 

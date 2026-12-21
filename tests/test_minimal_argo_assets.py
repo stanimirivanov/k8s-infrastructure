@@ -16,7 +16,10 @@ from tests.fixtures.delegated_argo import fixture_assets
 
 class MinimalArgoAssetTests(unittest.TestCase):
     def test_minimal_render_pins_and_bounds_the_exact_controllers_and_leaves_legacy_alone(self):
-        from scripts.providers.local_kind.minimal_demo.argo.assets import controller_documents
+        from scripts.providers.local_kind.minimal_demo.argo.assets import (
+            controller_documents,
+            required_images,
+        )
 
         delegation = Delegation("qual-argo", ("qual-argo-apps",), ("release",))
         assets = fixture_assets()
@@ -29,6 +32,7 @@ class MinimalArgoAssetTests(unittest.TestCase):
         self.assertEqual(len(controllers), 9)
         self.assertEqual(controllers[0]["metadata"]["name"], "argocd-redis")
         self.assertEqual(controllers[-1]["metadata"]["name"], "argocd-application-controller")
+        images = set()
         for controller in controllers:
             spec = controller["spec"]
             pod = spec["template"]["spec"]
@@ -37,11 +41,13 @@ class MinimalArgoAssetTests(unittest.TestCase):
             if controller["kind"] == "Deployment":
                 self.assertEqual(spec["strategy"], {"type": "Recreate"})
             for item in [*pod["containers"], *pod.get("initContainers", [])]:
+                images.add(item["image"])
                 self.assertRegex(item["image"], r"@sha256:[0-9a-f]{64}$")
                 self.assertEqual(item["imagePullPolicy"], "Never")
             for item in pod.get("initContainers", []):
                 self.assertEqual(item["resources"]["requests"]["memory"], "384Mi")
                 self.assertEqual(item["resources"]["limits"]["memory"], "384Mi")
+        self.assertEqual(images, set(required_images()))
         old_redis = next(
             obj
             for obj in legacy
@@ -138,7 +144,9 @@ class MinimalArgoAssetTests(unittest.TestCase):
                 "private details withheld", denial=("admission", "qual-argo-argo-lifecycle-fence")
             )
             with (
-                patch.object(minimal_argo_fence, "read_fence", side_effect=[before, after]),
+                patch.object(
+                    type(minimal_argo_fence.operations), "read_fence", side_effect=[before, after]
+                ),
                 patch.object(minimal_argo_fence, "kube", side_effect=["", denied]) as kube,
             ):
                 minimal_argo_fence.set_closed(target, delegation, True, expected_uid="fence-id")
@@ -156,7 +164,9 @@ class MinimalArgoAssetTests(unittest.TestCase):
                 "--as=system:serviceaccount:qual-argo-releases:release-releaser", commands[1]
             )
             with (
-                patch.object(minimal_argo_fence, "read_fence", return_value=before),
+                patch.object(
+                    type(minimal_argo_fence.operations), "read_fence", return_value=before
+                ),
                 patch.object(minimal_argo_fence, "kube") as refused,
                 self.assertRaisesRegex(ValueError, "UID differs"),
             ):

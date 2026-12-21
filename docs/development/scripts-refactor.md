@@ -131,6 +131,25 @@ keep `scripts.minimal_database*` imports for the database CLI, asset accounting
 and registered database admission. Retire these after command composition
 moves in #297 and #305 verifies pinned archive and wheel callers.
 
+### Minimal-demo Argo lifecycle
+
+The [provider](../../src/k8s_infrastructure_provider/minimal_argo/__init__.py)
+uses the delegated renderer and its security checks. Kubernetes supplies
+CRD establishment, admission dry runs and conditional JSON Patch. The
+provider records the prior replicas, verifies controller and fence UIDs,
+and admits one startup at a time against the worker budget. The separate
+[qualification package](../../src/k8s_infrastructure_qualification/minimal_argo/__init__.py)
+compares those observations with the bounded peak receipt.
+
+The [checkout adapters](../../scripts/providers/local_kind/minimal_demo/argo/cli.py)
+preserve `scripts.minimal_argo*` and the grouped imports. The measured child
+wraps receipt loading and dispatch to recheck the approved attempt under
+lock. Keep those lookups until #291 moves the coordinator. The manifest
+and fence aliases also serve controller fixtures and delegation checks.
+Retire aliases after command composition moves in #297 and #305 confirms
+archive and wheel compatibility. Image staging and delegated rendering
+already use the package directly.
+
 ### Bounded resource peaks
 
 The [peak provider](../../src/k8s_infrastructure_provider/resource_peaks/__init__.py)
@@ -226,7 +245,7 @@ A live verdict requires an explicitly authorized disposable run.
 Keep the seven adapters under `scripts/capabilities/delegated_argo/` for the
 FleetIQ D06 command and imports, database namespace opt-in, registered
 qualification, audit and minimal-demo. They bind the selected checkout,
-target-scoped kubectl, readiness deadlines and deferred lifecycle fence.
+target-scoped kubectl, readiness deadlines and packaged lifecycle fence.
 The policy and schema aliases preserve the original imports. Remove each
 adapter after its last caller migrates and the archive and wheel replays
 pass the Q19 review.
