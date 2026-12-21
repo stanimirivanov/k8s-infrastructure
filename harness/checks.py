@@ -10,7 +10,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
-from .manifest import inventory_errors, pairing_errors
+from .manifest import CHECK_DISPATCHES, WATCHDOG_SECONDS, inventory_errors, pairing_errors
 from .native import DIAGNOSTIC_LIMIT, run_tool, write_diagnostics
 
 # The full verbose unittest suite exceeds the per-tool diagnostic limit.
@@ -59,7 +59,7 @@ def _run_native(
 ) -> int:
     path = check.get("path", ".")
     pr_quality = check_id == "pr-quality"
-    forward_on_cancel = check_id in {"kind-plan", "supply-chain", "workflows-asset"}
+    forward_on_cancel = check_id in WATCHDOG_SECONDS
 
     def forward_diagnostics(stdout: bytes, stderr: bytes) -> None:
         write_diagnostics(stdout, sys.stdout, limit=diagnostic_limit)
@@ -206,33 +206,16 @@ def run_check(
             timeout=20 * 60,
             diagnostic_limit=_PR_QUALITY_DIAGNOSTIC_LIMIT,
         )
-    elif dispatch == "make-kind-plan-check":
+    elif check_id in WATCHDOG_SECONDS:
+        target = CHECK_DISPATCHES[check_id].removeprefix("make-")
         return _run_native(
             root,
             check_id,
             check,
-            ["make", "kind-plan-check"],
-            tool="make kind-plan-check",
-            timeout=300,
-        )
-    elif dispatch == "make-supply-chain":
-        return _run_native(
-            root,
-            check_id,
-            check,
-            ["make", "supply-chain"],
-            tool="make supply-chain",
-            timeout=600,
-            distinguish_incomplete=distinguish_incomplete,
-        )
-    elif dispatch == "make-workflows-asset-check":
-        return _run_native(
-            root,
-            check_id,
-            check,
-            ["make", "workflows-asset-check"],
-            tool="make workflows-asset-check",
-            timeout=600,
+            ["make", target],
+            tool=f"make {target}",
+            timeout=WATCHDOG_SECONDS[check_id],
+            distinguish_incomplete=check_id == "supply-chain" and distinguish_incomplete,
         )
     else:
         command = import_module(dispatch).main

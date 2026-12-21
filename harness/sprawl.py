@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .cluster_tree import cluster_violation
+from .manifest import WATCHDOG_SECONDS
 from .native import DIAGNOSTIC_LIMIT, run_tool
 
 _MAKE_RULE = re.compile(r"^ *([\w./%+-]+(?:[ \t]+[\w./%+-]+)*)[ \t]*&?:(?!=)", re.MULTILINE)
@@ -319,6 +320,45 @@ def _workflow_steps(
     return steps
 
 
+# Production-optional runner overhead outside the bounded setup steps.
+_RUNNER_SECONDS = 60
+_CANCEL_SECONDS = 60
+_DIAGNOSTIC_SECONDS = 60
+_HOSTED_CHECKS = {
+    "kind-plan.yml": {"offline-plan": "kind-plan"},
+    "validate.yml": {"supply-chain": "supply-chain", "workflows-asset": "workflows-asset"},
+}
+
+
+def _budget_findings(workflow: str, jobs: dict[str, Any]) -> list[str]:
+    findings = []
+    for name, check in _HOSTED_CHECKS.get(workflow, {}).items():
+        job = jobs.get(name, {})
+        steps = job.get("steps", [])
+        if not steps or steps[-1].get("run") not in (
+            f"exec python -m harness check {check}",
+            f"exec python3 -m harness check {check}",
+        ):
+            findings.append(f"{name}: end the job with exec python -m harness check {check}")
+            continue
+        limits = [step.get("timeout-minutes") for step in steps[:-1]]
+        if any(type(limit) is not int or limit <= 0 for limit in limits):
+            findings.append(f"{name}: give each staging step a positive integer timeout-minutes")
+            continue
+        child = WATCHDOG_SECONDS[check] + _CANCEL_SECONDS + _DIAGNOSTIC_SECONDS
+        required = sum(limits) * 60 + _RUNNER_SECONDS + child
+        for scope, minutes, seconds in (
+            ("job", job.get("timeout-minutes"), required),
+            ("check step", steps[-1].get("timeout-minutes", job.get("timeout-minutes")), child),
+        ):
+            if type(minutes) is not int or minutes * 60 < seconds:
+                findings.append(
+                    f"{name}: timeout-minutes for {scope} must allow at least {seconds}s "
+                    "for its watchdog, cancellation and diagnostics including applicable setup"
+                )
+    return findings
+
+
 def _actions_findings(path: Path, approved: dict[str, Any], *, composite: bool) -> list[str]:
     try:
         from yaml import YAMLError, safe_load
@@ -340,7 +380,7 @@ def _actions_findings(path: Path, approved: dict[str, Any], *, composite: bool) 
     except (OSError, ValueError, AttributeError, KeyError, TypeError, YAMLError) as error:
         return [f"cannot inspect workflow steps: {error}"]
 
-    findings = []
+    findings = _budget_findings(path.name, document["jobs"])
     seen = set()
     for name, kind, command, fingerprint in steps:
         if name in seen:

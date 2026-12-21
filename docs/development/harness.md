@@ -631,6 +631,39 @@ To restore the prior invocation, change the PR quality step in
 [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
 Replay `make verify` and the dedicated Make targets with the same staged inputs.
 
+## Hosted verification time budgets
+
+The hosted margins are **production-optional**. On a laptop, stage the
+prerequisites and use the same local harness checks. Only the Make watchdog
+applies locally. No runner environment or hosted credentials are required.
+
+| Check | Staging caps combined | Make watchdog | Job limit |
+| --- | ---: | ---: | ---: |
+| `kind-plan` | 13 min | 300 s | 21 min |
+| `supply-chain` | 5 min | 600 s | 18 min |
+| `workflows-asset` | 12 min | 600 s | 25 min |
+
+Each job allows another minute for runner overhead, one for cancellation
+and child cleanup, and one for publishing diagnostics to the log. These
+are reserves, not sleeps. The staging total is the sum of step limits.
+A staging timeout fails that step before Make starts. The final step uses
+`exec` so signals reach Python. An explicit check step limit must cover
+the watchdog and both cleanup and publication. A runner outage or forced
+cancellation can still interrupt log delivery.
+
+Run `REFACTOR_BASE=origin/main python -m harness check script-sprawl`
+in the locked environment after changing a limit. The inventory compares
+workflow budgets with the [local watchdogs](../../harness/manifest.py).
+Preserve the check name, failing step and bounded log before replay.
+On timeout the harness kills the Make process group and reports incomplete
+evidence with exit 2 and a repair link. SIGTERM forwards partial streams
+and exits 143. Each stream retains up to 64 KiB with a truncation marker.
+
+To roll back to direct Make for any of these jobs, first revert the matching
+budget guard and workflow wiring together. Then restore the historical
+command and inventory fingerprint described below. Direct Make alone
+does not provide the harness watchdog or its diagnostic handling.
+
 ## Hosted fixture staging
 
 From the checkout root, run `python3 -m harness hosted-stage FIXTURE DESTINATION`
@@ -691,7 +724,7 @@ unreadable OSV response reports `incomplete` with the audit diagnostic. Lock
 mismatches and vulnerability findings retain their native failures.
 
 To replay the native gate, run `make supply-chain` from the checkout root with
-the same uv version and advisory access. To restore the prior job invocation,
+the same uv version and advisory access. After the [budget rollback](#hosted-verification-time-budgets),
 set `run: make supply-chain` in the `supply-chain` job in
 [`.github/workflows/validate.yml`](../../.github/workflows/validate.yml) and
 restore its [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
@@ -809,7 +842,7 @@ caller. [Python HTTP client](https://docs.python.org/3.12/library/urllib.request
 · [vendir HTTP specification](https://carvel.dev/vendir/docs/v0.47.x/vendir-spec/)
 
 Run `make workflows-asset-check` from the checkout root to replay the native
-gate with the same reviewed pins and tool versions. For rollback, restore
+gate with the same reviewed pins and tool versions. After the [budget rollback](#hosted-verification-time-budgets), restore
 `run: make workflows-asset-check` in the `workflows-asset` job in
 [`.github/workflows/validate.yml`](../../.github/workflows/validate.yml) and
 restore its [inventory entry](../../harness/README.md#repair-script-sprawl-violations).
