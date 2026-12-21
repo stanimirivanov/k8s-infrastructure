@@ -144,6 +144,10 @@ GNU Make, **uv 0.12.5**, Python 3.12, Helm v4.1.4 and kubectl v1.35.0
 environment or cluster credentials. Use a host `python3` with the standard
 library (3.12 or newer) to run the harness.
 
+Use a full Git clone for `make verify`. The offline
+[Perfeng archive replay](docs/development/provider-consumer-pin-qualification.md#automated-offline-gate)
+reads a historical commit and the tracked working files.
+
 ### Local setup on Linux AMD64
 
 Start with Git, GNU Make, `python3` with venv and pip, curl, tar and

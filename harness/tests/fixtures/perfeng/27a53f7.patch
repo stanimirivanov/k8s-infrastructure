@@ -1,0 +1,846 @@
+diff --git a/deployments/local-infrastructure.json b/deployments/local-infrastructure.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..cdc92cba481492057e63599f542f7596d0475a27
+--- /dev/null
++++ b/deployments/local-infrastructure.json
+@@ -0,0 +1,22 @@
++{
++  "schemaVersion": 1,
++  "source": {
++    "repository": "https://github.com/stanimirivanov/k8s-infrastructure.git",
++    "revision": "59b175492aad9d4b0900d03fe04dd0b2ff60c8eb"
++  },
++  "profile": {
++    "name": "local-kind/perfeng-local",
++    "clusterConfiguration": "clusters/local-kind/perfeng-local/cluster-config.yaml",
++    "clusterLifecycle": "scripts/local_kind.py",
++    "argoCDBootstrap": "clusters/local-kind/perfeng-local/addons/argocd/kustomization.yaml",
++    "argoCDLifecycle": "scripts/argocd.py"
++  },
++  "compatibility": {
++    "clusterName": "perfeng-local",
++    "context": "kind-perfeng-local",
++    "kubeconfig": ".local/perfeng-local.kubeconfig",
++    "nodeImage": "kindest/node:v1.35.0@sha256:452d707d4862f52530247495d180205e029056831160e22870e37e3f6c1ac31f",
++    "argoCDVersion": "v3.5.2",
++    "argoCDNamespace": "argocd"
++  }
++}
+diff --git a/scripts/infrastructure_lock.py b/scripts/infrastructure_lock.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..adb6abb97601dd738b8f6399d24434cd4ba01e6a
+--- /dev/null
++++ b/scripts/infrastructure_lock.py
+@@ -0,0 +1,298 @@
++"""Parse and validate the local Kubernetes infrastructure lock."""
++
++from __future__ import annotations
++
++import ast
++import json
++import re
++from collections.abc import Callable, Mapping
++from dataclasses import dataclass
++from pathlib import Path, PurePosixPath
++from typing import Any
++
++import yaml
++
++if __package__:
++    from .workspace import unique_object
++else:
++    from workspace import unique_object
++
++ROOT = Path(__file__).resolve().parents[1]
++DEFAULT_LOCK = ROOT / "deployments/local-infrastructure.json"
++INFRASTRUCTURE_REPOSITORY = "https://github.com/stanimirivanov/k8s-infrastructure.git"
++REVISION = re.compile(r"[0-9a-f]{40}")
++PROFILE = re.compile(r"[a-z0-9-]+/[a-z0-9-]+")
++REPOSITORY_PATH = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
++NODE_IMAGE = re.compile(r"kindest/node:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}")
++ARGOCD_VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
++COMMAND_TIMEOUT = 600
++
++
++@dataclass(frozen=True)
++class InfrastructureLock:
++    """Immutable source and compatibility identities for the local substrate."""
++
++    revision: str
++    profile: str
++    cluster_configuration: str
++    cluster_lifecycle: str
++    argocd_bootstrap: str
++    argocd_lifecycle: str
++    cluster_name: str
++    context: str
++    kubeconfig: str
++    node_image: str
++    argocd_version: str
++    argocd_namespace: str
++
++
++def mapping(value: Any, fields: set[str], location: str) -> Mapping[str, Any]:
++    """Return an exact string-keyed object or reject it."""
++    if (
++        not isinstance(value, Mapping)
++        or any(not isinstance(key, str) for key in value)
++        or set(value) != fields
++    ):
++        raise ValueError(f"Invalid {location} fields")
++    return value
++
++
++def string(value: Any, pattern: re.Pattern[str], location: str) -> str:
++    """Return a string matching the complete required syntax."""
++    if not isinstance(value, str) or pattern.fullmatch(value) is None:
++        raise ValueError(f"Invalid {location}")
++    return value
++
++
++def portable_path(value: Any, location: str) -> str:
++    """Return a normalized, non-traversing repository-relative path."""
++    if not isinstance(value, str):
++        raise ValueError(f"Invalid {location}")
++    path = PurePosixPath(value)
++    if (
++        path.is_absolute()
++        or ".." in path.parts
++        or str(path) != value
++        or REPOSITORY_PATH.fullmatch(value) is None
++    ):
++        raise ValueError(f"Invalid {location}")
++    return value
++
++
++def load_lock(path: Path = DEFAULT_LOCK) -> InfrastructureLock:
++    """Load and strictly validate the local-infrastructure lock."""
++    content = path.resolve(strict=True).read_text(encoding="utf-8")
++    value = json.loads(content, object_pairs_hook=unique_object)
++    root = mapping(value, {"schemaVersion", "source", "profile", "compatibility"}, "lock")
++    if type(root["schemaVersion"]) is not int or root["schemaVersion"] != 1:
++        raise ValueError("Unsupported infrastructure lock version")
++
++    source = mapping(root["source"], {"repository", "revision"}, "source")
++    if source["repository"] != INFRASTRUCTURE_REPOSITORY:
++        raise ValueError("Invalid infrastructure source repository")
++    revision = string(source["revision"], REVISION, "infrastructure revision")
++
++    profile = mapping(
++        root["profile"],
++        {
++            "name",
++            "clusterConfiguration",
++            "clusterLifecycle",
++            "argoCDBootstrap",
++            "argoCDLifecycle",
++        },
++        "profile",
++    )
++    profile_name = string(profile["name"], PROFILE, "infrastructure profile")
++    cluster_configuration = portable_path(
++        profile["clusterConfiguration"], "cluster configuration path"
++    )
++    cluster_lifecycle = portable_path(profile["clusterLifecycle"], "cluster lifecycle path")
++    argocd_bootstrap = portable_path(profile["argoCDBootstrap"], "Argo CD bootstrap path")
++    argocd_lifecycle = portable_path(profile["argoCDLifecycle"], "Argo CD lifecycle path")
++
++    compatibility = mapping(
++        root["compatibility"],
++        {
++            "clusterName",
++            "context",
++            "kubeconfig",
++            "nodeImage",
++            "argoCDVersion",
++            "argoCDNamespace",
++        },
++        "compatibility",
++    )
++    cluster_name = string(compatibility["clusterName"], re.compile(r"[a-z0-9-]+"), "cluster name")
++    context = string(compatibility["context"], re.compile(r"kind-[a-z0-9-]+"), "context")
++    kubeconfig = portable_path(compatibility["kubeconfig"], "kubeconfig path")
++    node_image = string(compatibility["nodeImage"], NODE_IMAGE, "node image")
++    argocd_version = string(compatibility["argoCDVersion"], ARGOCD_VERSION, "Argo CD version")
++    argocd_namespace = string(
++        compatibility["argoCDNamespace"], re.compile(r"[a-z0-9-]+"), "Argo CD namespace"
++    )
++    if context != f"kind-{cluster_name}":
++        raise ValueError("Infrastructure context differs from the cluster name")
++    if profile_name != f"local-kind/{cluster_name}":
++        raise ValueError("Infrastructure profile differs from the cluster name")
++    if kubeconfig != f".local/{cluster_name}.kubeconfig":
++        raise ValueError("Infrastructure kubeconfig differs from the cluster name")
++    profile_root = f"clusters/{profile_name}"
++    if (
++        cluster_configuration != f"{profile_root}/cluster-config.yaml"
++        or cluster_lifecycle != "scripts/local_kind.py"
++        or argocd_bootstrap != f"{profile_root}/addons/argocd/kustomization.yaml"
++        or argocd_lifecycle != "scripts/argocd.py"
++    ):
++        raise ValueError("Infrastructure source paths differ from the selected profile")
++
++    return InfrastructureLock(
++        revision=revision,
++        profile=profile_name,
++        cluster_configuration=cluster_configuration,
++        cluster_lifecycle=cluster_lifecycle,
++        argocd_bootstrap=argocd_bootstrap,
++        argocd_lifecycle=argocd_lifecycle,
++        cluster_name=cluster_name,
++        context=context,
++        kubeconfig=kubeconfig,
++        node_image=node_image,
++        argocd_version=argocd_version,
++        argocd_namespace=argocd_namespace,
++    )
++
++
++def constants(content: bytes, location: str) -> dict[str, Any]:
++    """Read literal module constants without importing or executing source."""
++    try:
++        tree = ast.parse(content.decode("utf-8"), filename=location)
++    except (UnicodeError, SyntaxError) as error:
++        raise ValueError(f"Invalid Python source: {location}") from error
++    result = {}
++    for statement in tree.body:
++        if (
++            isinstance(statement, ast.Assign)
++            and len(statement.targets) == 1
++            and isinstance(statement.targets[0], ast.Name)
++        ):
++            try:
++                result[statement.targets[0].id] = ast.literal_eval(statement.value)
++            except (ValueError, TypeError):
++                continue
++    return result
++
++
++def validate_source(lock: InfrastructureLock, read: Callable[[str], bytes]) -> None:
++    """Require the pinned profile to preserve the local compatibility boundary."""
++    cluster = yaml.safe_load(read(lock.cluster_configuration))
++    if not isinstance(cluster, Mapping):
++        raise ValueError("Pinned cluster configuration is not a mapping")
++    expected_nodes = [
++        {
++            "role": "control-plane",
++            "image": lock.node_image,
++            "labels": {"workload": "control-plane"},
++        },
++        {
++            "role": "worker",
++            "image": lock.node_image,
++            "labels": {
++                "workload": "performance-generator",
++                "perfeng.io/node-type": "generator",
++            },
++        },
++        {
++            "role": "worker",
++            "image": lock.node_image,
++            "labels": {"workload": "sut", "perfeng.io/node-type": "sut"},
++        },
++    ]
++    if (
++        cluster.get("apiVersion") != "kind.x-k8s.io/v1alpha4"
++        or cluster.get("kind") != "Cluster"
++        or cluster.get("name") != lock.cluster_name
++        or cluster.get("networking") != {"apiServerAddress": "127.0.0.1"}
++        or cluster.get("nodes") != expected_nodes
++    ):
++        raise ValueError("Pinned local-kind profile differs from the environment contract")
++
++    cluster_constants = constants(read(lock.cluster_lifecycle), lock.cluster_lifecycle)
++    if (
++        cluster_constants.get("NAME") != lock.cluster_name
++        or cluster_constants.get("NODE_IMAGE") != lock.node_image
++        or cluster_constants.get("ACTIONS") != ("up", "ensure", "health", "down")
++        or cluster_constants.get("COMMAND_TIMEOUT") != COMMAND_TIMEOUT
++        or "DORMANT_MESSAGE" in cluster_constants
++    ):
++        raise ValueError(
++            "Pinned cluster lifecycle differs from the executable environment contract"
++        )
++
++    kustomization = yaml.safe_load(read(lock.argocd_bootstrap))
++    expected_manifest = (
++        "https://raw.githubusercontent.com/argoproj/argo-cd/"
++        f"{lock.argocd_version}/manifests/install.yaml"
++    )
++    expected_bootstrap = {
++        "apiVersion": "kustomize.config.k8s.io/v1beta1",
++        "kind": "Kustomization",
++        "namespace": lock.argocd_namespace,
++        "resources": ["namespace.yaml", expected_manifest],
++    }
++    redis_bootstrap = expected_bootstrap | {
++        "images": [
++            {
++                "name": "public.ecr.aws/docker/library/redis",
++                "newName": "docker.io/library/redis",
++                "digest": "sha256:08ad0b1d280850169a790dba1393ff7a90aef951fc19632cf4d3ce4f78e679ba",
++            }
++        ],
++        "patches": [{"path": "redis-pull-policy.yaml"}],
++    }
++    # Retain the previous exact shape for an explicitly selected rollback.
++    if not isinstance(kustomization, Mapping) or dict(kustomization) not in (
++        expected_bootstrap,
++        redis_bootstrap,
++    ):
++        raise ValueError("Pinned Argo CD bootstrap differs from the environment contract")
++    if "patches" in kustomization:
++        patch_path = str(PurePosixPath(lock.argocd_bootstrap).with_name("redis-pull-policy.yaml"))
++        if yaml.safe_load(read(patch_path)) != {
++            "apiVersion": "apps/v1",
++            "kind": "Deployment",
++            "metadata": {"name": "argocd-redis"},
++            "spec": {
++                "template": {
++                    "spec": {"containers": [{"name": "redis", "imagePullPolicy": "IfNotPresent"}]}
++                }
++            },
++        }:
++            raise ValueError("Pinned Redis pull-policy patch differs from the environment contract")
++
++    namespace_path = str(PurePosixPath(lock.argocd_bootstrap).with_name("namespace.yaml"))
++    namespace = yaml.safe_load(read(namespace_path))
++    expected_namespace = {
++        "apiVersion": "v1",
++        "kind": "Namespace",
++        "metadata": {
++            "name": lock.argocd_namespace,
++            "labels": {
++                "app.kubernetes.io/name": lock.argocd_namespace,
++                "app.kubernetes.io/managed-by": "k8s-infrastructure",
++                "app.kubernetes.io/part-of": "kubernetes-substrate",
++            },
++        },
++    }
++    if not isinstance(namespace, Mapping) or dict(namespace) != expected_namespace:
++        raise ValueError("Pinned Argo CD namespace differs from the infrastructure contract")
++
++    argocd_constants = constants(read(lock.argocd_lifecycle), lock.argocd_lifecycle)
++    if (
++        argocd_constants.get("NAMESPACE") != lock.argocd_namespace
++        or argocd_constants.get("OWNER") != "k8s-infrastructure"
++        or argocd_constants.get("ACTIONS") != ("validate", "bootstrap", "health")
++        or "DORMANT_MESSAGE" in argocd_constants
++    ):
++        raise ValueError(
++            "Pinned Argo CD lifecycle differs from the executable environment contract"
++        )
+diff --git a/scripts/infrastructure_release.py b/scripts/infrastructure_release.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b106af8f30016e6cf74b95ec1b950e3a0e5c93a6
+--- /dev/null
++++ b/scripts/infrastructure_release.py
+@@ -0,0 +1,110 @@
++"""Validate the immutable local Kubernetes infrastructure selection."""
++
++from __future__ import annotations
++
++import argparse
++import json
++import subprocess
++from collections.abc import Callable
++from pathlib import Path
++
++import yaml
++
++if __package__:
++    from .infrastructure_lock import (
++        DEFAULT_LOCK,
++        INFRASTRUCTURE_REPOSITORY,
++        InfrastructureLock,
++        load_lock,
++        portable_path,
++        validate_source,
++    )
++    from .workspace import canonical_origin
++else:
++    from infrastructure_lock import (
++        DEFAULT_LOCK,
++        INFRASTRUCTURE_REPOSITORY,
++        InfrastructureLock,
++        load_lock,
++        portable_path,
++        validate_source,
++    )
++    from workspace import canonical_origin
++
++ROOT = Path(__file__).resolve().parents[1]
++DEFAULT_INFRASTRUCTURE_ROOT = ROOT.parent / "k8s-infrastructure"
++
++
++def git(root: Path, *arguments: str) -> bytes:
++    """Run a bounded, read-only Git query with private failure output."""
++    try:
++        completed = subprocess.run(
++            ["git", "--no-optional-locks", "-C", str(root), *arguments],
++            capture_output=True,
++            check=False,
++            timeout=30,
++        )
++    except (OSError, subprocess.SubprocessError) as error:
++        raise ValueError("Git could not inspect the infrastructure source") from error
++    if completed.returncode:
++        raise ValueError("Git could not inspect the pinned infrastructure revision")
++    return completed.stdout
++
++
++def revision_reader(root: Path, revision: str) -> Callable[[str], bytes]:
++    """Return a reader for files at one verified infrastructure revision."""
++    if root.is_symlink() or root.is_junction():
++        raise ValueError("Infrastructure source must be an ordinary repository directory")
++    root = root.resolve(strict=True)
++    if not root.is_dir():
++        raise ValueError("Infrastructure source must be an ordinary repository directory")
++    origin = git(root, "remote", "get-url", "origin").decode("utf-8").strip()
++    if canonical_origin(origin) != canonical_origin(INFRASTRUCTURE_REPOSITORY):
++        raise ValueError("Infrastructure source has the wrong Git origin")
++    if git(root, "cat-file", "-t", revision).decode("ascii").strip() != "commit":
++        raise ValueError("Infrastructure revision is not a commit")
++
++    def read(path: str) -> bytes:
++        portable_path(path, "infrastructure source path")
++        return git(root, "show", f"{revision}:{path}")
++
++    return read
++
++
++def validate(
++    lock_path: Path = DEFAULT_LOCK,
++    infrastructure_root: Path = DEFAULT_INFRASTRUCTURE_ROOT,
++) -> InfrastructureLock:
++    """Validate the lock and exact infrastructure-source commit offline."""
++    lock = load_lock(lock_path)
++    read = revision_reader(infrastructure_root, lock.revision)
++    validate_source(lock, read)
++    return lock
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("command", choices=["validate"])
++    parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
++    parser.add_argument("--infrastructure-root", type=Path, default=DEFAULT_INFRASTRUCTURE_ROOT)
++    args = parser.parse_args()
++    try:
++        lock = validate(args.lock, args.infrastructure_root)
++        print(
++            f"Validated immutable infrastructure revision {lock.revision[:12]} for {lock.profile}."
++        )
++    except (
++        UnicodeError,
++        ValueError,
++        OSError,
++        TypeError,
++        json.JSONDecodeError,
++        yaml.YAMLError,
++    ) as error:
++        print(f"Infrastructure release error: {error}")
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/infrastructure_runtime.py b/scripts/infrastructure_runtime.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc898b3c772813180b5553aad1eba6eff0d5ec6a
+--- /dev/null
++++ b/scripts/infrastructure_runtime.py
+@@ -0,0 +1,168 @@
++"""Run the immutable Kubernetes infrastructure selection."""
++
++from __future__ import annotations
++
++import argparse
++import io
++import subprocess
++import sys
++import tarfile
++import tempfile
++from pathlib import Path, PurePosixPath
++
++if __package__:
++    from .infrastructure_lock import portable_path
++    from .infrastructure_release import (
++        DEFAULT_INFRASTRUCTURE_ROOT,
++        git,
++        validate,
++    )
++else:
++    from infrastructure_lock import portable_path
++    from infrastructure_release import DEFAULT_INFRASTRUCTURE_ROOT, git, validate
++
++ROOT = Path(__file__).resolve().parents[1]
++ARCHIVE_LIMIT = 16 * 1024 * 1024
++PROVIDER_TIMEOUT = 10_800
++MODULES = {
++    "cluster": "scripts.local_kind",
++    "argocd": "scripts.argocd",
++    "metrics": "scripts.resource_metrics",
++}
++ACTIONS = {
++    "cluster": {"up", "ensure", "health", "down"},
++    "argocd": {"validate", "bootstrap", "health"},
++    "metrics": {"health"},
++}
++RUN_MODULE = (
++    "import runpy,sys; "
++    "source=sys.argv.pop(1); module=sys.argv.pop(1); "
++    "sys.path.insert(0,source); sys.argv[0]=module; "
++    "runpy.run_module(module,run_name='__main__')"
++)
++
++
++def extract_archive(content: bytes, destination: Path) -> None:
++    """Extract one bounded Git archive without accepting links or traversal."""
++    if len(content) > ARCHIVE_LIMIT:
++        raise ValueError("Pinned infrastructure archive is too large")
++    total = 0
++    with tarfile.open(fileobj=io.BytesIO(content), mode="r:") as archive:
++        for member in archive.getmembers():
++            name = member.name.rstrip("/") if member.isdir() else member.name
++            portable_path(name, "infrastructure archive path")
++            target = destination.joinpath(*PurePosixPath(name).parts)
++            if member.isdir():
++                target.mkdir(parents=True, exist_ok=True)
++                continue
++            if not member.isfile():
++                raise ValueError("Pinned infrastructure archive contains a link or special file")
++            total += member.size
++            if total > ARCHIVE_LIMIT:
++                raise ValueError("Pinned infrastructure archive expands beyond its limit")
++            source = archive.extractfile(member)
++            if source is None:
++                raise ValueError("Pinned infrastructure archive contains an unreadable file")
++            target.parent.mkdir(parents=True, exist_ok=True)
++            target.write_bytes(source.read())
++
++
++def provider_command(
++    source: Path,
++    component: str,
++    action: str,
++    *,
++    execute: bool,
++    confirm_delete: str | None = None,
++) -> list[str]:
++    """Build an isolated command for one selected provider entry point."""
++    if component not in ACTIONS or action not in ACTIONS[component]:
++        raise ValueError("Unsupported infrastructure runtime action")
++    command = [
++        sys.executable,
++        "-I",
++        "-c",
++        RUN_MODULE,
++        str(source),
++        MODULES[component],
++        action,
++        "--state-root",
++        str(ROOT),
++    ]
++    if execute:
++        command.append("--execute")
++    if confirm_delete is not None:
++        if component != "cluster" or action != "down":
++            raise ValueError("Delete confirmation is valid only for cluster destruction")
++        command.extend(["--confirm-delete", confirm_delete])
++    return command
++
++
++def invoke_provider(
++    component: str,
++    action: str,
++    *,
++    execute: bool,
++    infrastructure_root: Path = DEFAULT_INFRASTRUCTURE_ROOT,
++    confirm_delete: str | None = None,
++) -> int:
++    """Validate, materialize and invoke exactly the selected provider revision."""
++    lock = validate(infrastructure_root=infrastructure_root)
++    archive = git(
++        infrastructure_root.resolve(strict=True), "archive", "--format=tar", lock.revision
++    )
++    with tempfile.TemporaryDirectory(prefix="perfeng-infrastructure-") as temporary:
++        source = Path(temporary).resolve()
++        extract_archive(archive, source)
++        command = provider_command(
++            source,
++            component,
++            action,
++            execute=execute,
++            confirm_delete=confirm_delete,
++        )
++        try:
++            completed = subprocess.run(
++                command,
++                cwd=source,
++                check=False,
++                timeout=PROVIDER_TIMEOUT,
++            )
++        except (OSError, subprocess.SubprocessError) as error:
++            raise ValueError("Pinned infrastructure runtime could not complete") from error
++    return completed.returncode
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("component", choices=MODULES)
++    parser.add_argument("action")
++    parser.add_argument("--execute", action="store_true")
++    parser.add_argument("--confirm-delete")
++    parser.add_argument(
++        "--infrastructure-root",
++        type=Path,
++        default=DEFAULT_INFRASTRUCTURE_ROOT,
++    )
++    args = parser.parse_args()
++    try:
++        return invoke_provider(
++            args.component,
++            args.action,
++            execute=args.execute,
++            infrastructure_root=args.infrastructure_root,
++            confirm_delete=args.confirm_delete,
++        )
++    except (
++        OSError,
++        ValueError,
++        TypeError,
++        KeyError,
++        tarfile.TarError,
++    ) as error:
++        print(f"Infrastructure runtime error: {error}")
++        return 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/workspace.py b/scripts/workspace.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b576ca739a1ea398caf3b1b323809e27dd54e648
+--- /dev/null
++++ b/scripts/workspace.py
+@@ -0,0 +1,218 @@
++"""Safe sibling checkout discovery and missing-only bootstrap."""
++
++import argparse
++import json
++import os
++import re
++import subprocess
++from dataclasses import dataclass
++from pathlib import Path
++
++DEFAULT_MANIFEST = Path(__file__).resolve().parents[1] / "workspace.json"
++
++
++@dataclass(frozen=True)
++class Repository:
++    name: str
++    path: Path
++    url: str
++    branch: str
++
++
++@dataclass(frozen=True)
++class State:
++    repository: Repository
++    state: str
++    branch: str = "-"
++    commit: str = "-"
++    dirty: bool = False
++
++
++def git(*args: str) -> str:
++    result = subprocess.run(
++        ["git", "--no-optional-locks", *args], capture_output=True, text=True, check=False
++    )
++    if result.returncode:
++        # Do not print a remote's potential embedded credentials or command output.
++        raise ValueError(
++            "Git command failed; check repository access and Git ownership permissions"
++        )
++    return result.stdout.strip()
++
++
++def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
++    value = {}
++    for key, item in pairs:
++        if key in value:
++            raise ValueError(f"Duplicate manifest key: {key}")
++        value[key] = item
++    return value
++
++
++def load_manifest(path: Path) -> list[Repository]:
++    path = path.resolve(strict=True)
++    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
++    if not isinstance(data, dict) or set(data) != {"schemaVersion", "repositories"}:
++        raise ValueError("Invalid workspace manifest fields")
++    if type(data["schemaVersion"]) is not int or data["schemaVersion"] != 1:
++        raise ValueError("Unsupported workspace manifest version")
++    entries = data["repositories"]
++    if not isinstance(entries, list) or not entries:
++        raise ValueError("Expected a nonempty repository list")
++    repositories = []
++    names, paths = set(), set()
++    for entry in entries:
++        if not isinstance(entry, dict) or set(entry) != {"name", "path", "url", "source"}:
++            raise ValueError("Invalid repository fields")
++        name = entry["name"]
++        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]+", name):
++            raise ValueError("Invalid repository name")
++        source = entry["source"]
++        if not isinstance(source, dict) or set(source) != {"branch"}:
++            raise ValueError("Source must specify a branch, not a deployment artifact")
++        branch = source["branch"]
++        if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", branch):
++            raise ValueError("Invalid branch")
++        git("check-ref-format", f"refs/heads/{branch}")
++        url = entry["url"]
++        if not isinstance(url, str) or not re.fullmatch(
++            r"https://github\.com/[A-Za-z0-9_.-]+/" + re.escape(name) + r"\.git", url
++        ):
++            raise ValueError("Expected a credential-free GitHub HTTPS URL matching repository name")
++        relative = entry["path"]
++        expected = "." if name == path.parent.name else f"../{name}"
++        if relative != expected:
++            raise ValueError("Repository paths must be the manifest directory or named siblings")
++        target = path.parent if relative == "." else path.parent.parent / name
++        # resolve catches links/junctions pointing elsewhere, including links to a parent.
++        if target.is_symlink() or target.resolve() != target:
++            raise ValueError("Linked or redirected repository paths are not supported")
++        key = os.path.normcase(str(target))
++        if name in names or key in paths:
++            raise ValueError("Duplicate repository name or path")
++        names.add(name)
++        paths.add(key)
++        repositories.append(Repository(name, target, url, branch))
++    return repositories
++
++
++def canonical_origin(url: str) -> str:
++    # Accept common SSH spellings for already-cloned GitHub repositories.
++    if url.startswith("git@github.com:"):
++        url = "https://github.com/" + url[len("git@github.com:") :]
++    elif url.startswith("ssh://git@github.com/"):
++        url = "https://github.com/" + url[len("ssh://git@github.com/") :]
++    return url.removesuffix("/").removesuffix(".git").lower()
++
++
++def inspect(repository: Repository) -> State:
++    path = repository.path
++    if not os.path.lexists(path):
++        return State(repository, "missing")
++    if not path.is_dir():
++        return State(repository, "conflict")
++    try:
++        top = Path(git("-C", str(path), "rev-parse", "--show-toplevel")).resolve()
++        if top != path:
++            return State(repository, "conflict")
++        origin = git("-C", str(path), "remote", "get-url", "origin")
++        if canonical_origin(origin) != canonical_origin(repository.url):
++            return State(repository, "wrong-origin")
++        branch = git("-C", str(path), "branch", "--show-current") or "(detached)"
++        # Unborn branches are valid existing repositories and must not be cloned over.
++        commit_result = subprocess.run(
++            ["git", "-C", str(path), "rev-parse", "--short=12", "HEAD"],
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        commit = commit_result.stdout.strip() if commit_result.returncode == 0 else "(unborn)"
++        dirty = bool(git("-C", str(path), "status", "--porcelain", "--untracked-files=normal"))
++        return State(repository, "existing", branch, commit, dirty)
++    except (ValueError, OSError):
++        return State(repository, "inaccessible")
++
++
++def display(states: list[State]) -> None:
++    for state in states:
++        print(
++            f"{state.repository.name:24} {state.state:13} {state.branch:24} "
++            f"{state.commit:14} {'dirty' if state.dirty else ''}"
++        )
++
++
++def bootstrap(repositories: list[Repository], *, dry_run: bool) -> int:
++    states = [inspect(repository) for repository in repositories]
++    display(states)
++    if any(state.state not in {"existing", "missing"} for state in states):
++        print("Resolve conflicts/inaccessible checkouts first; nothing was cloned.")
++        return 1
++    for state in states:
++        if state.state != "missing":
++            continue
++        repository = state.repository
++        print(
++            f"{'Would clone' if dry_run else 'Cloning'} {repository.name} "
++            f"at source branch {repository.branch}"
++        )
++        if dry_run:
++            continue
++        # Exclusively reserve the destination to close the existence-check race.
++        # git clone may use our empty directory, never someone else's existing one.
++        repository.path.mkdir()
++        try:
++            git(
++                "clone",
++                "--branch",
++                repository.branch,
++                "--single-branch",
++                "--",
++                repository.url,
++                str(repository.path),
++            )
++        except (ValueError, OSError):
++            print(
++                f"Clone failed for {repository.name}. Its partial directory is retained; "
++                "inspect it manually before retrying. Earlier clones are retained too."
++            )
++            return 1
++    return 0
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("command", choices=["status", "bootstrap", "validate"])
++    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
++    parser.add_argument("--dry-run", action="store_true")
++    args = parser.parse_args()
++    try:
++        repositories = load_manifest(args.manifest)
++        if args.command == "validate":
++            workspace = json.loads(
++                args.manifest.resolve()
++                .with_name("perfeng.code-workspace")
++                .read_text(encoding="utf-8")
++            )
++            expected = [
++                {
++                    "name": r.name,
++                    "path": "." if r.path == args.manifest.resolve().parent else f"../{r.name}",
++                }
++                for r in repositories
++            ]
++            if workspace.get("folders") != expected:
++                raise ValueError("VS Code folders do not match workspace.json")
++            print(f"Validated {len(repositories)} source repositories and VS Code folders.")
++            return 0
++        if args.command == "bootstrap":
++            return bootstrap(repositories, dry_run=args.dry_run)
++        states = [inspect(repository) for repository in repositories]
++        display(states)
++        return 0 if all(state.state == "existing" for state in states) else 1
++    except (ValueError, OSError, TypeError) as error:
++        print(f"Workspace error: {error}")
++        return 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())

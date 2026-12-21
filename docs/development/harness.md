@@ -875,8 +875,10 @@ archive has no Git history. The existing dedicated CI jobs still stage their
 pinned inputs. The [provider coverage qualification](provider-coverage-qualification.md)
 describes the blocking package gate and the separate historical fixture baseline.
 
-The [Perfeng pinned-source replay](provider-consumer-pin-qualification.md)
-records the consumer reader and archive command contract.
+The [Perfeng pinned-source replay](provider-consumer-pin-qualification.md#automated-offline-gate)
+runs in the integration lane of `make verify`. It requires the original Git
+commit, the reviewed consumer fixture and the locked Python tools. It checks
+source and preview compatibility without operating a cluster.
 
 ## Check contracts
 

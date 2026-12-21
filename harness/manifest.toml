@@ -257,7 +257,7 @@ legacy = "scripts.iac_pilot"
 
 [inventory.ci.".github/workflows/validate.yml"]
 "validate / Stage pinned database renderer" = { kind = "setup", command = "tools=$(mktemp -d)", sha256 = "af831e4d20f01d78ccebbb6c997957c0b7e48ec48abc25b600fa957512673783" }
-"validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "7e43e59b32e92a5fdf1cb02e7038abad4b9f2317e901f760f1c77f4ba3946539" }
+"validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6d2eef8ef375aa0555e5d5e00770e3a288da95fcd8985503301903796cbfee0f" }
 "validate / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
 "validate / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "validate / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
