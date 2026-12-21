@@ -83,7 +83,7 @@ jobs:
           ref: 192d18d457fb898fdd47a5ac5463f90aadb89d4b
           path: .local/kind-plan-pre-extraction
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         timeout-minutes: 2
         with:
           python-version-file: .python-version

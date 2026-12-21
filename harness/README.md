@@ -103,7 +103,9 @@ in `inventory.shell`. Review the actual shell fences or launcher generator
 diff before copying the reported SHA-256 into `inventory.runbook` or
 `inventory.generated`. Never execute Markdown to regenerate the inventory.
 
-Register each workflow step by file, job, and step ID or name. For an unnamed
+Follow the [action update procedure](../docs/development/dependency-policy.md#review-an-action-update)
+before changing a pin or fingerprint. Register each workflow step by file,
+job, and step ID or name. For an unnamed
 step the inventory uses the action name or first command line. Register local
 composite action steps by their action file and the `composite` job name.
 Register a new verification step as `harness` and use a single

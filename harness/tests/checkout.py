@@ -43,6 +43,7 @@ FIXTURE_FILES = (
     "harness/native.py",
     "harness/repository_policy.py",
     "harness/sprawl.py",
+    "harness/action_pins.py",
     "harness/adapters.py",
     "harness/adapter_history.py",
     "harness/callers.py",

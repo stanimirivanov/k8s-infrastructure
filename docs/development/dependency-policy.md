@@ -10,7 +10,7 @@
   SHA-256 integrity. Only the pinned CNPG manifest has a staged signature.
 - Keep repository verification offline after bootstrap; run vulnerability
   review separately because it needs current advisory data.
-- GitHub Actions may use reviewed release tags or commit pins; cluster images,
+- Pin external GitHub Actions to reviewed full commit SHAs. Cluster images,
   source revisions, archives, and state identities keep exact immutable values.
 - Dependabot proposes GitHub Actions updates only. Python updates are manual
   and lockfile-aware until the hosted updater supports the pinned uv toolchain.
@@ -81,8 +81,9 @@ The legacy `scripts/metrics_certificates.py` import forwards to that policy.
 Preview and offline Helm verification work without the optional `tls` extra. Helm v4.1.4 is an explicit
 offline rendering prerequisite, installed by the reviewed CI setup action.
 
-Workflow `uses:` entries may use reviewed release tags or commit SHAs; the
-repository policy checker does not enforce one reference style. The reviewed
+Hosted automation is **production-optional** for laptop operation.
+Run the [offline harness](harness.md#verification-tiers) without GitHub
+credentials or a hosted job. The reviewed
 kind node-image digest, Argo CD release, provider archives, Terraform locks,
 Git source selections, and capability identities remain exact. Changes to
 those selections require their own compatibility and operational review.
@@ -92,6 +93,32 @@ lockfile-aware workflow until hosted uv support is reliable for the pinned
 toolchain. Every update receives normal tests and review; an automated pull
 request does not establish that a provider target, cost, or state transition is
 safe.
+
+## Review an action update
+
+External workflow steps, reusable jobs and composite steps require the
+upstream commit's full 40 hexadecimal characters and a same-line release
+comment such as `# v1.2.3`. This includes setup-uv. Use `./` paths within
+the repository for local actions and reusable workflows. Container actions
+can build a local Dockerfile or reference an image by `@sha256:` and 64
+lowercase hex digits. The offline check covers workflow YAML and nested
+`action.yml` or `action.yaml` files, including unignored additions.
+
+1. For a manual or Dependabot update, confirm the owner, repository and
+   release in the upstream project. Resolve the release to its commit
+   (peel annotated tags), verify the action or workflow file at that commit
+   and review the upstream diff. Record the evidence in the PR. Keep the
+   release comment aligned. Offline checks validate syntax and reviewed
+   wiring, not upstream ownership or the tag-to-commit mapping.
+2. Run `REFACTOR_BASE=origin/main uv run --locked --offline --no-sync python -m harness check script-sprawl`
+   after bootstrap. Match each changed step to its file, job and identity.
+   Compare inputs, environment, secrets, permissions, conditions, checkout
+   revisions and surrounding shell with the base. Separate unrelated changes
+   before accepting a new fingerprint. A digest covers selected fields only.
+3. For each reviewed change update only that `inventory.ci` row's `command`
+   and reported `sha256` in [the manifest](../../harness/manifest.toml).
+   Keep the step kind and independent legacy checks. Rerun the same check
+   and inspect the paired diff. To roll back, [restore both files](ci-recovery.md#restore-a-workflow-step).
 
 ## Addon publisher verification
 
