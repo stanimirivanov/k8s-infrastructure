@@ -5,7 +5,7 @@
 - Deliver one coherent, verified infrastructure outcome per issue and pull
   request.
 - Use MUST, SHOULD and MAY as defined below.
-- Proceed only on local, reversible assumptions; stop for choices affecting
+- Proceed only on local, reversible assumptions. Stop for choices affecting
   state, cost, security, compatibility, ownership or external systems.
 - Follow the installed Matt Pocock workflow within the user-authorized scope.
 - Run the exact checks and report unavailable checks as not run, never passed.
@@ -14,8 +14,8 @@
 ## Workflow authority
 
 The root [AGENTS.md](AGENTS.md) routes work through installed `mattpocock/skills`.
-This guide owns technical verification and safety constraints, not a parallel
-planning, ticketing, implementation or review process. Read
+For technical requirements, use this checkout even when working without an
+agent or a sibling repository. Read
 [issue tracker](docs/agents/issue-tracker.md), [triage labels](docs/agents/triage-labels.md)
 and [domain docs](docs/agents/domain.md) for the selected skill's configuration.
 
@@ -27,7 +27,16 @@ and [domain docs](docs/agents/domain.md) for the selected skill's configuration.
   only when its reason and trade-off are recorded.
 - **MAY** identifies an optional choice.
 
-Lowercase guidance does not silently create another normative level.
+These meanings apply to [AGENTS.md](AGENTS.md) and the
+[engineering standards](docs/development/engineering-standards.md). Record
+the affected rule, reason, trade-off and supporting evidence for each
+deviation in the issue or PR. For an exception to a requirement, identify the approving reviewer.
+Optional choices need no exception. Approval of a policy exception grants
+no authority to operate infrastructure.
+
+Procedures use ordinary imperatives. Lowercase guidance and examples do
+not create another normative level. Check the linked policy to decide
+whether a procedure applies.
 
 | Concern | Canonical source |
 |:--|:--|
@@ -41,29 +50,37 @@ Lowercase guidance does not silently create another normative level.
 | Cross-repository milestones | [Perfeng roadmap](https://github.com/stanimirivanov/perfeng-environment/blob/main/docs/roadmap/milestones.md) |
 | Current responsibility and status | [README.md](README.md) |
 
-Technical sources govern their stated constraints; the root AGENTS.md routes workflows. An
-accepted ADR governs its decision until superseded. A contributor MUST surface
-an unresolved conflict rather than quietly choosing the convenient rule.
+The [local check map](docs/development/engineering-standards.md#local-check-map)
+separates executable checks from review decisions. The Makefile and local
+configuration define what actually runs. Contributors MUST surface conflicts
+between them, written policy and accepted decisions. A passing check cannot
+resolve such a conflict.
 
 ## External operations and destructive actions
 
-Read-only inspection is allowed when relevant. Filesystem, cloud, Kubernetes,
-registry, GitHub and other mutations MUST remain within scope and authority.
+Relevant read-only inspection MAY proceed. Filesystem, cloud, Kubernetes,
+registry, GitHub and other mutations MUST stay within authorized scope.
 
-- Validation and preview are offline and side-effect-free.
-- Plan is read-only with respect to managed infrastructure and writes only to a
-  reviewed local output when explicitly requested.
-- Apply and destroy are separate, explicit, target-verified and bounded.
+- Infrastructure validation and preview MUST work offline without mutating
+  managed resources. Dependency staging and advisory lookups are separate.
+- A plan MUST leave managed resources unchanged. It MAY write reviewed local
+  output only on explicit request.
+- Apply and destroy MUST be separate, explicit, target-verified and bounded.
+  State replacement, import, move, deletion, credential rotation and history
+  changes MUST have explicit authorization and verified targets.
 - Credentials MUST NOT appear in arguments, logs, plans, fixtures or Git.
-- State replacement, import, move, deletion, credential rotation and repository
-  history changes require explicit authorization and verified targets.
-- Partial operations retain non-secret evidence for diagnosis and safe retry.
-- Live acceptance runs only when the issue requires it or the owner requests it.
+  Partial operations MUST retain safe evidence for diagnosis and recovery.
+- Live acceptance MUST have a named target and explicit authorization in
+  the issue or from the owner. An offline pass grants no live authority.
 
 ## Verification and constrained environments
 
-Follow the [local setup](README.md#development) for uv 0.12.5 and the pinned
-renderers. Check prerequisites before creating the locked environment.
+Contributors MUST run `make verify`, `make validate` and the
+[applicable dedicated checks](docs/development/engineering-standards.md#dedicated-checks-and-human-review)
+before handoff, subject to the reporting rule below. Start in a full Git
+clone with the [local tools](README.md#development) on PATH and a locally
+available comparison base (normally `origin/main`). No Deploy checkout is
+needed. From the repository root, check prerequisites before bootstrap.
 
 ```sh
 make doctor
@@ -71,18 +88,22 @@ make bootstrap
 make verify
 ```
 
-Before handoff, run `make validate`, which adds the lock and vulnerability
-checks. `make verify` uses installed dependencies offline after bootstrap.
-`make supply-chain` may need current advisory data. A provider or cluster
-implementation adds its own format, validation, security, and plan checks to
-the appropriate Make target and CI job in the same pull request. The tiers and
-prerequisites are defined in the [harness](docs/development/harness.md).
+Bootstrap stages locked dependencies without installing the project.
+Run `make verify` offline after staging. For final verification run
+`make validate`, which includes `verify` and adds `make supply-chain`.
+The latter may need registry and advisory access. See the
+[verification tiers](docs/development/harness.md#verification-tiers) for
+dedicated checks and fixtures.
 
-When a check cannot execute because of sandbox, network, credentials, missing
-tools/services, platform limits or another constraint, report it as **not run**,
-state the blocker and safe attempts, list evidence that did run, state residual
-risk and where it should run. Never weaken a check or claim an unexecuted check
-passed. Report failures even when apparently unrelated.
+If you set `KIND_TEST_JUST`, stage the
+[historical Git fixtures](docs/development/registered-kind-lifecycle.md#run-the-offline-gate)
+before running `make verify` or `make validate`. Even a full clone of
+`main` can lack the qualified provider commit.
+
+The handoff MUST distinguish passed, failed, skipped and **not run** checks,
+including unrelated failures. For missing evidence, report the blocker,
+safe attempts, results obtained, residual risk and where to finish the check.
+Contributors MUST NOT weaken a check or present absent evidence as a pass.
 
 ## Documentation
 
@@ -93,16 +114,18 @@ migration or operational guide readers consult selectively. Templates are
 excluded.
 
 The TL;DR SHOULD state purpose, reader, outcome and next action in three to
-seven bullets. Operational changes update troubleshooting guidance in the same
-pull request. Accepted ADRs are historical records; supersede rather than
-rewrite them.
+seven bullets. Operational changes MUST update troubleshooting guidance
+in the same PR. Accepted ADRs MUST remain immutable. A genuine change of
+decision MUST use a new [ADR](docs/decisions/README.md) identifying the
+superseded scope. Update the index separately from the historical record.
 
 ## Pull request description
 
-Use the `mattpocock/skills` PR workflow and the repository template: Summary,
-Evidence and Merge Danger. Include issue links, relevant milestone, compatibility,
-security, operational and rollback effects where applicable. Keep unavailable
-verification and residual risk explicit.
+Use the [repository template](.github/PULL_REQUEST_TEMPLATE.md) with the
+configured PR workflow. The PR MUST link the issue and report applicable
+milestone, compatibility, security, operational and rollback effects.
+Use Summary for behavior, Evidence for results and deviations, and Merge
+Danger for residual risk and recovery.
 
 Each pull request MUST list every changed protected path in Evidence. For each
 changed path, find the last matching [CODEOWNERS](.github/CODEOWNERS) rule in
@@ -117,5 +140,5 @@ failure cases.
 
 ## Completion report
 
-Use the selected skill's delivery format. Report changed behavior, verification
-outcomes and material limitations; distinguish passed, failed and not-run checks.
+Use the selected workflow's delivery format. Report changed behavior,
+material limitations and the [verification results](#verification-and-constrained-environments).
