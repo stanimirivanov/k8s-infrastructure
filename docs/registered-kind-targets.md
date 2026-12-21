@@ -1044,7 +1044,7 @@ remain separate.
 - If initialization fails, review the private `init.log` and verify the
   OpenTofu version and checksummed provider archive in the selected mirror.
 - If saved plan compatibility or backend evidence fails, restore OpenTofu
-  1.13.10 and the reviewed kind 0.0.4 mirror and lock. Verify the registered
+  1.13.10 and the reviewed kind provider 0.0.4 mirror and lock. Verify the registered
   paths and current state under the target lock. Follow the
   [compatibility checks](development/registered-kind-lifecycle.md#saved-plan-compatibility)
   before upgrading. Keep the original attempt private. Obtain fresh review

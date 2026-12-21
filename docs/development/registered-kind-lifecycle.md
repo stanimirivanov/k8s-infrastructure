@@ -36,7 +36,7 @@ Remaining Bash operations use the compatible FD 9 lock in
 
 ## Follow an operation
 
-These method names refer to the [command-level tests](../../tests/test_kind_just.py).
+The two refusal examples below refer to the [command-level tests](../../tests/test_kind_just.py).
 The [declaration suite](../../tests/test_kind_just_declarations.py) exercises
 the published examples and validator without requiring Just.
 The registration operation and the remaining `read_reviewed_inputs`
@@ -55,12 +55,12 @@ and exact permissions. Neither path authorizes the other's state.
 
 | Operation | Code and evidence | Offline example |
 |:--|:--|:--|
-| `register` | `registered.register` reserves the daemon, cluster name, and paths, then prints the private registration path. [Registration](../../clusters/local-kind/registered-kind/lib/registration.sh) | `test_concurrent_reservations_for_one_daemon_and_name_publish_one_record` |
-| `plan`, `plan-destroy` | The shared `Plan` stages the reviewed snapshots, writes `binding.json`, and prints `REVIEW.md` after recording the saved plan's SHA-256. [Plans](../../src/k8s_infrastructure_provider/registered/_plans.py) | `test_both_entry_points_save_independently_bound_plans_from_two_owners` |
-| `apply`, `verify` | `saved_operation` checks the attempt and confirmed receipt before recording identity. Cilium targets stop after identity until explicit verification follows bootstrap. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../src/k8s_infrastructure_provider/registered/_create.py) | `test_resumes_exact_qualified_plan_and_original_receipts_across_versions` |
+| `register` | `registered.register` reserves the daemon, cluster name, and paths, then prints the private registration path. [Registration](../../clusters/local-kind/registered-kind/lib/registration.sh) | [Concurrent registration](../../tests/test_kind_just.py) |
+| `plan`, `plan-destroy` | The shared `Plan` stages the reviewed snapshots, writes `binding.json`, and prints `REVIEW.md` after recording the saved plan's SHA-256. [Plans](../../src/k8s_infrastructure_provider/registered/_plans.py) | [Independent plans](../../tests/test_kind_just.py) |
+| `apply`, `verify` | `saved_operation` checks the attempt and confirmed receipt before recording identity. Cilium targets stop after identity until explicit verification follows bootstrap. Final proof is `verified.json` with matching state and plan digests, the live UID, and a zero-change repeat plan. [Apply and verify](../../src/k8s_infrastructure_provider/registered/_create.py) | [Resuming an approved plan](../../tests/test_kind_just.py) |
 | `qualify-baseline` | The launcher checks the approved create attempt, unchanged state, registered UID and disposable declaration. The shared storage driver records the fixture UIDs and both Job outcomes, and the launcher publishes final evidence after rechecking the target. | [Baseline qualification tests](../../tests/test_kind_just_baseline_qualification.py) |
-| `bootstrap` | The registered worker stages the overlay from the pinned provider commit, checks rendered resource ownership, and writes `bootstrapped.json` after rollout, empty diff, and final UID checks. [Argo CD](../../src/k8s_infrastructure_provider/registered/_bootstrap.py) | `test_bootstrap_refuses_an_unowned_rendered_cluster_resource_before_apply` |
-| `destroy` | `destroy` checks a private copy of the approved ciphertext. `_confirmed` compares the original approval and journals before `_retire` checks empty state and node absence and archives the registration. [Teardown](../../src/k8s_infrastructure_provider/registered/_destroy.py) | `test_cross_interface_destroy_retires_registration_only_after_verified_removal` |
+| `bootstrap` | The registered worker stages the overlay from the pinned provider commit, checks rendered resource ownership, and writes `bootstrapped.json` after rollout, empty diff, and final UID checks. [Argo CD](../../src/k8s_infrastructure_provider/registered/_bootstrap.py) | [Rejecting unowned resources](../../tests/test_kind_just.py) |
+| `destroy` | `destroy` checks a private copy of the approved ciphertext. `_confirmed` compares the original approval and journals before `_retire` checks empty state and node absence and archives the registration. [Teardown](../../src/k8s_infrastructure_provider/registered/_destroy.py) | [Verified retirement](../../tests/test_kind_just.py) |
 
 The [encrypted destroy tests](../../tests/test_kind_just_destroy.py) interrupt
 the worker during saved apply and again during the post-confirmation node check.
@@ -109,7 +109,7 @@ active journal remains, including a different saved plan. See
 
 ## Saved plan compatibility
 
-The registered launcher checks OpenTofu 1.13.10 and the staged kind 0.0.4
+The registered launcher checks OpenTofu 1.13.10 and the staged kind provider 0.0.4
 selection with `version -json` before using private formats. Read-only
 `init -lockfile=readonly` installs the provider from the reviewed mirror.
 Neither operation compares bytes inside an approved plan.

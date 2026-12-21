@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .check_docs import (
+    current_instructions,
     inline_code,
     markdown_files,
     prose_segments,
@@ -20,6 +21,8 @@ from .check_docs import (
     validate_links,
     visible_lines,
 )
+from .references import check_references
+from .toolchain import check_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 ISSUE_HEADINGS = ("Goal", "Scope", "Dependencies", "Acceptance criteria", "Verification")
@@ -203,6 +206,9 @@ def check_repository(root: Path) -> list[str]:
         if not (root / required).is_file():
             errors.append(f"{required}: required repository guidance or lock is missing")
     errors.extend(check_documentation(root))
+    lines = list(current_instructions(root))
+    errors.extend(check_tools(root, lines))
+    errors.extend(check_references(root, lines))
     errors.extend(check_templates(root))
     errors.extend(check_adrs(root))
     return sorted(set(errors))

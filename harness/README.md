@@ -57,6 +57,8 @@ Keep local destinations within the checkout. Rerun
 
 ## Repair repository policy violations
 
+For tool or test drift, follow the [current guide checks](../docs/development/harness.md#current-guide-checks).
+
 Address the reported path and rule. Restore missing guidance, template
 sections, or ADR index entries as needed. For an event failure, set
 `GITHUB_EVENT_PATH` to the local GitHub event file and ensure the human pull

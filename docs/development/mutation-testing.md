@@ -23,7 +23,7 @@ uv run --isolated --locked --offline --only-group mutation python -B -m pytest -
 
 The [pytest replay](../../harness/tests/mutation.py) stages the source,
 project configuration and only the [public API cases](../../harness/mutation_cases.py)
-as `tests/mutation_cases.py` in a fresh directory. It clears inherited
+under the temporary project’s `tests/` directory. It clears inherited
 credentials and plugin settings for Mutmut, disables pytest sockets and
 uses a private home. The explicit pytest options avoid loading the
 checkout's discovery plugin in that temporary project. No cluster, external
