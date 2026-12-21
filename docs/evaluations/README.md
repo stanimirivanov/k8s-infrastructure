@@ -13,6 +13,7 @@
 | [Staged secrets comparison](staged-secrets.md) | Neither scanner qualified. Preserve the [original Git-mode failure](secrets.md) and review staged changes locally. |
 | [Model review](model-review.md) | Retired, unqualified. No inference check remains. |
 | [Consumer pins](consumer-pins.md) | Original archive and preview observations. No consumer adoption claim. |
+| [Dependabot uv compatibility](dependabot-uv.md) | Hosted proposals unqualified. Local locked update comparison and recheck criteria. |
 | [Dependency alternatives](dependencies.md) | Quantity, readiness, transport and audit trade-offs. |
 | [Registered plans](registered-plans.md) | Negative checks for private OpenTofu formats. |
 | [Checkout migration](scripts-refactor.md) | Superseded Q1–Q21 decisions, caller evidence and original counts. |

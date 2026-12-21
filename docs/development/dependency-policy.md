@@ -12,8 +12,8 @@
   review separately because it needs current advisory data.
 - Pin external GitHub Actions to reviewed full commit SHAs. Cluster images,
   source revisions, archives, and state identities keep exact immutable values.
-- Dependabot proposes GitHub Actions updates only. Python updates are manual
-  and lockfile-aware until the hosted updater supports the pinned uv toolchain.
+- Dependabot proposes GitHub Actions updates only. Use the
+  [manual Python procedure](#update-a-python-dependency) for locked changes.
 
 ## Python dependencies and external tools
 
@@ -88,13 +88,39 @@ kind node-image digest, Argo CD release, provider archives, Terraform locks,
 Git source selections, and capability identities remain exact. Changes to
 those selections require their own compatibility and operational review.
 
-Dependabot updates GitHub Actions only. Python updates are a manual,
-lockfile-aware workflow until hosted uv support is reliable for the pinned
-toolchain. Every update receives normal tests and review; an automated pull
-request does not establish that a provider target, cost, or state transition is
-safe.
+## Update a Python dependency
+
+GitHub supports uv. The [compatibility evaluation](../evaluations/dependabot-uv.md)
+found no hosted update proving compatibility with our exact required version.
+Keep the [Actions schedule](../../.github/dependabot.yml) unchanged. Recheck
+when the required version changes or the updater can honor it. Hosted
+proposals are **production-optional** and require separate authorization.
+
+1. Use a clean checkout and run `make doctor` and `make bootstrap`.
+   Review the target release, source, license and dependency impact.
+   Update `pyproject.toml` only if a declaration must change. Keep the
+   required uv version and all group and extra selections intact.
+2. Run `uv lock --upgrade-package NAME==VERSION` with the reviewed
+   distribution and version. Review `git diff -- pyproject.toml uv.lock` including
+   markers, sources, transitive changes and artifact hashes. Investigate
+   unrelated changes before proceeding. If the cache lacks inputs, stage
+   the reviewed packages in a disposable environment while connected with
+   `uv sync --locked --all-groups --all-extras --no-install-project`.
+3. In a fresh environment with staged inputs run `uv lock --check --offline`,
+   `uv sync --locked --offline --all-groups --all-extras --no-install-project`
+   and `uv export --locked --offline --all-groups --all-extras --no-emit-project --no-header --quiet`.
+   Run `uv run --locked --offline --no-sync python -m pytest -q --disable-socket harness/tests/test_supply_chain.py`.
+   Repeat the targeted resolution from the same base to check reproducibility.
+4. Run `make verify` and `make validate` with the
+   [locked audit prerequisites](#locked-python-audit). Stop on drift,
+   missing hashes, findings or unavailable advisory data. Submit declaration
+   and lock changes together. For rollback restore the reviewed pair from
+   the same revision and repeat locked sync and verification.
 
 ## Review an action update
+
+Automated proposals require normal tests and review. They grant no
+authority for provider changes or live operations.
 
 External workflow steps, reusable jobs and composite steps require the
 upstream commit's full 40 hexadecimal characters and a same-line release
