@@ -227,6 +227,10 @@ if __name__ == "__main__":
             "preview",
         },
     )
+    from k8s_infrastructure_qualification import argo_cycle
+
+    check_exports(argo_cycle, {"Cycle"})
+
     from k8s_infrastructure_provider import minimal_argo
     from k8s_infrastructure_qualification import minimal_argo as argo_evidence
 

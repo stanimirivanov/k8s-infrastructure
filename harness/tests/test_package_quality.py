@@ -77,6 +77,8 @@ class PackageQualityTests(unittest.TestCase):
             ("assets/_workers", f"{PROVIDER}.image_staging._native"),
             ("network/_resources", "subprocess"),
             ("minimal_network/_pods", "subprocess"),
+            (f"../{QUALIFICATION}/_jobs", f"{QUALIFICATION}.argo_cycle._process"),
+            (f"../{QUALIFICATION}/argo_cycle/_window", "subprocess"),
             ("minimal_argo/_inventory", "subprocess"),
             ("assets/_workers", f"{PROVIDER}.minimal_argo._controllers"),
             (f"../{QUALIFICATION}/minimal_argo/_evidence", "subprocess"),

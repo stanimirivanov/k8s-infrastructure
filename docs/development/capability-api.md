@@ -19,6 +19,17 @@ and timeout to the checkout lock, Kubernetes client and private receipt.
 measured cycles to the coordinator. It returns 1 for refused or incomplete
 operations. The `compat` namespace preserves historical checkout imports.
 
+The [cycle coordinator](../../src/k8s_infrastructure_qualification/argo_cycle/__init__.py)
+exports `Cycle`. The [checkout binding](../../scripts/providers/local_kind/minimal_demo/argo/cycle.py)
+supplies the selected provider, deadlines, receipt readers and image checks.
+`Cycle.main(args)` consumes the parsed `cycle` arguments, prints a JSON
+preview by default and returns 1 for refused or incomplete cycles. Execution
+requires the matching target and preview digest plus separate suspend and
+resume approvals. It holds the target lock through the final checkpoint.
+A failed attempt keeps its private journal and any peak data already written.
+Check `requiresLifecycleInspection` before recovery. Never infer restoration
+from a worker exit alone.
+
 The [qualification API](../../src/k8s_infrastructure_qualification/minimal_argo/__init__.py)
 uses `Evidence` to validate the private JSONL window and native counters.
 `Qualification.qualify` requires the same restored Pods and initializer

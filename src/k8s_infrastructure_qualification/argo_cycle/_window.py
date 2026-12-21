@@ -7,15 +7,26 @@ import json
 import os
 import stat
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from uuid import UUID
 
-from .....runtime import diagnostics as failure
-from .. import resource_peaks
+type Document = dict[str, Any]
 
-SECOND = resource_peaks.SECOND
+
+@dataclass(frozen=True)
+class WindowSpec:
+    """Freeze the producer's limits and error types for one observed window."""
+
+    duration: int
+    interval: int
+    second: int
+    max_bytes: int
+    mismatch: type[ValueError]
+    failure: Callable[[Document], ValueError]
 
 
 class Window:
@@ -23,26 +34,26 @@ class Window:
 
     def __init__(
         self,
+        spec: WindowSpec,
         path: Path,
         resources: ExitStack,
-        common: dict,
-        provenance: dict,
-        duration: int,
-        interval: int,
+        common: Document,
+        provenance: Document,
     ) -> None:
+        self.spec = spec
         self.path = path
         self.resources = resources
         self.common = common
         self.provenance = provenance
-        self.duration = duration
-        self.interval = interval
+        self.duration = spec.duration
+        self.interval = spec.interval
         self.handle: BinaryIO | None = None
         self.collection: str | None = None
         self.created: int | None = None
         self.start: int | None = None
         self.end: float | None = None
         self.samples: list[tuple[int, int]] = []
-        self.result: dict | None = None
+        self.result: Document | None = None
         self.checksum = hashlib.sha256()
         self.final_info: tuple[int, int, int] | None = None
 
@@ -69,26 +80,28 @@ class Window:
 
     def receipt_info(self) -> os.stat_result:
         """Recheck that the path identifies the original private descriptor."""
-        assert self.handle is not None
+        if self.handle is None:
+            raise ValueError("Missing collector window or receipt")
         info = os.fstat(self.handle.fileno())
         try:
             named = self.path.lstat()
         except FileNotFoundError:
-            raise failure.IdentityMismatch("Private collector receipt disappeared") from None
+            raise self.spec.mismatch("Private collector receipt disappeared") from None
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != os.geteuid()
             or info.st_mode & 0o077
             or info.st_nlink != 1
             or not os.path.samestat(info, named)
-            or not self.handle.tell() <= info.st_size <= resource_peaks.MAX_RECEIPT_BYTES
+            or not self.handle.tell() <= info.st_size <= self.spec.max_bytes
         ):
-            raise failure.IdentityMismatch("Private collector receipt changed")
+            raise self.spec.mismatch("Private collector receipt changed")
         return info
 
     def final_digest(self) -> str:
         """Prove the finalized bytes match the records already observed."""
-        assert self.handle is not None
+        if self.handle is None:
+            raise ValueError("Missing collector window or receipt")
         info = self.receipt_info()
         if self.handle.tell() != info.st_size:
             raise ValueError("Collector receipt ends with a partial record")
@@ -98,21 +111,21 @@ class Window:
         while offset < info.st_size:
             chunk = os.pread(self.handle.fileno(), min(65536, info.st_size - offset), offset)
             if not chunk:
-                raise failure.IdentityMismatch("Collector receipt shrank after completion")
+                raise self.spec.mismatch("Collector receipt shrank after completion")
             checksum.update(chunk)
             offset += len(chunk)
         self.verify_final()
         if checksum.digest() != self.checksum.digest():
-            raise failure.IdentityMismatch("Collector receipt changed during observation")
+            raise self.spec.mismatch("Collector receipt changed during observation")
         return f"sha256:{checksum.hexdigest()}"
 
     def verify_final(self) -> None:
         """Require the same finalized receipt before passing its path to Argo."""
         info = self.receipt_info()
         if self.final_info != (info.st_size, info.st_mtime_ns, info.st_ctime_ns):
-            raise failure.IdentityMismatch("Collector receipt changed after completion")
+            raise self.spec.mismatch("Collector receipt changed after completion")
 
-    def append(self, row: dict) -> None:
+    def append(self, row: Document) -> None:
         """Validate the collector's ordering, identity and requested cadence."""
         record = row.get("record")
         collection = row.get("collectionId")
@@ -124,7 +137,7 @@ class Window:
             and collection != self.collection
             or self.result is not None
         ):
-            raise failure.IdentityMismatch("Unexpected collector receipt identity or sequence")
+            raise self.spec.mismatch("Unexpected collector receipt identity or sequence")
         if self.collection is None:
             if record != "start" or type(row.get("createdAtUnixNs")) is not int:
                 raise ValueError("Expected the native collector start")
@@ -144,49 +157,55 @@ class Window:
                 or not self.created
                 or not self.created <= start <= now
             ):
-                raise failure.IdentityMismatch("Collector window differs from the original attempt")
+                raise self.spec.mismatch("Collector window differs from the original attempt")
             self.start = start
-            self.end = time.monotonic() + self.duration - (now - start) / SECOND
+            self.end = time.monotonic() + self.duration - (now - start) / self.spec.second
         else:
-            begin, end = row.get("startedElapsedNs"), row.get("finishedElapsedNs")
-            index = len(self.samples)
-            step = self.interval * SECOND
-            if (
-                record != "sample"
-                or type(row.get("index")) is not int
-                or row["index"] != index
-                or index > self.duration // self.interval
-                or type(begin) is not int
-                or type(end) is not int
-                or not index * step <= begin <= (index + 1) * step
-                or not begin <= end <= begin + step
-                or self.samples
-                and (begin < self.samples[-1][1] or not 0 < begin - self.samples[-1][0] <= 2 * step)
-            ):
-                raise ValueError("Collector sample exceeds the requested cadence")
-            self.samples.append((begin, end))
+            self._sample(row)
+
+    def _sample(self, row: Document) -> None:
+        record = row.get("record")
+        begin, end = row.get("startedElapsedNs"), row.get("finishedElapsedNs")
+        index = len(self.samples)
+        step = self.interval * self.spec.second
+        if (
+            record != "sample"
+            or type(row.get("index")) is not int
+            or row["index"] != index
+            or index > self.duration // self.interval
+            or type(begin) is not int
+            or type(end) is not int
+            or not index * step <= begin <= (index + 1) * step
+            or not begin <= end <= begin + step
+            or self.samples
+            and (begin < self.samples[-1][1] or not 0 < begin - self.samples[-1][0] <= 2 * step)
+        ):
+            raise ValueError("Collector sample exceeds the requested cadence")
+        self.samples.append((begin, end))
 
     def require_remaining(self, seconds: int) -> None:
         """Refuse the next mutation when the live window has lost its margin."""
         if self.end is None or self.end - time.monotonic() < seconds:
-            raise failure.Failure({"category": "inadequate-window", "phase": "window-budget"})
+            raise self.spec.failure({"category": "inadequate-window", "phase": "window-budget"})
 
     def opening(self) -> int:
         """Return the durable opening sample's actual completion time."""
-        assert self.start is not None and self.handle is not None
+        if self.start is None or self.handle is None:
+            raise ValueError("Missing collector window or receipt")
         os.fsync(self.handle.fileno())
         return self.start + self.samples[0][1]
 
     def closing(self, resume_completed: int) -> list[int]:
         """Find samples that started strictly after observed restoration."""
-        assert self.start is not None
+        if self.start is None:
+            raise ValueError("Missing collector window or receipt")
         return [
             self.start + begin
             for begin, _end in self.samples
             if self.start + begin > resume_completed
         ]
 
-    def completed(self, code: int, report: dict) -> None:
+    def completed(self, code: int, report: Document) -> None:
         """Require finished native cadence and leave scoped coverage to Argo."""
         result = self.result or {}
         state = result.get("state")
@@ -206,4 +225,4 @@ class Window:
             category = diagnostic.get("category") if isinstance(diagnostic, dict) else None
             if category not in {"timeout", "cancelled", "identity-mismatch"}:
                 category = "incomplete-collection"
-            raise failure.Failure({"category": category, "phase": "collector-completion"})
+            raise self.spec.failure({"category": category, "phase": "collector-completion"})

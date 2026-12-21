@@ -19,6 +19,7 @@ class ReviewedCase(InstallationCase):
         arguments = {
             "configuration": [(NODE_IMAGE,)],
             "minimal_argo": [("checkout",), ("installed",)],
+            "argo_cycle": [("checkout",), ("installed",)],
             "transition": [("checkout",), ("installed",)],
         }
         for program in reviewed_programs():

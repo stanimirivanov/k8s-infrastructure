@@ -75,13 +75,15 @@ runs in integration. Stage the reviewed Git objects before going offline.
 
 ### Verify minimal-demo Argo
 
-Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_minimal_argo.py tests/test_minimal_argo_assets.py tests/test_minimal_argo_recovery.py tests/test_minimal_argo_evidence.py tests/test_minimal_argo_cycle.py tests/test_argo_overlays.py`.
+Run `uv run --locked --offline --no-sync python -m pytest -q tests/test_minimal_argo.py tests/test_minimal_argo_assets.py tests/test_minimal_argo_recovery.py tests/test_minimal_argo_evidence.py tests/test_minimal_argo_cycle.py tests/test_minimal_argo_worker.py tests/test_argo_overlays.py`.
 Use the staged kubectl for local Kustomize rendering. The fixtures
 interrupt scaling, replace controller UIDs, drift grants and repeat a
 completed restore. The [installation replay](../../harness/tests/fixtures/installation/replays/minimal_argo.py)
 runs the lifecycle, recovery, evidence and manifest suites against the selected checkout and
-each installed package during `make package-check`. The measured child
-remains a checkout-only test. These checks use no live cluster.
+each installed package during `make package-check`. The [cycle replay](../../harness/tests/fixtures/installation/replays/argo_cycle.py)
+checks both coordinator origins with the same staged provider. It exercises
+a private Git archive, a conflicting Python path, worker exit and timeout,
+out-of-order samples and retained failure journals. These checks use no live cluster.
 
 ### Verify the Workflows pilot
 
