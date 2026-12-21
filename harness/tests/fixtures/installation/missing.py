@@ -45,6 +45,10 @@ if __name__ == "__main__":
             if sys.argv[2].endswith("._checkout")
             else ("scripts.database",)
         )
+    if ".minimal_database." in sys.argv[2] or sys.argv[2].endswith(".database._admission"):
+        import_module("k8s_infrastructure_provider.minimal_database")
+        import_module("k8s_infrastructure_qualification.database")
+        modules = ("scripts.minimal_database",)
     if ".network." in sys.argv[2]:
         import_module("k8s_infrastructure_provider.network")
         import_module("k8s_infrastructure_qualification.network")
@@ -109,6 +113,9 @@ if __name__ == "__main__":
                 "src.k8s_infrastructure_provider.isolated._compat",
                 "src.k8s_infrastructure_provider.delegated_argo._compat",
                 "src.k8s_infrastructure_provider.database._compat",
+                "src.k8s_infrastructure_provider.minimal_database._controllers",
+                "src.k8s_infrastructure_provider.minimal_database._resources",
+                "src.k8s_infrastructure_qualification.database._admission",
                 "src.k8s_infrastructure_provider.network._compat",
                 "src.k8s_infrastructure_provider.minimal_network._compat",
                 "src.k8s_infrastructure_provider.network._resources",

@@ -95,6 +95,10 @@ details to distinguish an identity refusal, a physical host memory or disk
 admission refusal, a missing image, a controller readiness failure, a
 certificate failure or a replacement failure. A
 failure during replacement can leave the selected Deployment scaled to zero.
+A `drained-<controller>` checkpoint means the previous Pods have left.
+If rescaling fails, that checkpoint remains in `lastCompletedPhase`.
+Preserve the receipt and inspect the Deployment UID and certificate issuer
+before teardown. Manual scaling or deleting the receipt invalidates the proof.
 Keep the detailed state and kubeconfig private. A failed smaller allocation blocks
 qualification. Use a newly admitted disposable target after reviewing a fix.
 

@@ -46,7 +46,7 @@ class MinimalDatabaseCAProbeTests(unittest.TestCase):
                 ).decode()
                 return json.dumps(injected)
 
-            with patch.object(probe, "kube", side_effect=kube):
+            with patch.object(probe.operations, "kube", side_effect=kube):
                 evidence = probe.probe_ca_injection(target)
                 self.assertEqual(evidence["uid"], "owned-ca-probe-uid")
                 self.assertEqual(

@@ -168,11 +168,7 @@ class MinimalNetwork(Inventory):
         """Budget the neutral Pods including one possible controller replacement."""
         controllers, accounted, documents = installation
         run.headroom()
-        fixtures: dict[str, list[Document]] = {role: [] for role in resources.ROLES}
-        for item in documents:
-            if item["kind"] == "Pod":
-                spec = item["spec"]
-                fixtures[spec["nodeSelector"][resources.ROLE]].append(resources.pod_bounds(spec))
+        fixtures = resources.fixture_bounds(documents)
         envelopes = self.network.assets.envelopes(run.target)
         run.receipt["fixtureResourceEnvelope"] = {
             "steady": resources.stage_fit_with_envelopes(envelopes, accounted, fixtures=fixtures),

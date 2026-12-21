@@ -67,14 +67,20 @@ class MinimalDatabaseTests(unittest.TestCase):
             path.write_text(json.dumps(previous))
             with (
                 patch.object(
-                    minimal_database.minimal_bootstrap,
+                    minimal_database.operations.network.bootstrap,
                     "network_operation",
                     return_value=nullcontext(),
                 ),
                 patch.object(
-                    minimal_database.minimal_bootstrap, "network_bootstrap", return_value=(cold, [])
+                    minimal_database.operations.network.bootstrap,
+                    "network_bootstrap",
+                    return_value=(cold, []),
                 ),
-                patch.object(minimal_database.runtime, "incarnation", return_value="owned"),
+                patch.object(
+                    minimal_database.operations.database.lifecycle.runtime,
+                    "incarnation",
+                    return_value="owned",
+                ),
                 patch("scripts.providers.local_kind.runtime.command") as command,
                 self.assertRaises(bootstrap_failure.Failure) as refused,
             ):
@@ -126,25 +132,31 @@ class MinimalDatabaseTests(unittest.TestCase):
                 )
                 with (
                     patch.object(
-                        minimal_database.minimal_bootstrap,
+                        minimal_database.operations.network.bootstrap,
                         "network_operation",
                         return_value=nullcontext(),
                     ),
                     patch.object(
-                        minimal_database.minimal_bootstrap,
+                        minimal_database.operations.network.bootstrap,
                         "network_bootstrap",
                         return_value=(cold, []),
                     ),
-                    patch.object(minimal_database.runtime, "incarnation", return_value="owned"),
+                    patch.object(
+                        minimal_database.operations.database.lifecycle.runtime,
+                        "incarnation",
+                        return_value="owned",
+                    ),
                     patch.object(
                         minimal_database.host_observation,
                         "mem_available",
                         return_value=memory * host_admission.GIB,
                     ),
                     patch.object(
-                        minimal_database.network, "disk_floor", side_effect=ValueError("private")
+                        minimal_database.network.NodeImages,
+                        "disk_floor",
+                        side_effect=ValueError("private"),
                     ),
-                    patch.object(minimal_database.Qualification, "run", start_controller),
+                    patch.object(minimal_database.provider.Rollout, "run", start_controller),
                     self.assertRaises(bootstrap_failure.Failure) as refused,
                 ):
                     minimal_database.qualify(target, {}, "boot")
