@@ -327,16 +327,14 @@ source and preview compatibility without operating a cluster.
 
 The repository policy checker reports the affected path and rule. It validates
 local Markdown destinations and anchors, required summaries, issue and pull
-request templates, and ADR numbering and indexing. It does not prescribe a
-GitHub Action reference style, resolve remote links, or infer infrastructure
-health. Regression tests cover accepted and rejected states.
+request templates, and ADR numbering and indexing. It does not resolve remote links or infer infrastructure health. Regression tests cover accepted and rejected states.
 
 `harness.check_docs.shell_fences` returns the text and line range of each shell
 fence for inventory callers. Pass a document role of example, archived, or
 operation. A fence can override it with an info string such as `bash example`.
 
-The setup-uv action intentionally retains its reviewed commit hash as the owner's
-explicit exception to the general major-version action preference.
+The offline `script-sprawl` check enforces [immutable action references](dependency-policy.md#review-an-action-update)
+independently of the reviewed step fingerprints.
 
 For event replay use the [trusted base procedure](ci-recovery.md#pr-metadata).
 See the [configuration API](capability-api.md#configuration) for the

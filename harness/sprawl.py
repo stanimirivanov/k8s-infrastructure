@@ -361,26 +361,40 @@ def _budget_findings(workflow: str, jobs: dict[str, Any]) -> list[str]:
 
 def _actions_findings(path: Path, approved: dict[str, Any], *, composite: bool) -> list[str]:
     try:
-        from yaml import YAMLError, safe_load
+        from yaml import YAMLError
+
+        from .action_pins import load_actions
     except ModuleNotFoundError as error:
         raise InventoryUnavailable(
             "PyYAML is unavailable in the active Python environment"
         ) from error
 
     try:
-        document = safe_load(path.read_text(encoding="utf-8"))
+        document, findings = load_actions(path.read_text(encoding="utf-8"))
         if composite:
             action = document["runs"]
             if action["using"] != "composite":
                 if approved:
                     raise ValueError("expected a composite action for the registered steps")
-                return []
+                return findings
             document = {"jobs": {"composite": {"steps": action["steps"]}}}
         steps = _workflow_steps(document, composite=composite)
     except (OSError, ValueError, AttributeError, KeyError, TypeError, YAMLError) as error:
         return [f"cannot inspect workflow steps: {error}"]
 
-    findings = _budget_findings(path.name, document["jobs"])
+    findings.extend(_budget_findings(path.name, document["jobs"]))
+    findings.extend(_wiring_findings(path, approved, steps, composite=composite))
+    return findings
+
+
+def _wiring_findings(
+    path: Path,
+    approved: dict[str, Any],
+    steps: list[tuple[str, str, str, str]],
+    *,
+    composite: bool,
+) -> list[str]:
+    findings = []
     seen = set()
     for name, kind, command, fingerprint in steps:
         if name in seen:
@@ -678,10 +692,7 @@ def inventory_findings(
         if (index_mode == "100755" or mode & 0o111) and name not in executables:
             findings.append((name, "unregistered executable file"))
         workflow = path.parent == root / ".github/workflows" and path.suffix in {".yaml", ".yml"}
-        action = path.is_relative_to(root / ".github/actions") and path.name in {
-            "action.yaml",
-            "action.yml",
-        }
+        action = path.name in {"action.yaml", "action.yml"}
         if workflow or action:
             approved = inventory.get("ci", {}).get(name, {})
             findings.extend(

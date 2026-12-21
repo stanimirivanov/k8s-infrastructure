@@ -204,8 +204,8 @@ legacy = "scripts.iac_pilot"
 "tests/test_workflows.py" = "test"
 
 [inventory.ci.".github/workflows/drift.yml"]
-"drift / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
-"drift / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"drift / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "96a80c3a04d0e6e1fe373e448fe682c4970f62f6dc8cb6c894dcd56731e19bdf" }
+"drift / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "drift / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "drift / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "drift / Report dependency and documentation drift" = { kind = "harness", command = "uv run --locked --offline python -m harness stage drift", sha256 = "2487b48336dbb35202b4582c072c69706a845e471c85c20f5d90cc0ed2d9ee36" }
@@ -218,7 +218,7 @@ legacy = "scripts.iac_pilot"
 "offline-plan / Check out reviewed legacy fixture" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "1c8d88197fb214c5904cdedd5bfcc16ea25dd96fdbb1d20cedc838deb39ac36a" }
 "offline-plan / Check out qualified provider revision" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "db7e91297dfb78bfb68643bbdb2ed6d8dcae3879686caab4f4106ab2ce551e04" }
 "offline-plan / Check out reviewed pre-extraction lifecycle" = { kind = "declarative", command = "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0", sha256 = "d665b70b4c7057d56737991e792ef80fda8e5e675862ddca85c742a2524e6a35" }
-"offline-plan / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"offline-plan / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "offline-plan / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "offline-plan / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "offline-plan / Install pinned just" = { kind = "setup", command = "umask 077", sha256 = "b74d98b0894e741d97015b48b64c7da9c0f3baeea546c7a5ba3a73f3014e0c83" }
@@ -242,41 +242,41 @@ legacy = "scripts.iac_pilot"
 "rehearse / Record rehearsal results" = { kind = "operational", command = "{", sha256 = "f41bc7648b1f7fb72da88d0bdf7432f299d7d588737d0a37fa6acad46541f652" }
 
 [inventory.ci.".github/workflows/pr-metadata.yml"]
-"issue-linked-pr-metadata / Check out the trusted base revision" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "b6115cf160e58528e7af6a3d16c05bfb33759a4514be86de8a766ddc22f43725" }
-"issue-linked-pr-metadata / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"issue-linked-pr-metadata / Check out the trusted base revision" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "f61ebd1ad7389179078ff4adf91ded12a61fdb9488c16168dc79d3c9ba93fc97" }
+"issue-linked-pr-metadata / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "issue-linked-pr-metadata / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "87ada16693e1d296897433e560fe9d71bceaafc53c3f650d1a94eaa3b78ed65e" }
 "issue-linked-pr-metadata / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
 "issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "uv run --locked --offline python -m harness check repository-policy --pr-event", sha256 = "178b0f6b342ec8ad669e9642b77aa92b658c48c2039e9a22fad02ef899db2075" }
 
 [inventory.ci.".github/workflows/validate.yml"]
 "validate / Stage pinned database renderer" = { kind = "setup", command = "tools=$(mktemp -d)", sha256 = "af831e4d20f01d78ccebbb6c997957c0b7e48ec48abc25b600fa957512673783" }
-"validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6d2eef8ef375aa0555e5d5e00770e3a288da95fcd8985503301903796cbfee0f" }
-"validate / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"validate / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "7177db841e62bf45eaafb0f230af82ffbb8247da3dee26fbc308e579c6e61b44" }
+"validate / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "validate / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "validate / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
-"validate / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
+"validate / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e", sha256 = "1f1872a852919e6f8e3d4557f60296607f70e14078003a0303931288ac47c9d7" }
 "validate / make doctor" = { kind = "harness", command = "make doctor", sha256 = "a2a553decc1a38d8a06103166c5a81b7f8a4eac57155b3f981573962a87ea06c" }
 "validate / Verify offline tests and package coverage" = { kind = "harness", command = "uv run --locked --offline python -m harness check pr-quality", sha256 = "3a18fbba85798ace839d684b39b310031eeed74247bff62aaf63d3bfb6139890" }
 "validate / Set up pinned OpenTofu" = { kind = "declarative", command = "./.github/actions/setup-pinned-opentofu", sha256 = "ba69f178e17b465ed1c09c13a3b8fd1688d89e80eeb6669e36cf7486f014db6b" }
 "validate / Validate kind substrate offline" = { kind = "harness", command = "exec python3 -m harness hosted-check kind-tofu \"$RUNNER_TEMP\"", sha256 = "661cfb871364dc74ed5640f5417f67a634f5de00aae4e26bcae9075db76640d5" }
 "validate / Verify the baseline Argo CD overlay from pinned inputs" = { kind = "harness", command = "exec python3 -m harness hosted-check baseline-argocd \"$RUNNER_TEMP\"", sha256 = "51dd6ebe17e174721a960fba1783413444b290fe6bf016395f28ef476ce9bf44" }
-"supply-chain / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
-"supply-chain / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"supply-chain / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "96a80c3a04d0e6e1fe373e448fe682c4970f62f6dc8cb6c894dcd56731e19bdf" }
+"supply-chain / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "supply-chain / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "supply-chain / exec python -m harness check supply-chain" = { kind = "harness", command = "exec python -m harness check supply-chain", sha256 = "3aecdc75df6e9b15c636d0d6022c50a06c01e3164cbc9bea5d00eaa530ed58be" }
 "workflows-asset / Stage pinned database renderer" = { kind = "setup", command = "tools=$(mktemp -d)", sha256 = "af831e4d20f01d78ccebbb6c997957c0b7e48ec48abc25b600fa957512673783" }
-"workflows-asset / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
-"workflows-asset / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"workflows-asset / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "96a80c3a04d0e6e1fe373e448fe682c4970f62f6dc8cb6c894dcd56731e19bdf" }
+"workflows-asset / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "workflows-asset / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "workflows-asset / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
-"workflows-asset / Install Helm for pinned networking render" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
+"workflows-asset / Install Helm for pinned networking render" = { kind = "declarative", command = "azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e", sha256 = "1f1872a852919e6f8e3d4557f60296607f70e14078003a0303931288ac47c9d7" }
 "workflows-asset / exec python -m harness check workflows-asset" = { kind = "harness", command = "exec python -m harness check workflows-asset", sha256 = "3ce02ec49a52bf7eb33cb6b3002f0b870ae7dd227b2ed1c355c859a19ddf148f" }
 "provider-independence / Stage pinned database renderer" = { kind = "setup", command = "tools=$(mktemp -d)", sha256 = "af831e4d20f01d78ccebbb6c997957c0b7e48ec48abc25b600fa957512673783" }
-"provider-independence / actions/checkout" = { kind = "declarative", command = "actions/checkout@v7", sha256 = "6377b2698789a2ad456ea56b4e9699c9010b84003b9b03bf4807ddb1a780ae43" }
-"provider-independence / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@v7", sha256 = "592816a477f828b4bb2af6ddd717ee65045651f476bbb20dbc588924b2534e30" }
+"provider-independence / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "96a80c3a04d0e6e1fe373e448fe682c4970f62f6dc8cb6c894dcd56731e19bdf" }
+"provider-independence / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
 "provider-independence / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "ebf830be7bade9c2d0330bb7a394c07edcb9a7fa620861aa6d25627a475c68e3" }
 "provider-independence / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
-"provider-independence / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@v5", sha256 = "d54010eb32f60d50c3009fd61f3c770c866f3b3fdbc851d2cbddd9a25eda5e5f" }
+"provider-independence / Install Helm for offline resource metrics rendering" = { kind = "declarative", command = "azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e", sha256 = "1f1872a852919e6f8e3d4557f60296607f70e14078003a0303931288ac47c9d7" }
 "provider-independence / uv run --locked --offline python -m harness check provider-independence" = { kind = "harness", command = "uv run --locked --offline python -m harness check provider-independence", sha256 = "43f2c755353786b41400a82de790d0c7b5c2a65b81a01a7c4716381eac4f2b7d" }
 
 [inventory.executable]

@@ -314,8 +314,8 @@ consumer Applications to force a match.
 `make validate` runs offline policy/behavior and advisory checks.
 `make delegated-argo-asset-check` verifies official hashes without cluster access;
 the existing CI asset job includes it alongside legacy checks. Network asset
-verification stays separate from offline acceptance. The setup-uv SHA stays the
-owner-approved exception to major-version action references.
+verification stays separate from offline acceptance. Hosted setup follows the
+[shared action policy](development/dependency-policy.md#review-an-action-update).
 
 See [ADR 0005](decisions/0005-delegated-consumer-argo.md) and
 [I01](isolated-local-consumers.md). I03 networking/trusted ingress and I04 storage
