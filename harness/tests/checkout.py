@@ -13,6 +13,14 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_FILES = (
+    ".python-version",
+    "clusters/local-kind/iac-pilot/main.tf",
+    "clusters/local-kind/iac-pilot/.terraform.lock.hcl",
+    "clusters/local-kind/iac-pilot/just-linux-amd64.sha256",
+    "clusters/local-kind/minimal-demo/profile.yaml",
+    "harness/doctor.py",
+    "harness/toolchain.py",
+    "harness/references.py",
     ".github/actions/setup-pinned-opentofu/action.yml",
     ".github/ISSUE_TEMPLATE/work-item.md",
     ".github/PULL_REQUEST_TEMPLATE.md",

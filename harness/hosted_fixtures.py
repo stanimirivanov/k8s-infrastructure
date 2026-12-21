@@ -304,3 +304,13 @@ def run_hosted_stage(fixture: str, destination: Path, timeout: int | None) -> in
     finally:
         os.umask(previous_umask)
     return 0
+
+
+def staged_releases() -> dict[str, tuple[str, str]]:
+    """Expose the actual release URLs and filenames for offline comparison."""
+    return {
+        "kind": (_ARTIFACTS["kind"].url, "kind-linux-amd64"),
+        "kubectl": (_ARTIFACTS["kubectl"].url, "kubectl"),
+        "just": (_JUST_URL, _JUST_ARCHIVE),
+        "kind provider": (_PROVIDER_ARCHIVE.url, _PROVIDER_ARCHIVE.filename),
+    }

@@ -89,7 +89,7 @@ supply-chain checks. Read each check's diagnostics in the run log.
   advisory-service diagnostic and rerun. The stage still reports other
   results, including documentation findings.
 
-After `make bootstrap`, replay from a checkout with Python 3.12.14, Make, and
+After `make bootstrap`, replay from a checkout with Python 3.12, Make, and
 uv 0.12.5 using `uv run --locked --offline python -m harness stage drift`. The
 audit queries OSV when advisory data is missing from the local cache. A checkout
 or tool-install failure appears in the hosted setup step before the stage starts.

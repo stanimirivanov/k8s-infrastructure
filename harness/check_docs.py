@@ -306,3 +306,48 @@ def main() -> int:
         return 1
     print("Validated local Markdown links and anchors.")
     return 0
+
+
+def current_instructions(root: Path) -> Iterator[tuple[str, int, str]]:
+    """Yield located guide prose, inline code and active shell examples.
+
+    Decisions, import maps and measurements describe their own revisions.
+    Keep link destinations and comments out of the executable examples.
+    """
+    for path in markdown_files(root):
+        name = path.relative_to(root).as_posix()
+        if name.startswith(("docs/evaluations/", "docs/migrations/", "docs/decisions/")):
+            continue
+        if not (
+            name.startswith("docs/")
+            or name in {"README.md", "CONTRIBUTING.md", "harness/README.md"}
+        ):
+            continue
+        text = path.read_text(encoding="utf-8")
+        yield from _instruction_lines(name, text)
+
+
+def _instruction_lines(name: str, text: str) -> Iterator[tuple[str, int, str]]:
+    for token in _MARKDOWN.parse(text):
+        if token.type != "inline" or not token.map:
+            continue
+        content = "".join(
+            "\n" if part.type in {"softbreak", "hardbreak"} else part.content
+            for part in token.children or ()
+            if part.type in {"text", "code_inline", "softbreak", "hardbreak"}
+        )
+        yield from _prose_lines(name, token.map[0] + 1, content)
+    for fence in runbook_fences(name, text):
+        if fence.role == ShellFenceRole.OPERATION:
+            for line, value in enumerate(fence.text.splitlines(), fence.start_line + 1):
+                yield name, line, value
+
+
+def _prose_lines(name: str, start: int, content: str) -> Iterator[tuple[str, int, str]]:
+    """Include a soft-wrapped version with its tool while retaining source positions."""
+    lines = content.splitlines()
+    for index, value in enumerate(lines):
+        line = start + index
+        if index + 1 < len(lines) and re.match(r"v?[0-9]+[.][0-9]+", lines[index + 1]):
+            value += " " + lines[index + 1].split()[0]
+        yield name, line, value

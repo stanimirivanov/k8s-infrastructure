@@ -110,3 +110,11 @@ echo v4.1.4""",
         self.assertIn("uv 0.12.5 required, found missing from PATH", result.stdout)
         self.assertIn("kubectl v1.35.0", result.stdout)
         self.assertNotIn("private-detail", result.stdout)
+
+    def test_doctor_tracks_the_project_renderer_pins(self):
+        project = self.root / "pyproject.toml"
+        project.write_text(project.read_text().replace('helm = "v4.1.4"', 'helm = "v4.2.0"'))
+        self.pinned_uv()
+        self.tool("helm", "echo v4.1.4")
+        result = self.doctor()
+        self.assertIn("Helm v4.2.0 required, found v4.1.4", result.stdout)

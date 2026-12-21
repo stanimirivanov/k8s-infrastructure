@@ -39,7 +39,7 @@ retry, start a new hosted run.
 Infrastructure owns the disposable kind substrate and the pinned Argo CD
 installation. Argo CD reconciles consumer workloads. The rehearsal uses
 OpenTofu 1.13.10 and the pinned Linux AMD64 build of
-`registry.terraform.io/elioseverojunior/kind` 0.0.4. The trusted archive
+kind provider 0.0.4 (`registry.terraform.io/elioseverojunior/kind`). The trusted archive
 checksum, also in the dependency lock, is
 `7c9d7a8817d0a3293e4a358d9ab88f16c69ef13c6479130e5a790c0b2d1a4e46`.
 

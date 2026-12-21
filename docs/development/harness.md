@@ -41,6 +41,26 @@ it and the certificate/CSR/CLI regression tests. Rendering uses synthetic,
 non-deployable values, never live certificate material. The explicit certificate
 operations and real kubelet/aggregation TLS acceptance remain separate from CI.
 
+## Current guide checks
+
+Repository policy compares setup actions, hosted downloads and current guide
+versions with the same inputs used to select tools. Python comes from
+`.python-version`. The uv requirement and `tool.harness.renderers` in
+`pyproject.toml` drive doctor. The minimal-demo profile owns the kind CLI.
+Under `clusters/local-kind/iac-pilot/`, the Just checksum filename,
+`main.tf` and `.terraform.lock.hcl` own Just, OpenTofu and the kind provider
+respectively. Repair the consumer at the reported location. Change an owner
+only during an intentional upgrade.
+
+Prefer a descriptive link to the test file. For precise examples, policy
+checks filenames and globs, dotted test modules, pytest node IDs (including
+parameter IDs), single-line keyword expressions and the registered
+lifecycle guide’s bare test methods. Run `pytest --collect-only -q` in the
+locked environment to find current names. Collection imports checkout tests
+with sockets disabled. It runs neither test bodies nor guide commands.
+Archived shell examples and records under `docs/evaluations/`,
+`docs/decisions/` and `docs/migrations/` keep their original versions.
+
 ## Verification tiers
 
 | Tier | Command | Evidence and prerequisites |
