@@ -67,6 +67,10 @@ original check, including `--pr-event` when verifying PR metadata.
 
 ## Repair script-sprawl violations
 
+Generate the [offline caller report](../docs/development/scripts-refactor.md#generate-caller-evidence)
+before changing a compatibility route. Review unresolved references and
+archived pins separately from the base-aware check.
+
 When `origin/main` is missing, set `REFACTOR_BASE` to the reviewed local
 base commit. An unavailable base returns status 2. Compare the same base
 before and after the change.

@@ -22,6 +22,43 @@ replay and `sh example` only for inert illustrations. Review active and
 archived blocks in order, including language and role. Prose edits leave
 their digest unchanged.
 
+### Generate caller evidence
+
+Run `uv run --locked --offline --no-sync python -m harness adapters` in a
+full clone. Keep JSON output outside the checkout. Exit 0 means the routes
+match the registry, 1 flags added, removed, changed or ambiguous routes
+and 2 means evidence is incomplete. Restore the reviewed Git objects
+before relying on a comparison. No consumer checkout or credentials are needed.
+
+Read `comparison.reclassified` alongside `surface` and `files`. The
+[41 import-only aliases](../evaluations/scripts-refactor.md#import-only-compatibility-inventory)
+belong to `3d52b381`. Later conversions of implementations into wrappers
+change that count even with no path additions. Runnable wrappers include
+workers. Module aliases can also be commands. Object forwarding can reach
+multiple implementations. Count distinct direct targets separately.
+For Python functions under `scripts/` and `src/` and active Markdown shell
+blocks, the comparison cancels identical units in place, then pairs exact
+moves once across files. It compares function syntax trees and block text.
+A rewrite counts as one removal and one addition. Review the diff before
+claiming a behavior or manual step disappeared.
+
+Use `routes` to distinguish public instructions, runtime imports and
+commands, test fixtures including string mocks, and plain mentions.
+These are static references. Review `computed` expressions manually.
+The reviewed consumer sources and entry points in `adapters.pins` seed
+a shortest import or invocation chain through each archived provider.
+They establish historical reachability only. For example,
+`delegated_argo_schema` has historical callers. The
+[module identity test](../../tests/test_provider_compatibility.py)
+alone cannot establish current operational use. Unknown use never
+justifies retirement.
+
+For #305 review one `policy.families` entry per change. Confirm the
+owner, migrate each caller to its route's replacement, replay the family
+exit test and applicable archived pins, and use the recorded rollback
+if compatibility fails. The report neither retires routes nor emits
+deprecation warnings.
+
 ### Retained families and exit checks
 
 | Owner and family | Caller and standard alternative | Reason to retain and migration check |
@@ -31,7 +68,7 @@ their digest unchanged.
 | Registered kind, Just and shell libraries | Operators use Just, Bash, OpenTofu and kubectl | Preserve operator behavior and pinned replay. The [declarative cluster rule](engineering-standards.md#declarative-cluster-tree) freezes the five remaining files for retirement. Create, verification and encrypted teardown use the registered package. Retire the two remaining libraries with their callers, move dispatch out in #326 and remove the exceptions in #327. Replay `make kind-plan-check`. |
 | Provider lifecycle, capacity, recovery and metrics | Consumer archives and operators use kind, Docker, Helm and kubectl | Preserve selected profile, local limits, private state and recovery receipts. Require the [archive replay](provider-consumer-pin-qualification.md) and existing profile fixtures before switching callers. |
 | Capability and qualification commands | Network, database, Argo and storage callers use Helm, Kustomize, Kubernetes Jobs and the packaged asset API | Keep release selection, deadlines, UID checks and failure evidence. Require installed and staged success and refusal tests in [the migration gate](testing.md#verify-a-python-migration). |
-| Import forwarding | Consumers and historical tests can import canonical modules directly | Retain shared module state and documented imports until the [caller audit](../evaluations/scripts-refactor.md#import-only-compatibility-inventory) and archive replay permit retirement under #305. |
+| Import forwarding | Consumers and historical tests can import canonical modules directly | Retain shared module state and documented imports until the [current caller report](#generate-caller-evidence) and archive replay permit retirement under #305. |
 | Historical OpenTofu pilot | The [rehearsal](../kind-iac-rehearsal.md) uses `scripts.iac_pilot` with native `tofu show -json`, kind and kubectl. The three grouped adapters bind the selected checkout and preserve imports. | Keep these paths until the archived command, pending receipts and runtime/state imports have passed replacement replay and the #305 caller audit. The installed preview remains offline. |
 | Perfeng kind discovery | `LocalKind.clusters()` guards native kind inventory with Docker context inspection. The metrics caller uses `verify_local_docker()` without inventory | Keep `scripts/local_kind.py` and the provider adapter for the Environment archive reader, metrics and bootstrap imports until all pins and imports migrate and pass replay (#305). |
 | Minimal-demo Docker generator | kind discovers Docker through PATH. kind v0.31.0 has no stopped-node callback | The packaged [Docker adapter](../../src/k8s_infrastructure_provider/cold_start/_docker.py) generates the private launcher for minimal bootstrap. Retire interception only with [equivalent pre-start proof](../decisions/0016-bounded-kind-prestart.md). |

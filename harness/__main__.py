@@ -21,6 +21,20 @@ def _manifest_failure(errors: list[str]) -> int:
     return 1
 
 
+def _stage(root: Path, manifest: dict, stage: str) -> int:
+    status = 0
+    distinguish_incomplete = stage == "drift"
+    for check_id, check in manifest["checks"].items():
+        if stage not in check["stages"]:
+            continue
+        outcome = run_check(root, manifest, check_id, distinguish_incomplete=distinguish_incomplete)
+        if outcome == 0:
+            print(f"{check_id}: passed", flush=True)
+        elif check["blocking"]:
+            status = max(status, outcome)
+    return status
+
+
 def main() -> int:
     """Run a harness command using the process arguments.
 
@@ -33,6 +47,9 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(prog="python -m harness", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "adapters", help="report current compatibility routes and pinned callers as JSON"
+    )
     commands.add_parser("doctor", help="check the local toolchain before bootstrap")
     commands.add_parser("list", help="list registered checks and their stages")
     explain = commands.add_parser("explain", help="describe a check without running it")
@@ -85,23 +102,15 @@ def main() -> int:
         errors = manifest_errors(root, manifest)
     if errors:
         return _manifest_failure(errors)
+    if args.command == "adapters":
+        from .adapters import report
+
+        return report(root, manifest)
     if args.command == "lint":
         print("Harness manifest is valid.")
         return 0
     if args.command == "stage":
-        status = 0
-        distinguish_incomplete = args.stage == "drift"
-        for check_id, check in checks.items():
-            if args.stage not in check["stages"]:
-                continue
-            outcome = run_check(
-                root, manifest, check_id, distinguish_incomplete=distinguish_incomplete
-            )
-            if outcome == 0:
-                print(f"{check_id}: passed", flush=True)
-            elif check["blocking"]:
-                status = max(status, outcome)
-        return status
+        return _stage(root, manifest, args.stage)
 
     if args.command != "list":
         if args.check not in checks:

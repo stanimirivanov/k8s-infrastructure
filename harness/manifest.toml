@@ -458,3 +458,132 @@ _kind = "operational"
 "docs/retained-profile-transition.md" = "fab99bd63f012919e3a95f00570fbaf21b81b53bb8f0578eb6fbca4d9b2e606c"
 "docs/transition-interruption-qualification.md" = "cd0435177550321bb4623bde1d47a2d5904bcb0aa79da39461d7a1b5a5b679b8"
 "harness/README.md" = "620ac878f2ed0083d3250f22c41d396656fc5c99f03054bfeb8350ec69972b9a"
+
+# Reviewed starting paths, never inferred from today's provider.
+[adapters]
+baseline = "3d52b3818fdee47b743001518b0bb084d25964b0"
+review = "#305, one family per approval"
+rollback = "Revert the family change, restore the original imports and repeat its exit test."
+
+[adapters.pins.perfeng]
+consumer = "perfeng-environment@27a53f79051bc158e0800b49c93200420571c474"
+source = "deployments/local-infrastructure.json and scripts/infrastructure_runtime.py"
+provider = "59b175492aad9d4b0900d03fe04dd0b2ff60c8eb"
+roots = ["scripts.local_kind", "scripts.argocd", "scripts.resource_metrics"]
+
+[adapters.pins.fleetiq_d06]
+consumer = "fleetiq-deploy@a705260a2af6cd4953ba4004d91b21b0a959c22f"
+source = "environments/local-installation/target.json and docs/operations/d06-target-preview.md"
+provider = "41c558a54bc923fa69d7afc42bc663b763c3add5"
+roots = ["scripts.consumer_kind", "scripts.network", "scripts.database", "scripts.delegated_argo"]
+
+[adapters.pins.fleetiq_minimal]
+consumer = "fleetiq-deploy@a705260a2af6cd4953ba4004d91b21b0a959c22f"
+source = "docs/operations/minimal-demo-operator-baseline.md, provider preflight and admission links"
+provider = "db9f01b7db30a4a72581781af35c04f38f9a1ec7"
+roots = ["scripts.minimal_delegation", "scripts.minimal_delegation_policy"]
+
+[adapters.families.harness]
+prefixes = ["harness"]
+owner = "@stanimirivanov"
+exit_test = "Compare direct script and harness output, PR metadata and status."
+
+[adapters.families.perfeng]
+prefixes = ["scripts.providers.local_kind.perfeng", "scripts.capabilities.argo_cd"]
+owner = "@stanimirivanov"
+exit_test = "Replay the Perfeng lock, literal reader and kind and Argo previews."
+
+[adapters.families.metrics]
+prefixes = ["scripts.capabilities.resource_metrics"]
+owner = "@stanimirivanov"
+exit_test = "Replay the pinned metrics preview, renderer and certificate refusal cases."
+
+[adapters.families.isolated]
+prefixes = ["scripts.providers.local_kind.cli", "scripts.providers.local_kind.lifecycle", "scripts.providers.local_kind.profile", "scripts.providers.local_kind.runtime", "scripts.providers.local_kind.state"]
+owner = "@stanimirivanov"
+exit_test = "Replay D06 kind preview and isolated ownership and teardown refusals."
+
+[adapters.families.capacity]
+prefixes = ["scripts.providers.local_kind.capacity"]
+owner = "@stanimirivanov"
+exit_test = "Compare capacity previews, scheduler and repair refusal fixtures."
+
+[adapters.families.transition]
+prefixes = ["scripts.providers.local_kind.transition"]
+owner = "@stanimirivanov"
+exit_test = "Replay retained transition state, rollback and drill fixtures."
+
+[adapters.families.pilot]
+prefixes = ["scripts.providers.local_kind.iac_pilot"]
+owner = "@stanimirivanov"
+exit_test = "Replay the installed pilot preview and pending plan refusals."
+
+[adapters.families.kubernetes]
+prefixes = ["scripts.kube", "scripts.providers.local_kind.kubernetes"]
+owner = "@stanimirivanov"
+exit_test = "Compare object helper identities and target-bound kubectl failures."
+
+[adapters.families.runtime]
+prefixes = ["scripts.runtime"]
+owner = "@stanimirivanov"
+exit_test = "Replay bounded process termination and diagnostic redaction cases."
+
+[adapters.families.admission]
+prefixes = ["scripts.capabilities.host_admission"]
+owner = "@stanimirivanov"
+exit_test = "Compare documented Python admission and host observation fixtures."
+
+[adapters.families.workflows]
+prefixes = ["scripts.capabilities.argo_workflows"]
+owner = "@stanimirivanov"
+exit_test = "Compare workflow preview, assets and delegation render fixtures."
+
+[adapters.families.database]
+prefixes = ["scripts.capabilities.database"]
+owner = "@stanimirivanov"
+exit_test = "Replay D06 database preview and staged database worker failures."
+
+[adapters.families.network]
+prefixes = ["scripts.capabilities.network"]
+owner = "@stanimirivanov"
+exit_test = "Replay D06 network preview, manifests and TLS refusal fixtures."
+
+[adapters.families.delegated_argo]
+prefixes = ["scripts.capabilities.delegated_argo"]
+owner = "@stanimirivanov"
+exit_test = "Replay D06 delegation preview, policy and schema refusals."
+
+[adapters.families.bootstrap]
+prefixes = ["scripts.providers.local_kind.minimal_demo.bootstrap", "scripts.providers.local_kind.minimal_demo.docker", "scripts.providers.local_kind.minimal_demo.foundation"]
+owner = "@stanimirivanov"
+exit_test = "Replay cold preview, Docker worker and missing source refusals."
+
+[adapters.families.peaks]
+prefixes = ["scripts.providers.local_kind.minimal_demo.resource_peaks", "scripts.providers.local_kind.minimal_demo.peak_observation"]
+owner = "@stanimirivanov"
+exit_test = "Replay bounded collection, incomplete evidence and Argo sampling."
+
+[adapters.families.minimal_argo]
+prefixes = ["scripts.providers.local_kind.minimal_demo.argo"]
+owner = "@stanimirivanov"
+exit_test = "Replay pinned and installed cycle, recovery and worker exit fixtures."
+
+[adapters.families.minimal_network]
+prefixes = ["scripts.providers.local_kind.minimal_demo.network"]
+owner = "@stanimirivanov"
+exit_test = "Compare minimal network previews and node identity refusals."
+
+[adapters.families.minimal_database]
+prefixes = ["scripts.providers.local_kind.minimal_demo.database"]
+owner = "@stanimirivanov"
+exit_test = "Replay storage qualification and private CA refusal fixtures."
+
+[adapters.families.minimal_delegation]
+prefixes = ["scripts.providers.local_kind.minimal_demo.delegation"]
+owner = "@stanimirivanov"
+exit_test = "Replay FleetIQ admission, storage worker and delegation denials."
+
+[adapters.families.configuration]
+prefixes = ["scripts.verification"]
+owner = "@stanimirivanov"
+exit_test = "Compare configuration output with and without the harness."
