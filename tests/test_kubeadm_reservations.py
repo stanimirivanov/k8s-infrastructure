@@ -43,6 +43,8 @@ BASE = {
 def merge(path: Path) -> dict:
     """Exercise JSON merge locally against the relevant kind template fields."""
     with tempfile.TemporaryDirectory() as home:
+        patch = Path(home) / "kubeletconfiguration+merge.yaml"
+        patch.write_bytes(path.read_bytes())
         result = subprocess.run(
             [
                 "kubectl",
@@ -52,7 +54,7 @@ def merge(path: Path) -> dict:
                 "-f",
                 "-",
                 "--patch-file",
-                str(path.resolve()),
+                str(patch),
                 "-o",
                 "json",
             ],
@@ -98,7 +100,7 @@ class ReservationExperiment(unittest.TestCase):
                     )
                     budget = selected["nodes"][role]
                     actual = merge(
-                        FIXTURES / profile / mount["hostPath"] / "kubeletconfiguration+merge.yaml"
+                        FIXTURES / profile / mount["hostPath"] / "kubeletconfiguration-merge.yaml"
                     )
                     self.assertEqual(actual, kubelet_configuration(BASE, RAW, budget))
                     self.assertEqual(actual["kubeReserved"], {"cpu": "250m", "memory": "536870912"})
@@ -118,13 +120,13 @@ class ReservationExperiment(unittest.TestCase):
 
     def test_shared_worker_patch_overstates_the_smaller_control_plane(self):
         budget = load_profile(name="isolated-local")["nodes"]["control-plane"]
-        worker = merge(FIXTURES / "isolated-local/worker/kubeletconfiguration+merge.yaml")
+        worker = merge(FIXTURES / "isolated-local/worker/kubeletconfiguration-merge.yaml")
         with self.assertRaises(AllocatableMismatch):
             verify_allocatable(modeled_status(worker, RAW), budget)
 
     def test_a_stale_preinit_sample_fails_the_existing_handoff_gate(self):
         budget = load_profile(name="isolated-local")["nodes"]["worker"]
-        patch = merge(FIXTURES / "isolated-local/worker/kubeletconfiguration+merge.yaml")
+        patch = merge(FIXTURES / "isolated-local/worker/kubeletconfiguration-merge.yaml")
         for changed in ({"cpu": "5"}, {"memory": "16383Mi"}):
             with self.subTest(changed=changed):
                 later = RAW | changed

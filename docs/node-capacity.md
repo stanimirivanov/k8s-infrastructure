@@ -67,8 +67,10 @@ but the asymmetric candidate failed its positive scheduler control.
 2. Kubernetes v1.35.0 [init](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/cmd/phases/init/kubelet.go#L91)
    and [join](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/cmd/phases/join/kubelet.go#L210)
    pass that directory to the [local kubelet config writer](https://github.com/kubernetes/kubernetes/blob/v1.35.0/cmd/kubeadm/app/phases/kubelet/config.go#L47-L77).
-   Each directory supplies `kubeletconfiguration+merge.yaml` over the common
-   configuration. The existing minimal-demo HTTPS foundation already owns
+   Git stores each test patch as `kubeletconfiguration-merge.yaml` because
+   the Perfeng archive reader refuses `+`. The test stages the same bytes as
+   `kubeletconfiguration+merge.yaml` in scratch space for the local merge.
+   The existing minimal-demo HTTPS foundation already owns
    the init patch directory. Its Docker protocol rejects additional mounts.
    Do not replace its directory or relax first-start caps for this experiment.
 

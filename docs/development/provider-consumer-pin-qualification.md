@@ -11,6 +11,62 @@
 - Preview comparison in synthetic state establishes compatibility for the
   inspected provider revisions.
 
+## Automated offline gate
+
+Run `uv run --locked --offline --no-sync python -m pytest -q --disable-socket harness/tests/test_perfeng_pin.py`
+after bootstrap, or run `make verify`. Use a full clone with the reviewed
+Infrastructure origin and [original commit](#selected-source). The validation
+job stages history during checkout. Tests do not fetch. A missing commit or
+reader is **incomplete** and blocks verification. Restore the exact fixture
+from Git or stage the reviewed history before returning offline. A source
+tarball alone cannot supply this history.
+
+[Infrastructure's replay](../../harness/tests/test_perfeng_pin.py) validates
+the original lock against Git. It snapshots tracked working files into a
+temporary repository, including unstaged edits and staged additions. Stage
+new files before running the gate. The original index and refs stay untouched.
+Only the revision changes in the in-memory candidate lock. The same reader
+checks the candidate commit. The consumer extracts both complete Git archives,
+so an incompatible path anywhere in the tree can block launch.
+
+The four cluster and three Argo CD actions run through the consumer's isolated
+command from each archive and an unrelated directory. Native tool traps
+must stay silent and the synthetic state root must stay empty, including
+receipts. Exit status must be zero. Compare both streams byte for byte
+with only the archive root replaced. One reviewed message differs for
+`cluster ensure`. [#244](https://github.com/stanimirivanov/k8s-infrastructure/issues/244)
+added the health check after fresh creation. The test requires the exact
+old sentence on the pin and the exact updated sentence on the candidate.
+
+This proves **source** acceptance and **preview** behavior for those actions.
+[Installed package checks](harness.md#installed-package-checks) are separate.
+Neither proves live health, ownership or consumer rollout. If comparison
+fails, retain the existing selection, restore the compatible launcher or
+portable archive path and repeat the gate. Perfeng Environment owns the
+real lock, its [acceptance command](#offline-replay-evidence), any later
+repin and rollback to the prior reviewed revision.
+
+## Reader provenance
+
+No consumer release fixture was available for this revision. The
+[reviewable Git patch](../../harness/tests/fixtures/perfeng/27a53f7.patch)
+contains the original `deployments/local-infrastructure.json` and four
+unmodified modules under `scripts/` from the consumer revision below.
+They are `infrastructure_lock.py`, `infrastructure_release.py`,
+`infrastructure_runtime.py` and `workspace.py`. Apache-2.0 section 4
+permits redistribution. The [consumer license](https://github.com/stanimirivanov/perfeng-environment/blob/27a53f79051bc158e0800b49c93200420571c474/LICENSE)
+matches the included [LICENSE](../../LICENSE) byte for byte. The revision
+contains no NOTICE file. The modules use Python 3.12 and PyYAML 6.0.3
+from both locks. The replay verifies the patch SHA-256 before applying it
+in scratch space, then checks the staged sources with Ruff and ty.
+
+For a reviewed refresh, prefer a consumer-published verified fixture.
+Otherwise review the dependency closure, notices and redistribution terms
+again. In the consumer clone, compare the patch with the output of
+`git diff --no-renames --no-ext-diff --full-index "$(git hash-object -t tree /dev/null)" 27a53f79051bc158e0800b49c93200420571c474 -- deployments/local-infrastructure.json scripts/infrastructure_lock.py scripts/infrastructure_release.py scripts/infrastructure_runtime.py scripts/workspace.py`.
+Review the diff, updated [digest](../../harness/tests/fixtures/perfeng/replay.py)
+and pin together. Never edit the validator to accept provider changes.
+
 ## Selected source
 
 The Perfeng reader and launcher at
@@ -49,6 +105,9 @@ on its `--state-root` and dedicated `kind-perfeng-local` context and
 kubeconfig semantics.
 
 ## Offline replay evidence
+
+These observations describe the historical revisions listed above.
+Use the [automated gate](#automated-offline-gate) for the current candidate.
 
 1. Ran the real consumer `infrastructure_release.validate` against its
    selected pin. Used its `revision_reader` and `validate_source` with
