@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .. import contains, reference  # noqa: TID252  Use the selected archive.
+from .. import reference  # noqa: TID252  Use the selected archive.
 from ..delegated_argo import Delegation, compat  # noqa: TID252  Use the selected archive.
 from ..isolated import Target  # noqa: TID252  Use the selected archive.
 from ..runtime import CommandFailure  # noqa: TID252  Use the selected archive.
@@ -271,9 +271,3 @@ def _check_fence(desired: Document, actual: Document) -> None:
             raise ValueError("Argo lifecycle Workflow fence mode differs")
     else:
         verify_security(desired, actual)
-        if not contains(desired["spec"], actual["spec"]):
-            raise ValueError("Argo lifecycle Workflow fence policy drifted")
-        if desired["kind"] == "ValidatingAdmissionPolicy":
-            match = actual["spec"]["matchConstraints"]
-            if match.get("excludeResourceRules") or len(match["resourceRules"]) != 1:
-                raise ValueError("Argo lifecycle Workflow fence has unreviewed exclusions")

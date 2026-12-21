@@ -183,3 +183,60 @@ class MinimalArgoAssetTests(unittest.TestCase):
                 self.assertRaises(CommandFailure),
             ):
                 minimal_argo_fence.confirm_admission(target, delegation, True)
+
+
+class FenceObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.target = Target(
+            "qual-argo", "default", Path(self.enterContext(TemporaryDirectory())), MINIMAL_PROFILE
+        )
+        self.delegation = Delegation("qual-argo", ("qual-argo-apps",), ("release",))
+        self.fence = minimal_argo_fence.operations
+        self.kube = self.enterContext(patch.object(minimal_argo_fence, "kube"))
+
+    def test_fence_checks_all_policies_before_reporting_mode(self):
+        from scripts.kubernetes import reference
+
+        docs = minimal_argo_fence.documents_for(self.delegation)
+        found = {reference(item): item for item in docs}
+        with patch.object(minimal_argo_fence.runtime, "read_resources", return_value=found):
+            self.assertTrue(self.fence.is_closed(self.target, self.delegation))
+            docs[0]["data"]["mode"] = "open"
+            self.assertFalse(self.fence.is_closed(self.target, self.delegation))
+            docs[0]["data"]["mode"] = "unknown"
+            with self.assertRaisesRegex(ValueError, "mode differs"):
+                self.fence.read_fence(self.target, self.delegation)
+            docs[0]["data"]["mode"] = "closed"
+            docs[1]["spec"]["matchConstraints"]["excludeResourceRules"] = [{}]
+            with self.assertRaisesRegex(ValueError, "narrowed"):
+                self.fence.read_fence(self.target, self.delegation)
+            found.clear()
+            with self.assertRaisesRegex(ValueError, "missing"):
+                self.fence.read_fence(self.target, self.delegation)
+
+    def test_admission_retries_only_the_expected_policy_until_deadline(self):
+        import time
+
+        expected = ("admission", "policy")
+        self.kube.side_effect = [CommandFailure("denied", denial=expected), ""]
+        with patch.object(time, "sleep") as pause:
+            self.fence.await_admission(self.target, ["create"], {}, expected, False)
+            pause.assert_called_once_with(0.25)
+        self.kube.side_effect = None
+        with patch.object(time, "monotonic", side_effect=[0, 100]), self.assertRaises(TimeoutError):
+            self.fence.await_admission(self.target, ["create"], {}, expected, True)
+
+    def test_frozen_gitops_requires_closed_workflows_and_stable_uid(self):
+        before = {"metadata": {"uid": "first"}, "data": {"mode": "restoring"}}
+        changed = {**before, "metadata": {"uid": "replaced"}}
+        with (
+            patch.object(type(self.fence), "read_fence", side_effect=[before, before, changed]),
+            patch.object(type(self.fence), "confirm_admission"),
+            patch.object(type(self.fence), "confirm_gitops_frozen") as probe,
+        ):
+            with self.assertRaisesRegex(ValueError, "stay closed"):
+                self.fence.set_closed(self.target, self.delegation, False, freeze_gitops=True)
+            with self.assertRaisesRegex(ValueError, "identity or mode"):
+                self.fence.set_closed(self.target, self.delegation, True, freeze_gitops=True)
+        probe.assert_called_once()
+        self.kube.assert_not_called()

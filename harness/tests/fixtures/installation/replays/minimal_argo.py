@@ -19,6 +19,8 @@ if __name__ == "__main__":
     from src.k8s_infrastructure_qualification import minimal_argo as pinned_checks
     from tests import test_minimal_argo as lifecycle
     from tests import test_minimal_argo_assets as manifests
+    from tests import test_minimal_argo_evidence as windows
+    from tests import test_minimal_argo_recovery as recovery
 
     def exercise(operations, producers):
         assert minimal_argo is cli
@@ -29,13 +31,16 @@ if __name__ == "__main__":
         assert type(qualification.evidence) is producers.Evidence
         suite = unittest.TestSuite(
             unittest.defaultTestLoader.loadTestsFromModule(module)
-            for module in (lifecycle, manifests)
+            for module in (lifecycle, manifests, recovery, windows)
         )
         assert unittest.TextTestRunner().run(suite).wasSuccessful()
 
     assert pinned.Lifecycle is not installed.Lifecycle
     assert pinned_checks.Qualification is not evidence.Qualification
-    exercise(pinned, pinned_checks)
+    if sys.argv[1] == "checkout":
+        exercise(pinned, pinned_checks)
+        sys.exit(0)
+    assert sys.argv[1] == "installed"
     with (
         patch.object(provider, "minimal_argo", installed),
         patch.object(checks, "minimal_argo", evidence),
