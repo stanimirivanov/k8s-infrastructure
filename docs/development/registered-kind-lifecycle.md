@@ -10,6 +10,11 @@
   original plan and receipt formats with local fixtures. The hosted job
   invokes the same check through the harness.
 
+For an interrupted operation follow the [operator recovery procedure](../registered-kind-targets.md#recover-a-stopped-operation).
+For a failed check start with the [offline gate](#run-the-offline-gate).
+The [installed contract](capability-api.md#registered-reservations-and-receipts)
+describes the package boundary.
+
 ## Command and lock lifetime
 
 The [launcher](../../clusters/local-kind/registered-kind/run.sh) locates the
@@ -109,19 +114,21 @@ selection with `version -json` before using private formats. Read-only
 `init -lockfile=readonly` installs the provider from the reviewed mirror.
 Neither operation compares bytes inside an approved plan.
 
-| Evidence | What it establishes | What still needs a local check |
-| --- | --- | --- |
-| `show -json` format 1.2 | One shared filter checks binding, inputs, provider configuration, root resource, drift, action and topology. It selects the create after-image or delete before-image. | Appending a comment to either embedded file passed the same 1.13.10 show filter and failed the archive check. For create, keep the exact ZIP inventory, root manifest, reviewed source and serialized lock comparison including the generated header. |
-| Native enforced plan encryption and `show` | OpenTofu decrypts with the target key and rejects plaintext. | In a disposable 1.13.10 fixture, adding an extra top-level field to valid ciphertext still passed `show`. Keep the strict v0 envelope and metadata checks. Never unpack destroy state. |
-| `graph -plan` | A failed graph stops execution, including a stale plan. | Graph success alone does not identify the embedded backend. Reduce the private trace stream to local-type and exact default-workspace read, write and backup matches. Discard the stream. |
-| Dedicated state and operation receipts | The approved digest, target lock, daemon, live UID and state checks remain independent of plan shape. | A confirmed apply resumes verification against its receipt. Replaying a pre-apply freshness check after a successful write would reject that recovery. |
+Require show format 1.2 and verify the binding, inputs, provider configuration,
+root resource, drift, action and topology. Compare the create after-image or
+delete before-image. Check the create ZIP inventory, root manifest, reviewed
+source and serialized lock including its header. Require the exact encrypted
+v0 envelope and metadata for destroy. Never unpack destroy state.
 
-The first incompatible CLI fixture reports 1.14.0 against an otherwise
-valid approved create plan. This synthetic version tests refusal, without
-claiming a result for a future release. The
-[contract fixtures](../../tests/test_kind_just_plan_contract.py) also change
-the show format, remove backend evidence, change only embedded lock bytes,
-and submit plaintext and an extended envelope with matching checksums.
+Reject failed graphs. Independently match local backend type and exact
+default-workspace read, write and backup paths in memory, then discard
+the private trace. Check the approved digest, target lock, daemon, live
+UID and state. Resume a confirmed apply against its receipt without
+repeating the pre-apply freshness check.
+
+See the [negative plan cases](../evaluations/registered-plans.md) and
+[contract fixtures](../../tests/test_kind_just_plan_contract.py).
+
 Before changing a pin, rerun the gates below and the
 [OpenTofu root checks](harness.md) with the proposed tools in isolation.
 Record only verdicts. Keep trace, state, keys and JSON plan output private.
@@ -130,12 +137,11 @@ Record only verdicts. Keep trace, state, keys and JSON plan output private.
 
 Set `KIND_TEST_JUST` to the absolute path of the
 [pinned Just binary](../local-kind-opentofu.md#install-just-on-linux-amd64)
-and run `make bootstrap` followed by `python3 -m harness check kind-plan` from
-the checkout root. The harness delegates to `make kind-plan-check`, which you
-can also run directly. The gate runs the fixtures in the locked Python
-environment and checks each Bash source with
-`bash -n` and uses disposable fixture executables without Docker, kind, or
-Kubernetes access. The test PATH excludes Just. Just tests invoke the binary
+and stage the Git fixtures below. From the checkout root run `make bootstrap`,
+then `python3 -m harness check kind-plan`. The harness bounds
+`make kind-plan-check`. Direct Make runs the same tests without the
+outer watchdog. The gate checks Bash sources with `bash -n` and runs
+the fixtures in locked Python without Docker, kind or Kubernetes access. The test PATH excludes Just. Just tests invoke the binary
 by absolute path.
 
 The [workflow](../../.github/workflows/kind-plan.yml) stages the #102 qualified
@@ -146,8 +152,8 @@ in this checkout or in directories selected by `KIND_TEST_QUALIFIED_CHECKOUT`
 and `KIND_TEST_PRE_EXTRACTION_CHECKOUT`. The separate legacy fixture uses
 `KIND_TEST_LEGACY_JUSTFILE` or the legacy revision in the local repository.
 
-The 300-second Make watchdog starts after staging. The production-optional
-[hosted budget](harness.md#hosted-verification-time-budgets) allows 21 minutes
+The 300-second harness watchdog starts after staging. The production-optional
+[hosted budget](ci-recovery.md#hosted-verification-time-budgets) allows 21 minutes
 including 13 minutes of bounded setup and separate reserves for runner
 overhead, cancellation and diagnostic publication. A local timeout exits 2.
 Keep the partial log and follow the reported repair link.
@@ -158,6 +164,5 @@ fixtures and disables worker restarts. The serial replay exceeded the
 changing the test selection. The workflow also watches the registered,
 CLI, declaration, Argo CD, asset and runtime package paths.
 For a harness-only change, use the local command or dispatch the workflow
-manually. After the [budget rollback](harness.md#hosted-verification-time-budgets), restore `run: make kind-plan-check`
-in the final step and restore its [matching inventory entry](../../harness/README.md#repair-script-sprawl-violations).
-Replay `make kind-plan-check` with the same staged inputs.
+manually. See [CI recovery](ci-recovery.md#restore-a-workflow-step)
+for changing the hosted invocation.

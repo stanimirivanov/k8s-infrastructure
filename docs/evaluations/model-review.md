@@ -12,7 +12,7 @@
 
 ## Historical method
 
-Revision [b25cdff18b2a3e05be005a43649ac663f1e44546](https://github.com/stanimirivanov/k8s-infrastructure/tree/b25cdff18b2a3e05be005a43649ac663f1e44546)
+The evaluation was recorded on 2026-11-30. Revision [b25cdff18b2a3e05be005a43649ac663f1e44546](https://github.com/stanimirivanov/k8s-infrastructure/tree/b25cdff18b2a3e05be005a43649ac663f1e44546)
 records the [original report](https://github.com/stanimirivanov/k8s-infrastructure/blob/b25cdff18b2a3e05be005a43649ac663f1e44546/docs/development/model-review-qualification.md),
 [excerpts](https://github.com/stanimirivanov/k8s-infrastructure/blob/b25cdff18b2a3e05be005a43649ac663f1e44546/harness/model_review_cases.json)
 and [prompt, inference settings and output validation](https://github.com/stanimirivanov/k8s-infrastructure/blob/b25cdff18b2a3e05be005a43649ac663f1e44546/harness/model_review.py).

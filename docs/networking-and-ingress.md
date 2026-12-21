@@ -88,7 +88,7 @@ misscheduled Pods. Deletion or a UID change between observations stops
 the check. Each controller has at most 300 seconds within the operation
 deadline. Gateway and HTTPRoute qualification separately checks the
 current generation and every matching parent condition for routes.
-See the [offline comparison](development/dependency-policy.md#readiness-waits).
+See the [offline comparison](evaluations/dependencies.md#readiness-waits).
 
 After an inspected partial creation with complete journaled node IDs/incarnation,
 `network apply --execute` with identical target/port inputs explicitly resumes

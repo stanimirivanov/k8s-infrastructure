@@ -199,7 +199,7 @@ wait observes only UID, deletion timestamp and phase in the managed namespace.
 Each wait has a 300-second ceiling inside the operation deadline. A changed
 UID between reads, deletion, `Failed` or `Error` stops the wait. Inspect the
 retained fixture before retrying. A success-only wait loses the terminal
-reason. See the [offline comparison](development/dependency-policy.md#readiness-waits).
+reason. See the [offline comparison](evaluations/dependencies.md#readiness-waits).
 
 The [network-capable profile](networking-and-ingress.md) is also accepted with
 its explicit `--https-port` on every command. Its application grants additionally

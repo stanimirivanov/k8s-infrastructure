@@ -1,0 +1,18 @@
+# Evaluation index
+
+## TL;DR
+
+- Use the [development map](../development/README.md) for active checks. Dates identify recorded observations, not validity periods.
+- Keep the measured scope, revision, misses and limitations when withdrawing a recommendation. Append the reason and point to the successor.
+- Only a durable architecture decision belongs in the [ADR index](../decisions/README.md).
+
+| Evidence | Scope and current use |
+| --- | --- |
+| [Coverage profiles and timing](coverage.md) | Historical provider-only numbers cannot satisfy the [two-package gate](../development/testing.md#offline-package-gate). |
+| [Mutation comparisons](mutation.md) | Optional two-module threshold and earlier advisory trial. |
+| [Secrets scanner](secrets.md) | Advisory only. Includes missed secrets, false alarms and a false success. |
+| [Model review](model-review.md) | Retired, unqualified. No inference check remains. |
+| [Consumer pins](consumer-pins.md) | Original archive and preview observations. No consumer adoption claim. |
+| [Dependency alternatives](dependencies.md) | Quantity, readiness, transport and audit trade-offs. |
+| [Registered plans](registered-plans.md) | Negative checks for private OpenTofu formats. |
+| [Checkout migration](scripts-refactor.md) | Superseded Q1–Q21 decisions, caller evidence and original counts. |

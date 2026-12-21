@@ -10,6 +10,11 @@
 - Replay the synthetic benchmark before proposing enforcement. This evaluation
   adds no stage, dependency, hook, or CI gate.
 
+Recorded on 2026-11-29 in `13ecd19`. These synthetic results do not
+establish repository coverage. Retain the misses, false alarm and invalid
+checkout result even if the scanner is withdrawn. Follow the current
+[credential rules](../development/engineering-standards.md#security-networking-and-cost).
+
 ## Candidate scope
 
 [Harness stage 12](https://github.com/stanimirivanov/k8s-infrastructure/issues/120)
@@ -69,8 +74,7 @@ scans, even with a custom findings exit code. It also needs to address the
 observed misses and public-identifier false positive, control working-tree
 `.gitleaksignore` and Git diff configuration, and keep diagnostics redacted
 and local. Upstream independently loads the target's ignore file, and Git can
-use configured text-conversion filters. Withdrawing the advisory candidate
-requires only removing this record and its references.
+use configured text-conversion filters. On withdrawal, record the reason here and preserve the negative results.
 [Upstream sidecar handling](https://github.com/gitleaks/gitleaks/blob/v8.30.0/cmd/root.go#L275-L307)
 · [Git diff options](https://git-scm.com/docs/git-diff)
 
@@ -82,7 +86,7 @@ checksum for the measured archive. Use Linux with Git, Python 3.8 or later,
 and util-linux `unshare` with user and network namespaces enabled. Choose an
 absolute `TMPDIR` with space for the tool and fixtures.
 
-```bash
+```bash archived
 set -euo pipefail
 umask 077
 work=$(mktemp -d "${TMPDIR:-/tmp}/gitleaks-qualification.XXXXXXXX")

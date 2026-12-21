@@ -44,7 +44,7 @@ The kubelet still reports host-derived raw capacity. The handoff labels that
 field `rawMachineCapacity` and reports `schedulerEnvelope` separately. It never
 patches Node status or asserts that raw capacity represents a dedicated machine.
 
-The [quantity comparison](development/dependency-policy.md#kubernetes-quantity-decision)
+The [quantity comparison](evaluations/dependencies.md#kubernetes-quantity-decision)
 explains the accepted resource units. The [offline accounting tests](../tests/test_resource_quantities.py)
 recompute every role in the six isolated profiles, including the minimal
 demo. They reject observations off by one millicore or byte.

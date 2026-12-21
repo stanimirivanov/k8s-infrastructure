@@ -63,7 +63,7 @@ after bytes, caller, issue and removal condition in the same PR, with a
 test refusing another edit. Contributors MUST NOT change the comparison
 base to hide a change.
 
-Registered changes MUST pass the [base comparison](harness.md#verify-a-python-migration)
+Registered changes MUST pass the [base comparison](testing.md#verify-a-python-migration)
 and [registered gate](registered-kind-lifecycle.md#run-the-offline-gate).
 They MUST preserve locks through final evidence, old plans, approvals,
 immutable revisions and receipt recovery. Consumer pin changes MUST have
@@ -119,7 +119,7 @@ to interpret them.
 A migration MUST exercise public exports in editable and wheel installs
 and compare supported compatibility routes with the same accepted and
 refused inputs. Test the actual import, argument and data boundaries
-before substituting external effects. Register [installed replays](harness.md#installed-package-checks)
+before substituting external effects. Register [installed replays](testing.md#installed-package-checks)
 alongside their fixtures. Preserve contract tests until retirement is proven.
 
 Each limit MUST have one owner. Distinguish release declarations, artifacts,
@@ -133,7 +133,7 @@ of display text and exclude raw output.
 
 PR evidence MUST map each acceptance criterion to a command, observed
 result and limitation. Report removed duplication separately from moved
-code. Use the [migration procedure](harness.md#verify-a-python-migration)
+code. Use the [migration procedure](testing.md#verify-a-python-migration)
 and [test design rules](#test-design).
 
 ### Installed Python quality gate
@@ -289,7 +289,7 @@ test can show which receipt survives a failed resume and whether retry is refuse
 Counting helper calls cannot establish that behavior.
 
 Production MUST remain independent of tests and the harness. Shared helpers
-MUST remain independent of collected suites. Only [registered replays and the discovery probe](harness.md#test-dependencies-and-complexity)
+MUST remain independent of collected suites. Only [registered replays and the discovery probe](testing.md#test-dependencies-and-complexity)
 MAY load suites as fixtures. Substantial programs and structured inputs
 MUST live in reviewable fixture files. Check Python fixtures with Ruff and
 ty and parse data with its native parser. Small examples MAY stay inline.
@@ -299,8 +299,8 @@ process and loopback tests MUST run in the integration lane. Record
 collection, passes, skips, duration and inconsistent outcomes. The 60-second unit timing reference is
 advisory. Preserve
 first failures and compare matching runs. Contributors MAY opt into
-[reordering or repeats](provider-coverage-qualification.md#unit-timing-and-independence)
-and [targeted public API mutations](mutation-testing-qualification.md).
+[reordering or repeats](testing.md#unit-timing-and-independence)
+and [targeted public API mutations](mutation-testing.md).
 For risky behavior, reviewers SHOULD examine missed branches and demonstrate
 a meaningful failure when the protection is removed.
 

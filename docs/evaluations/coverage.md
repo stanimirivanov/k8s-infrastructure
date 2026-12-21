@@ -1,75 +1,12 @@
-# Provider Python coverage qualification
+# Package feedback and historical coverage profiles
 
 ## TL;DR
 
-- Run `make test` after `make bootstrap`. The same check runs in
-  `make verify` and the PR quality job.
-- Each maintained package needs 90% executed statements and 90% covered
-  branch exits. The gate uses integer counts for each ratio.
-- The [historical measurement](#historical-measurement-boundary) for
-  #121 covered a different source tree and remains advisory.
+- The [blocking package gate](../development/testing.md#offline-package-gate) uses two packages and separate statement and branch floors.
+- Unit timing was recorded on 2026-12-20 in `191f092`. Collection history was reported on 2026-12-17 in `44bd738`.
+- The provider-only profiles recorded on 2026-11-29 in `997e21a` are advisory. Their scope and exclusions differ from the current gate.
 
-## Offline package gate
-
-Run `uv run --locked --offline --no-sync python -m pytest -q -m "not integration" --disable-socket`
-for unit tests, Hypothesis properties and doctests, or
-`uv run --locked --offline --no-sync python -m pytest -q -rs -m integration`
-for local programs and loopback fixtures. The latter requires the
-[verification tools](harness.md#pr-quality-verification).
-Neither selection alone qualifies coverage. Keep network asset checks,
-pinned Just and Argo overlay qualifications and live operations separate.
-
-Use `@pytest.mark.integration` for new local process or loopback cases.
-The [suite plugin](../../harness/tests/suite.py) marks mixed legacy
-modules together so native unittest discovery still works. Other cases
-run with sockets disabled. The socket guard applies to the pytest process.
-External commands need their own offline fixture boundaries.
-
-`make test` erases old coverage data, measures the two selections with
-distinct contexts and combines Python child data. The
-[gate](../../harness/coverage_gate.py) compares the JSON inventory to all
-Python files under `src/k8s_infrastructure_provider` and
-`src/k8s_infrastructure_qualification`. It requires measured branches,
-both contexts and a child executing the public Job assertion. No lines
-are excluded. Inspect `.local/coverage/report.json` for missing lines and
-branch exits. Children that clear their environment or skip interpreter
-startup can still escape measurement. The install gate checks editable
-and wheel behavior separately. The archive gate uses native discovery.
-
-## Unit timing and independence
-
-`make test` runs each selection once. The unit line reports elapsed time from
-pytest configuration through session finish, including collection. The
-60-second reference is advisory. A slow pass stays green. A failure stops
-Make before integration, with no retry. The full PR timeout still applies.
-
-For a separate observation run
-`uv run --locked --offline --no-sync python -m pytest -q -rs --disable-socket --unit-feedback -m "not integration"`.
-Repeat explicitly in a fresh process. Add `--unit-order-seed=395` to shuffle
-the selected cases with a local random generator. This changes only order,
-leaving test data generation alone. Reuse the same seed and selection to
-reproduce the order. Append a single pytest node ID to investigate in
-isolation. Keep the original failure output before any follow-up.
-
-[Unit feedback](../../harness/tests/feedback.py) appends one run to
-`.local/unit-feedback/history.sqlite3`. The `runs` table records order seed,
-seconds, exit code, completeness and comparison context. Join `results.run`
-to `runs.id` for the node ID, outcome and phase. The first failing phase
-wins, including a failed subtest or teardown. No captured logs, exception
-text or environment dump enter this database. Use non-sensitive test IDs.
-Keep the database local and preserve it with the original failure log when
-investigating an inconsistent result.
-
-Compare only complete runs with identical selected IDs, Git revision
-(or archive), Python source and lock/configuration fingerprints, Python,
-pytest, OS/kernel, architecture, coverage mode and explicit Hypothesis seed.
-Keep other inputs such as data fixtures and local tools unchanged. The
-summary reports cases with both passes and failures, the first failure run
-and failures divided by executions. Skips are separate. A partial selection
-or interrupted run cannot clear a previous failure. A clean pair of runs
-does not establish that a test will always pass.
-
-### Local observation for #395
+## Unit timing observation
 
 On a Linux x86-64 laptop with an i7-12800H, 20 logical CPUs and about
 30.5 GiB RAM, Python 3.12.14 and pytest 9.2.0 ran the 529 units without
@@ -154,8 +91,7 @@ rendered Kubernetes manifests, and live provider behavior need their existing
 evidence. The standalone configuration check and release asset gates also
 run outside this discovery command. Before proposing a threshold, repeat
 the selected profile on the intended runners and decide how to handle fixture
-skips and instrumentation failures. To withdraw the qualification, remove this
-record and its references.
+skips and instrumentation failures. On withdrawal, retain this record and append the reason and successor.
 
 ## Reproduce
 
@@ -187,7 +123,7 @@ beside the scratch checkout.
 [Upstream license](https://github.com/coveragepy/coveragepy/blob/7.17.5/LICENSE.txt)
 · [PyPI release](https://pypi.org/project/coverage/7.17.5/#files)
 
-```bash
+```bash archived
 set -euo pipefail
 umask 077
 mkdir "$trial/home" "$trial/tmp"
@@ -209,7 +145,7 @@ Run from the scratch checkout with the same environment for each profile.
 Enabling a fixture changes only its listed inputs. The network namespace
 allows the TLS test to listen on loopback and keeps the run offline.
 
-```bash
+```bash archived
 cat > "$trial/coveragerc" <<EOF_CONFIG
 [run]
 source = $trial/baseline/scripts

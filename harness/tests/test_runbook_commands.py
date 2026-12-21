@@ -29,8 +29,6 @@ MODULES = {
 def commands() -> Iterator[tuple[str, list[str]]]:
     """Read only simple runbook invocations. Keep substitutions as literal data."""
     for name in INVENTORY["runbook"]:
-        if name == "docs/development/provider-consumer-pin-qualification.md":
-            continue  # These commands belong to the separate Environment checkout.
         arrays = {"$phase": ["network"]}
         for fence in runbook_fences(name, (ROOT / name).read_text()):
             if fence.role != ShellFenceRole.OPERATION:
