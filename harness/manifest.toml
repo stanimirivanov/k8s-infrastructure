@@ -125,16 +125,6 @@ path = "Makefile"
 fix = "Address the native download, integrity, inventory, or render diagnostic and rerun make workflows-asset-check."
 blocking = true
 
-[checks.model-review]
-description = "Pilot structured, local model review on fixed synthetic excerpts."
-category = "inferential"
-stages = ["advisory"]
-dispatch = "harness.model_review"
-guide = "docs/development/model-review-qualification.md"
-prerequisites = "Hash-verified local Linux AMD64 llama.cpp runtime and SmolLM2 model"
-fix = "Stage both pinned local files using the replay instructions."
-blocking = false
-
 [compatibility."scripts/check_docs.py"]
 check = "markdown-links"
 commands = ["python -m scripts.check_docs", "python /absolute/path/to/scripts/check_docs.py"]
@@ -438,7 +428,6 @@ _kind = "operational"
 "docs/database-and-storage.md" = "7d8dcb8fc4572a1223ff6df4937d1058f083dd9feb829b05f668962ca1fa5c36"
 "docs/delegated-argo.md" = "96173926ffe3d4755be8eee361f462f1d1b958c265d666e54284447a27b5336e"
 "docs/development/harness.md" = "7f831b4a3491a2c9dda2a29fcec807f8c91148413b493267d7e9c03321d3567d"
-"docs/development/model-review-qualification.md" = "6580e1f35cf8d0ba113af8aeff0c263962e1030fad98d56e8a6ee34976a2282b"
 "docs/development/mutation-testing-qualification.md" = "edced1c420e7451cc183e396ba5c810cd82c95029ef7ce42e24d284580981931"
 "docs/development/provider-consumer-pin-qualification.md" = "4d7a0e0262562765afdc537e7423d77443ff01e99e2551a07226b3819582c86f"
 "docs/development/provider-coverage-qualification.md" = "cd4ee4e8816023c93f139b3f180f1607de3c129b45740f73d4c3c74374dbcdea"
