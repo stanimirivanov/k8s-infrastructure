@@ -498,6 +498,8 @@ class Surface:
             path for path in inventory["python"] if path.startswith("harness/tests/fixtures/")
         }
         self.entries -= self.fixtures
+        self.aliases: set[str] = set()
+        self.ambiguous: set[str] = set()
         self.routes: dict[str, str] = {}
         self.inventory = inventory
         self.findings: list[tuple[str, str]] = []
@@ -540,15 +542,22 @@ class Surface:
             if not name.startswith(("tests/", "harness/tests/")):
                 self._workers(tree, name, source)
             if Path(name).parent == Path("scripts") and path.name != "__init__.py":
-                targets = _route_targets(tree)
-                if targets or name in self.inventory.get("routes", {}):
-                    self.routes[name] = targets
+                self._adapter(name, tree)
         elif path.suffix in {".sh", ".bash", ".zsh"}:
             self.shell.add(name)
         elif not path.suffix:
             with path.open("rb") as stream:
                 if stream.read(2) == b"#!":
                     self.shell.add(name)
+
+    def _adapter(self, name: str, tree: ast.Module) -> None:
+        targets = _route_targets(tree)
+        if module_alias(tree):
+            self.aliases.add(name)
+            if len(targets.split()) != 1:
+                self.ambiguous.add(name)
+        if targets or name in self.inventory.get("routes", {}):
+            self.routes[name] = targets
 
     def _workers(self, tree: ast.Module, name: str, source: bytes) -> None:
         """Fingerprint generated scripts without evaluating their expressions."""
@@ -567,7 +576,7 @@ class Surface:
             return
         self.generated[name] = hashlib.sha256(source).hexdigest()
 
-    def summary(self) -> str:
+    def metrics(self) -> dict[str, int]:
         """Return counts only, without host paths or command text."""
         imports = self.routes.keys() - self.runnable
         counts = {
@@ -586,6 +595,8 @@ class Surface:
             )
         }
         counts.update(
+            module_aliases=len(self.aliases),
+            import_only_aliases=len(self.aliases & imports),
             shell_libraries=len(self.shell - self.inventory["executable"].keys()),
             generated=len(self.generated),
             imports=len(imports),
@@ -593,7 +604,20 @@ class Surface:
             commands=len(self.routes) - len(imports),
             implementations=len({t for targets in self.routes.values() for t in targets.split()}),
         )
-        return " ".join(f"{key}={value}" for key, value in counts.items())
+        return counts
+
+    def summary(self) -> str:
+        return " ".join(f"{key}={value}" for key, value in self.metrics().items())
+
+
+def module_alias(tree: ast.Module) -> bool:
+    """Distinguish module identity from re-exporting individual objects."""
+    return any(
+        isinstance(node, ast.Assign)
+        and ast.unparse(node.value) == "_implementation"
+        and any(ast.unparse(target) == "sys.modules[__name__]" for target in node.targets)
+        for node in ast.walk(tree)
+    )
 
 
 def _route_targets(tree: ast.Module) -> str:
