@@ -171,6 +171,16 @@ def _active_memory(name: str, next_controller: str | None, startup: int, steady:
     return startup if name == next_controller else steady
 
 
+def fixture_bounds(documents: list[Document]) -> dict[str, list[Document]]:
+    """Charge each retained probe Pod to its selected role."""
+    fixtures: dict[str, list[Document]] = {role: [] for role in ROLES}
+    for item in documents:
+        if item["kind"] == "Pod":
+            spec = item["spec"]
+            fixtures[spec["nodeSelector"][ROLE]].append(pod_bounds(spec))
+    return fixtures
+
+
 def stage_fit_with_envelopes(
     envelopes: dict[str, dict[str, int]],
     stages: dict[str, Document],

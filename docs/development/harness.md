@@ -500,6 +500,12 @@ oversized render, missing controller, interrupted rollout or failed TLS check
 must leave the appropriate private checkpoint without claiming acceptance.
 Simulated Kubernetes observations cannot qualify a live target.
 
+The minimal database replay uses the installed provider and selected checkout
+with offline Kubernetes responses. It checks all five controller replacements,
+including a failed restart after drain, identity drift and certificate refusals.
+The replay proves receipt handling and adapter behavior. Installed cluster
+acceptance still requires an authorized qualification run.
+
 ### Test dependencies and complexity
 
 `make check` runs the checkout import contracts with

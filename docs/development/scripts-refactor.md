@@ -167,6 +167,23 @@ imports until those callers use the installed packages and the #305 archive
 and wheel review confirms removal is safe. The old `scripts.minimal_network`
 path remains an alias for the same objects.
 
+### Minimal-demo database qualification
+
+[MinimalDatabase](../../src/k8s_infrastructure_provider/minimal_database/__init__.py)
+continues the admitted network attempt under its target lock and deadline.
+Kustomize supplies the overlays. The shared Pod ledger charges initialization
+to one controller at a time. Kubernetes checks placement and admission, while
+the provider records the drain before scaling the same Deployment back up.
+[ControllerProbes](../../src/k8s_infrastructure_qualification/database/__init__.py)
+checks webhook trust, current issuance and plugin selection. CA injection
+compares decoded bytes with the public cluster CA. No private keys are needed.
+See [failure recovery](../minimal-database.md) for the retained checkpoint.
+
+The [checkout bindings](../../scripts/providers/local_kind/minimal_demo/database/qualification.py)
+keep `scripts.minimal_database*` imports for the database CLI, asset accounting
+and registered database admission. Retire these after command composition
+moves in #297 and #305 verifies pinned archive and wheel callers.
+
 ### Bounded resource peaks
 
 The [peak provider](../../src/k8s_infrastructure_provider/resource_peaks/__init__.py)

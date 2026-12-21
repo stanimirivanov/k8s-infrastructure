@@ -77,6 +77,8 @@ class PackageQualityTests(unittest.TestCase):
             ("assets/_workers", f"{PROVIDER}.image_staging._native"),
             ("network/_resources", "subprocess"),
             ("minimal_network/_pods", "subprocess"),
+            ("minimal_database/_resources", "subprocess"),
+            ("assets/_workers", f"{PROVIDER}.minimal_database._controllers"),
             ("assets/_workers", f"{PROVIDER}.minimal_network._inventory"),
             ("assets/_workers", f"{PROVIDER}.network._operations"),
             (f"../{QUALIFICATION}/network/_fixtures", "socket"),

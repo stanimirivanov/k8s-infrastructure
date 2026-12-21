@@ -101,10 +101,14 @@ class HostMonitor:
 
     def sample(self) -> None:
         while not self.stop.wait(0.5):
-            try:
-                self.floor.append(host.mem_available())
-            except (OSError, ValueError):
-                self.floor.append(0)
+            self.sample_once()
+
+    def sample_once(self) -> None:
+        """Treat an unavailable memory reading as a floor breach."""
+        try:
+            self.floor.append(host.mem_available())
+        except (OSError, ValueError):
+            self.floor.append(0)
 
     def finish(self) -> None:
         self.stop.set()

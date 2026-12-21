@@ -227,7 +227,25 @@ if __name__ == "__main__":
             "preview",
         },
     )
-    check_exports(persistence, {"Checkout", "Probes", "Qualification", "POD_UID_ENV"})
+    from k8s_infrastructure_provider import minimal_database
+
+    check_exports(
+        minimal_database, {"MinimalDatabase", "Rollout", "resources", "compat", "Controllers"}
+    )
+    check_exports(
+        minimal_database.resources, {"Budget", "STARTUP", "required_images", "controllers"}
+    )
+    check_exports(
+        minimal_database.compat, {"pod_spec", "check_pod", "deployment_evidence", "Controllers"}
+    )
+    check_exports(
+        persistence.admission,
+        {"CERT_VALIDATION_LABEL", "RECOVERY_NAME", "INJECT_APISERVER_CA", "ControllerProbes"},
+    )
+    check_exports(
+        persistence,
+        {"admission", "ControllerProbes", "Checkout", "Probes", "Qualification", "POD_UID_ENV"},
+    )
     check_exports(
         isolated,
         {
