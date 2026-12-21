@@ -61,7 +61,8 @@ for the following callers.
   operation. Packaged peak measurements and network continuation (#288)
   still read the cold receipt and verify the original node lifetimes.
 - `preparation.py` supplies private selection and store checks to the Argo
-  cycle. Remove these aliases when its worker uses the package directly.
+  cycle. Retire this binding when command composition supplies the selected
+  preparation operations directly and pinned imports pass replay (#305).
 - `docker.py` connects `scripts.bounded_docker` to the reviewed profile.
   The generated worker uses the current interpreter in isolated mode and
   selects that archive before importing its command.
@@ -90,8 +91,8 @@ are tied to these callers.
   and database render checks. Remove it once all four use the package directly.
 - `image_staging.py` connects the bootstrap command to the operation deadline.
   Its `compat` bindings serve the Argo cycle's historical receipt and live
-  identity checks. Retire them after the Argo migration (#291) and pinned command
-  replay (#305).
+  identity checks. Retire them when the cycle can bind the same staging
+  operations directly and pinned command replay passes (#305).
 
 ### Minimal-demo network qualification
 
@@ -144,8 +145,14 @@ compares those observations with the bounded peak receipt.
 The [checkout adapters](../../scripts/providers/local_kind/minimal_demo/argo/cli.py)
 preserve `scripts.minimal_argo*` and the grouped imports. The measured child
 wraps receipt loading and dispatch to recheck the approved attempt under
-lock. Keep those lookups until #291 moves the coordinator. The manifest
-and fence aliases also serve controller fixtures and delegation checks.
+lock. The [cycle adapter](../../scripts/providers/local_kind/minimal_demo/argo/cycle.py)
+passes the selected provider to the [packaged coordinator](../../src/k8s_infrastructure_qualification/argo_cycle/__init__.py).
+Git and Python supply archive extraction, isolated startup, process groups
+and file locking. The coordinator checks the dependency lock and artifact,
+supervises the collector during approval, and requires one durable opening
+sample and two samples starting strictly after restoration. Keep late-bound
+receipt checks while the original pinned commands own their lifecycle locks.
+The manifest and fence aliases also serve controller fixtures and delegation checks.
 Retire aliases after command composition moves in #297 and #305 confirms
 archive and wheel compatibility. Image staging and delegated rendering
 already use the package directly.
@@ -162,8 +169,8 @@ No collector service or additional operator step is required.
 - `scripts.resource_peaks` and the minimal-demo `resource_peaks.py` adapter
   serve the [operator command](../minimal-resource-peaks.md), the Argo cycle
   child, receipt verification and the staging deadline. The adapters bind
-  one selected provider. Retire the Argo bindings after #291 and the command
-  after all pinned archive callers pass replacement replay (#305).
+  one selected provider. Retire the Argo bindings and command when the
+  cycle and pinned archive callers pass direct package replay (#305).
 - `scripts.peak_observation` and the minimal-demo `peak_observation.py`
   adapter retain attempt projection and limits for Argo until its inventory
   and evidence readers use the package and pinned imports retire (#305).

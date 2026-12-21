@@ -1,79 +1,31 @@
 """Exercise bounded coordination at the public minimal-demo Argo CLI."""
 
 import contextlib
-import hashlib
+import fcntl
 import io
 import json
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-from scripts import consumer_capacity, minimal_argo, minimal_bootstrap
-from scripts.capabilities.host_admission.policy import digest
-from scripts.providers.local_kind.minimal_demo.argo import (
-    _cycle_child,
-    cycle,
-    cycle_process,
-    cycle_window,
+from scripts import minimal_argo
+from scripts.providers.local_kind.minimal_demo.argo import cycle as adapter
+from src.k8s_infrastructure_qualification import argo_cycle
+from src.k8s_infrastructure_qualification.argo_cycle import (
+    _measure as cycle,
+)
+from src.k8s_infrastructure_qualification.argo_cycle import (
+    _process as cycle_process,
+)
+from src.k8s_infrastructure_qualification.argo_cycle import (
+    _window as cycle_window,
 )
 from tests import test_minimal_staging as staging_fixture
-
-
-class NativeCycleProcessTests(unittest.TestCase):
-    def test_reads_final_json_written_as_the_native_process_exits(self):
-        reader, writer = os.pipe()
-
-        def exit_with_result():
-            with os.fdopen(writer, "wb") as stream:
-                stream.write(b'{"state":"observed"}')
-            return 0
-
-        with os.fdopen(reader, "rb") as stdout:
-            process = Mock(spec=subprocess.Popen, stdout=stdout, poll=exit_with_result)
-            result = cycle_process.Child(process, 5).poll()
-
-        self.assertEqual(result, (0, {"state": "observed"}))
-
-    def test_suspend_refuses_active_applications_under_the_native_lifecycle_lock(self):
-        target = Mock(spec=cycle.Target)
-        delegation = Mock(spec=cycle.cli.delegated_argo_config.Delegation)
-        lifecycle = {"phase": "running"}
-        guard = {"lifecycleDigest": digest(lifecycle), "nodeUids": {"worker": "uid"}}
-        argv = ["child", "site", "site", "minimal_argo", "artifact", json.dumps(guard), "suspend"]
-
-        def operate(*args, **kwargs):
-            minimal_argo.load_receipt(Path("lifecycle.json"), {})
-            self.fail("Native suspend proceeded with active Applications")
-
-        def main(args):
-            minimal_argo.operate(target, delegation, args[0], 10)
-            return 0
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.object(sys, "path", list(sys.path)),
-            patch.object(minimal_bootstrap, "source_digest", return_value="artifact"),
-            patch.object(minimal_argo, "main", side_effect=main),
-            patch.object(minimal_argo, "operate", side_effect=operate),
-            patch.object(minimal_argo, "load_receipt", return_value=lifecycle),
-            patch.object(minimal_argo, "terminal_workflows"),
-            patch.object(
-                minimal_argo, "reviewed_applications", side_effect=ValueError("Active Applications")
-            ),
-            patch.object(
-                consumer_capacity,
-                "observations",
-                return_value={"worker": {"metadata": {"name": "worker", "uid": "uid"}}},
-            ),
-            self.assertRaisesRegex(ValueError, "Active Applications"),
-        ):
-            _cycle_child.main()
+from tests.fixtures.argo_cycle import CycleProvider
 
 
 class MeasuredArgoCycleTests(unittest.TestCase):
@@ -83,6 +35,7 @@ class MeasuredArgoCycleTests(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
 
     def cycle(self, *args):
+        self.assertIsInstance(adapter.main.__self__, argo_cycle.Cycle)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = minimal_argo.main(
@@ -105,6 +58,30 @@ class MeasuredArgoCycleTests(unittest.TestCase):
             )
         return code, json.loads(output.getvalue())
 
+    def test_preview_refuses_unrelated_or_changed_inputs(self):
+        staged = staging_fixture.ReviewedImageStagingTests()
+        self.addCleanup(staged.doCleanups)
+        staged.setUp()
+        args, original = staged.cycle_args()
+        for changed in (
+            args[:-2],
+            args + ["--approval-seconds", "1"],
+            args + ["--https-port", "18444"],
+            args[:-1] + [str(self.root / "wrong.json")],
+        ):
+            self.assertEqual(staged.invoke_cycle(changed)[0], 1)
+        path = Path(args[-1])
+        valid = json.loads(path.read_text())
+        staged.write(path, valid | {"pendingPull": True})
+        self.assertEqual(staged.invoke_cycle(args)[1]["failure"]["category"], "identity-mismatch")
+        staged.write(path, valid)
+        staged.write(minimal_argo.receipt_path(staged.target), original | {"phase": "suspended"})
+        self.assertEqual(staged.invoke_cycle(args)[1]["failure"]["category"], "identity-mismatch")
+        node = next(iter(valid["nodes"].values()))
+        next(iter(node.values()))["repoDigest"] = "changed"
+        staged.write(path, valid)
+        self.assertEqual(staged.invoke_cycle(args)[0], 1)
+
     def test_refuses_a_short_window_before_reading_inputs_or_starting_children(self):
         code, result = self.cycle("--duration-seconds", "30", "--interval-seconds", "3")
         self.assertEqual(code, 1)
@@ -112,182 +89,24 @@ class MeasuredArgoCycleTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
 
-class CycleProvider:
-    """Produce native-shaped evidence at the provider process boundary."""
-
-    def __init__(self, case, staged, original):
-        self.case = case
-        self.staged = staged
-        self.cold = json.loads(
-            staging_fixture.bootstrap.artifact_path(staged.target, "bootstrap.json").read_text()
-        )
-        self.admission = json.loads((staged.attempt / "admission.json").read_text())
-        self.target = staged.target
-        self.original = original
-        self.clock = 100000
-        self.start = self.clock
-        self.duration = 600
-        self.interval = 10
-        self.count = 0
-        self.collection = "40000000-0000-0000-0000-000000000001"
-        self.commands = []
-        self.approvals = []
-        self.mode = "qualified"
-        self.stopped = False
-        self.peak = None
-        self.completed = False
-
-    def time_ns(self):
-        return self.clock * 10**9
-
-    def monotonic(self):
-        return self.clock
-
-    def sleep(self, seconds):
-        self.clock += max(1, int(seconds))
-
-    def write(self, kind, **record):
-        assert self.peak is not None
-        with self.peak.open("a", encoding="utf-8") as handle:
-            self.peak.chmod(0o600)
-            handle.write(
-                json.dumps(
-                    {
-                        "schema": "resource-peaks.v1",
-                        "target": self.target.name,
-                        "profile": self.target.profile,
-                        "installedAcceptance": False,
-                        "collectionId": self.collection,
-                        "record": kind,
-                        **record,
-                    }
-                )
-                + "\n"
-            )
-
-    def poll(self):
-        while (
-            self.count
-            <= (self.clock - self.start) // self.interval
-            <= self.duration // self.interval
-        ):
-            if self.mode == "incomplete" and self.count == self.duration // self.interval:
-                break
-            elapsed = self.count * self.interval * 10**9
-            self.write(
-                "sample", index=self.count, startedElapsedNs=elapsed, finishedElapsedNs=elapsed
-            )
-            self.count += 1
-        if self.clock - self.start >= self.duration:
-            state = "incomplete"
-            if not self.completed:
-                self.write(
-                    "result",
-                    state=state,
-                    sampleCount=self.count,
-                    windowEndElapsedNs=(self.count - 1) * self.interval * 10**9,
-                )
-                self.completed = True
-            return 1, {"state": state, "collectionId": self.collection, "sampleCount": self.count}
-        return None
-
-    @contextlib.contextmanager
-    def launch(self, source, artifact, module, args, timeout, *, guard=None):
-        self.case.assertEqual(artifact, self.staged.selection["artifactDigest"])
-        self.case.assertEqual(args[args.index("--confirm-target") + 1], self.target.name)
-        action = args[0]
-        self.commands.append(action)
-        if module == "resource_peaks":
-            self.case.assertEqual(action, "collect")
-            self.case.assertEqual(
-                args[args.index("--request") + 1],
-                str(self.staged.attempt / "admission-request.json"),
-            )
-            self.peak = Path(args[args.index("--receipt") + 1])
-            self.write("start", createdAtUnixNs=self.time_ns())
-            self.write(
-                "window",
-                **{
-                    "windowStartUnixNs": self.time_ns(),
-                    "requestedDurationSeconds": self.duration,
-                    "intervalSeconds": self.interval,
-                    "artifactDigest": artifact,
-                    "provider": self.cold["sourceProvenance"],
-                    "requestDigest": self.admission["requestDigest"],
-                    "bootstrapReceiptDigest": digest(self.cold),
-                    "hostId": self.staged.selection["hostId"],
-                    "ownerNonce": self.staged.owner["nonce"],
-                    "incarnation": self.staged.owner["incarnation"],
-                    "nodes": self.cold["kernelEvidence"],
-                },
-            )
-            try:
-                yield self
-            finally:
-                self.stopped = True
-            return
-
-        path = minimal_argo.receipt_path(self.target)
-        current = json.loads(path.read_text(encoding="utf-8"))
-        assert guard is not None
-        self.case.assertEqual(guard["lifecycleDigest"], digest(current))
-        if action in {"suspend", "resume"}:
-            self.case.assertGreater(self.count, 0)
-            self.case.assertEqual(self.approvals[-1]["action"], action)
-            self.sleep(1)
-            started = self.time_ns()
-            self.sleep(1)
-            history = {} if action == "suspend" else current["history"]
-            current["history"] = {**history, f"{action}StartedAtUnixNs": started}
-            if self.mode == "interruption" and action == "suspend":
-                current["phase"] = "suspending"
-                self.staged.write(path, current)
-                yield SimpleNamespace(poll=lambda: (1, {"failure": {"category": "timeout"}}))
-                return
-            current["history"][f"{action}CompletedAtUnixNs"] = self.time_ns()
-            current["phase"] = "suspended" if action == "suspend" else "running"
-            self.staged.write(path, current)
-        running = current["phase"] == "running"
-        outcome = {
-            "target": self.target.name,
-            "incarnation": current["incarnation"],
-            "phase": current["phase"],
-            "installedAcceptance": False,
-            "workflowAdmission": "open" if running else "closed",
-            "controllers": {
-                "argo-server": {
-                    "observed": True,
-                    "replicas": int(running),
-                    "pods": ["pod"] if running else [],
-                }
-            },
-        }
-        if action == "qualify":
-            self.case.assertTrue(self.completed)
-            name = f"{self.target.name}.argo-qualification.{self.collection}.json"
-            outcome.update(phase="qualified", reasons=[], qualificationEvidence=name)
-            assert self.peak is not None
-            peak = hashlib.sha256(self.peak.read_bytes()).hexdigest()
-            if self.mode == "mismatched-qualification":
-                peak = "0" * 64
-            self.staged.write(
-                self.target.directory / name,
-                {
-                    **outcome,
-                    "lifecycleReceiptDigest": digest(current),
-                    "peakReceiptDigest": f"sha256:{peak}",
-                },
-            )
-        yield SimpleNamespace(poll=lambda: (0, outcome))
-
-    def approve(self, descriptor, prompt, timeout, progress):
-        progress()
-        self.approvals.append(prompt)
-        if self.mode == "cancelled" and prompt["action"] == "resume":
-            raise KeyboardInterrupt
-
-
 class ExecutedArgoCycleTests(unittest.TestCase):
+    def interrupt_checkpoint(self, provider):
+        sync = os.fsync
+        injected = False
+
+        def checkpoint_sync(descriptor):
+            nonlocal injected
+            if injected or not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return sync(descriptor)
+            path = Path(f"/proc/self/fd/{descriptor}")
+            name = path.readlink().name
+            if ".argo-cycle." in name and not name.endswith(".jsonl"):
+                injected = True
+                injected = provider.interrupt(json.loads(path.read_bytes()))
+            return sync(descriptor)
+
+        self.enterContext(patch.object(os, "fsync", side_effect=checkpoint_sync))
+
     def run_cycle(self, mode):
         staged = staging_fixture.ReviewedImageStagingTests()
         self.addCleanup(staged.doCleanups)
@@ -312,44 +131,21 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "stdin", approval_input))
         self.enterContext(patch.object(cycle, "approve", side_effect=provider.approve))
         preparation_check = self.enterContext(
-            patch.object(cycle.resource_peaks, "preparation_account")
+            patch.object(adapter.resource_peaks, "preparation_account")
         )
         if mode == "preparation-full":
-            preparation_check.side_effect = cycle.failure.Failure(
+            preparation_check.side_effect = adapter.failure.Failure(
                 {"category": "resource-bound-exceeded", "phase": "receipt-setup"}
             )
         if mode in {"checkpoint-interruption", "slow-checkpoint", "replaced-peak"}:
-            sync = os.fsync
-            injected = False
-
-            def checkpoint_sync(descriptor):
-                nonlocal injected
-                if not injected and stat.S_ISREG(os.fstat(descriptor).st_mode):
-                    descriptor_path = Path(f"/proc/self/fd/{descriptor}")
-                    name = descriptor_path.readlink().name
-                    if ".argo-cycle." in name and not name.endswith(".jsonl"):
-                        document = json.loads(descriptor_path.read_bytes())
-                        if (
-                            mode == "checkpoint-interruption"
-                            and document.get("step") == "suspend-status"
-                        ):
-                            injected = True
-                            raise KeyboardInterrupt
-                        if mode == "slow-checkpoint" and document.get("step") == "suspend":
-                            injected = True
-                            provider.sleep(450)
-                        if mode == "replaced-peak" and document.get("step") == "qualify":
-                            injected = True
-                            peak = staged.target.directory / document["peakReceipt"]
-                            replacement = peak.with_suffix(".copy")
-                            replacement.write_bytes(peak.read_bytes())
-                            replacement.chmod(0o600)
-                            replacement.replace(peak)
-                sync(descriptor)
-
-            self.enterContext(patch.object(os, "fsync", side_effect=checkpoint_sync))
+            self.interrupt_checkpoint(provider)
         code, preview = staged.invoke_cycle(args)
         self.assertEqual(code, 0)
+        if mode in {"busy", "invalid-lock"}:
+            lock = staged.target.directory / f"{staged.target.name}.argo-cycle.lock"
+            stream = self.enterContext(lock.open("wb"))
+            lock.chmod(0o600 if mode == "busy" else 0o644)
+            fcntl.flock(stream, fcntl.LOCK_EX)
         code, result = staged.invoke_cycle(
             [
                 *args,
@@ -360,6 +156,9 @@ class ExecutedArgoCycleTests(unittest.TestCase):
                 preview["cycleDigest"],
             ]
         )
+        if mode in {"busy", "invalid-lock"}:
+            self.assertEqual(provider.commands, [])
+            return code, result, {}, provider
         if mode == "preparation-full":
             self.assertEqual(preparation_check.call_count, 1)
             self.assertEqual(list(staged.target.directory.glob("*.argo-cycle.*")), [])
@@ -371,6 +170,36 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         self.assertEqual(receipt["originalLifecycle"], original)
         self.assertTrue(provider.stopped, result)
         return code, result, receipt, provider
+
+    def test_concurrent_cycle_cannot_start_a_collector(self):
+        code, result, _, _ = self.run_cycle("busy")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure"]["category"], "operation-in-progress")
+
+    def test_nonprivate_target_lock_is_refused(self):
+        self.assertEqual(self.run_cycle("invalid-lock")[0], 1)
+
+    def test_never_reports_success_after_a_native_or_evidence_failure(self):
+        for mode, category in (
+            ("wrong-target", "native-operation-failed"),
+            ("not-ready", "lifecycle-not-converged"),
+            ("wrong-phase", "identity-mismatch"),
+            ("bad-history", "identity-mismatch"),
+            ("failed-exit", "native-operation-failed"),
+            ("missing-proof", "incomplete-qualification"),
+            ("wrong-proof", "identity-mismatch"),
+            ("changed-after", "identity-mismatch"),
+            ("lost-after", "identity-mismatch"),
+            ("lost-before", "native-operation-failed"),
+            ("no-samples", "timeout"),
+        ):
+            with self.subTest(mode=mode), contextlib.ExitStack() as stack:
+                case = ExecutedArgoCycleTests()
+                stack.callback(case.doCleanups)
+                code, result, receipt, _ = case.run_cycle(mode)
+                self.assertEqual(code, 1)
+                self.assertEqual(result["status"], "incomplete")
+                self.assertEqual(receipt["failure"]["category"], category)
 
     def test_runs_one_collector_with_two_approvals_and_qualifies_the_scoped_cycle(self):
         code, result, receipt, provider = self.run_cycle("qualified")
@@ -406,6 +235,17 @@ class ExecutedArgoCycleTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(result["failure"]["category"], "identity-mismatch")
         self.assertNotIn("qualify", provider.commands)
+
+    def test_rejects_reordered_samples_and_early_exit_before_mutation(self):
+        for mode, category in (("reordered", "incomplete-cycle"), ("early", "timeout")):
+            with self.subTest(mode=mode), contextlib.ExitStack() as stack:
+                case = ExecutedArgoCycleTests()
+                stack.callback(case.doCleanups)
+                code, result, receipt, provider = case.run_cycle(mode)
+                self.assertEqual(code, 1)
+                self.assertEqual(receipt["failure"]["category"], category)
+                self.assertEqual(result["status"], "incomplete")
+                self.assertEqual(provider.commands, ["collect"])
 
     def test_missing_final_sample_does_not_run_the_qualifier(self):
         code, result, _, provider = self.run_cycle("incomplete")

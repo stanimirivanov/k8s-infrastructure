@@ -37,6 +37,9 @@ if __name__ == "__main__":
         import_module("k8s_infrastructure_provider.delegated_argo")
         import_module("k8s_infrastructure_qualification.delegated_argo")
         modules = ("scripts.delegated_argo",)
+    if ".argo_cycle." in sys.argv[2]:
+        import_module("k8s_infrastructure_qualification.argo_cycle")
+        modules = ("scripts.providers.local_kind.minimal_demo.argo.cycle",)
     if ".minimal_argo." in sys.argv[2]:
         import_module("k8s_infrastructure_provider.minimal_argo")
         import_module("k8s_infrastructure_qualification.minimal_argo")
@@ -113,6 +116,7 @@ if __name__ == "__main__":
             # A missing package-relative "from . import _compat" reports its parent.
             parent, name = sys.argv[2].rsplit(".", 1)
             assert sys.argv[2] in {
+                "src.k8s_infrastructure_qualification.argo_cycle._process",
                 "src.k8s_infrastructure_provider.capacity._policy",
                 "src.k8s_infrastructure_provider.isolated._compat",
                 "src.k8s_infrastructure_provider.minimal_argo._compat",

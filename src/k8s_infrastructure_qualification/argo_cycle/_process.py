@@ -6,7 +6,7 @@ import io
 import json
 import os
 import signal
-import subprocess
+import subprocess  # noqa: S404  Private isolated interpreter only.
 import sys
 import sysconfig
 import tarfile
@@ -14,29 +14,26 @@ import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 
-from .....local_kind import ROOT
-from .....runtime import diagnostics as failure
-from .....runtime.processes import checked_output, terminate
-from .. import preparation
+from ._child import __file__ as worker_path
+from ._inputs import Document, Inputs
 
 OUTPUT_BYTES = 64 * 1024
 SOURCE_BYTES = 16 * 1024**2
 SOURCE_ENTRIES = 1024
 STOP_SECONDS = 15
-CHILD = Path(__file__).with_name("_cycle_child.py")
+CHILD = Path(worker_path)
 
 
-def native_command(artifact: str, module: str, guard: dict, args: list[str]) -> list[str]:
+def native_command(artifact: str, module: str, guard: Document, args: list[str]) -> list[str]:
     """Use isolated Python and the locked dependencies already in scope."""
     return [
         sys.executable,
         "-I",
         "-S",
         "-B",
-        "-c",
-        "import runpy, sys; raise SystemExit(runpy.run_path(sys.argv.pop(1))['main']())",
         str(CHILD),
         sysconfig.get_path("purelib"),
         sysconfig.get_path("platlib"),
@@ -47,13 +44,7 @@ def native_command(artifact: str, module: str, guard: dict, args: list[str]) -> 
     ]
 
 
-@contextmanager
-def reviewed_source(checkout: Path, selection: dict, attempt: Path) -> Iterator[Path]:
-    """Materialize the exact Git tree without running from the user's tree."""
-    revision = selection["providerRevision"]
-    tree = preparation.git_output(
-        checkout, ["ls-tree", "-r", "-t", "-l", "-z", revision], limit=1024**2
-    )
+def _check_tree(tree: bytes) -> None:
     entries = tree.rstrip(b"\0").split(b"\0")
     total = 0
     for entry in entries:
@@ -65,6 +56,19 @@ def reviewed_source(checkout: Path, selection: dict, attempt: Path) -> Iterator[
             raise ValueError("Reviewed provider tree requires ordinary files and directories")
     if len(entries) > SOURCE_ENTRIES or total > SOURCE_BYTES:
         raise ValueError("Reviewed provider tree exceeds its size bound")
+
+
+@contextmanager
+def reviewed_source(
+    inputs: Inputs, checkout: Path, selection: Document, attempt: Path
+) -> Iterator[Path]:
+    """Materialize the exact Git tree without running from the user's tree."""
+    preparation, failure = inputs.preparation, inputs.runtime
+    revision = selection["providerRevision"]
+    tree = preparation.git_output(
+        checkout, ["ls-tree", "-r", "-t", "-l", "-z", revision], limit=1024**2
+    )
+    _check_tree(tree)
     archive = preparation.git_output(
         checkout, ["archive", "--format=tar", revision], limit=SOURCE_BYTES
     )
@@ -91,9 +95,11 @@ def reviewed_source(checkout: Path, selection: dict, attempt: Path) -> Iterator[
         (source / ".git/HEAD").write_text(revision + "\n", encoding="ascii")
         preparation.git_output(source, ["read-tree", revision])
         preparation.reviewed_checkout(source, selection)
-        if (source / "uv.lock").read_bytes() != (ROOT / "uv.lock").read_bytes():
+        if (source / "uv.lock").read_bytes() != (
+            inputs.staging.provider.root / "uv.lock"
+        ).read_bytes():
             raise failure.IdentityMismatch("Provider and coordinator dependency locks differ")
-        checked_output(
+        failure.checked_output(
             native_command(selection["artifactDigest"], "minimal_bootstrap", {}, []),
             source,
             env={"PATH": os.environ.get("PATH", os.defpath)},
@@ -110,11 +116,12 @@ class Child:
         self.process = process
         self.deadline = time.monotonic() + timeout
         self.output = bytearray()
-        assert process.stdout is not None
+        if process.stdout is None:
+            raise ValueError("Missing native output pipe")
         self.fd = process.stdout.fileno()
         os.set_blocking(self.fd, False)
 
-    def poll(self) -> tuple[int, dict] | None:
+    def poll(self) -> tuple[int, Document] | None:
         """Read the child's final result or enforce its independent deadline."""
         code = self.process.poll()
         eof = False
@@ -140,23 +147,31 @@ class Child:
         return code, result if isinstance(result, dict) else {}
 
 
+@dataclass(frozen=True)
+class Worker:
+    """Bind the private source, artifact and process cleanup for every command."""
+
+    source: Path
+    artifact: str
+    inputs: Inputs
+
+
 @contextmanager
 def launch(
-    source: Path,
-    artifact: str,
+    worker: Worker,
     module: str,
     args: list[str],
     timeout: int,
     *,
-    guard: dict | None = None,
+    guard: Document | None = None,
 ) -> Iterator[Child]:
     """Use a private process group with bounded native cancellation and reap."""
     excluded = ("GIT_", "PYTHON")
     env = {key: value for key, value in os.environ.items() if not key.startswith(excluded)}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_NO_OPTIONAL_LOCKS="1")
-    with subprocess.Popen(
-        native_command(artifact, module, guard or {}, args),
-        cwd=source,
+    with subprocess.Popen(  # noqa: S603  Fixed interpreter and reviewed command choices.
+        native_command(worker.artifact, module, guard or {}, args),
+        cwd=worker.source,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -172,10 +187,12 @@ def launch(
                 try:
                     process.wait(timeout=STOP_SECONDS)
                 except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                    terminate(process)
+                    worker.inputs.runtime.terminate(process)
 
 
-def check_result(result: tuple[int, dict], phase: str, *, accepted: tuple[int, ...] = (0,)) -> dict:
+def check_result(
+    inputs: Inputs, result: tuple[int, Document], phase: str, *, accepted: tuple[int, ...] = (0,)
+) -> Document:
     """Preserve safe native failure categories and hold back child output."""
     code, report = result
     if code not in accepted:
@@ -183,5 +200,5 @@ def check_result(result: tuple[int, dict], phase: str, *, accepted: tuple[int, .
         category = diagnostic.get("category") if isinstance(diagnostic, dict) else None
         if category not in {"timeout", "cancelled", "identity-mismatch"}:
             category = "native-operation-failed"
-        raise failure.Failure({"category": category, "phase": phase, "exitCode": code})
+        raise inputs.runtime.Failure({"category": category, "phase": phase, "exitCode": code})
     return report

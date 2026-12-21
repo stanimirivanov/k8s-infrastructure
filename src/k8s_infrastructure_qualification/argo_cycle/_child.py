@@ -1,9 +1,15 @@
 """Run an original provider entry point inside the coordinator's private copy."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
+from importlib import import_module
 from pathlib import Path
+from typing import Any
+
+type Document = dict[str, Any]
 
 
 def main() -> int:
@@ -16,36 +22,36 @@ def main() -> int:
     selected, argv = parser.parse_known_args()
     sys.path.extend(selected.site_paths)
     sys.path.insert(0, str(Path.cwd()))
-    from scripts import minimal_argo, minimal_bootstrap, resource_peaks
-    from scripts.consumer_capacity import observations
-    from scripts.consumer_profile import Target
-    from scripts.delegated_argo_config import Delegation
-    from scripts.host_admission import digest
-
+    if not Path("scripts/__init__.py").is_file():
+        raise ValueError("Missing selected provider package")
+    minimal_bootstrap = import_module("scripts.minimal_bootstrap")
     if minimal_bootstrap.source_digest() != selected.artifact:
-        print(json.dumps({"failure": {"category": "identity-mismatch"}}))
+        sys.stdout.write(json.dumps({"failure": {"category": "identity-mismatch"}}) + "\n")
         return 1
     if selected.module == "minimal_bootstrap":
         return 0
     if selected.module == "resource_peaks":
-        return resource_peaks.main(argv)
+        return int(import_module("scripts.resource_peaks").main(argv))
 
-    guard = json.loads(selected.guard)
+    return _argo(json.loads(selected.guard), argv)
+
+
+def _argo(guard: Document, argv: list[str]) -> int:
+    minimal_argo = import_module("scripts.minimal_argo")
+    observations = import_module("scripts.consumer_capacity").observations
+    digest = import_module("scripts.host_admission").digest
     operate = minimal_argo.operate
     load_receipt = minimal_argo.load_receipt
 
     def guarded_operation(
-        target: Target,
-        delegation: Delegation,
+        target: Any,
+        delegation: Any,
         action: str,
         timeout: int,
-        *,
-        request: dict | None = None,
-        host_id: str | None = None,
-        peak_receipt: Path | None = None,
-    ) -> dict:
-        def guarded_receipt(path: Path, expected: dict) -> dict:
-            recorded = load_receipt(path, expected)
+        **options: Any,
+    ) -> Document:
+        def guarded_receipt(path: Path, expected: Document) -> Document:
+            recorded: Document = load_receipt(path, expected)
             if digest(recorded) != guard["lifecycleDigest"]:
                 raise ValueError("Lifecycle receipt changed after cycle approval")
             if action in ("suspend", "resume"):
@@ -62,16 +68,20 @@ def main() -> int:
             return recorded
 
         vars(minimal_argo)["load_receipt"] = guarded_receipt
-        return operate(
+        result: Document = operate(
             target,
             delegation,
             action,
             timeout,
-            request=request,
-            host_id=host_id,
-            peak_receipt=peak_receipt,
+            **options,
         )
+
+        return result
 
     if guard:
         vars(minimal_argo)["operate"] = guarded_operation
-    return minimal_argo.main(argv)
+    return int(minimal_argo.main(argv))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
