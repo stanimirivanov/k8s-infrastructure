@@ -114,6 +114,11 @@ The [PR quality rollback](../docs/development/harness.md#pr-quality-verification
 restores the `validate / make verify` inventory entry with kind `harness`,
 command `make verify`, and fingerprint
 `2a7130c7dd7ad99e597cf03f636a2d24fcd13e0dc740136cb8699e4530c49b95`.
+For the three bounded jobs below, follow the
+[hosted budget rollback](../docs/development/harness.md#hosted-verification-time-budgets)
+before restoring a direct Make step. When fixing a timeout finding, check
+each staging limit and the final check step before changing the job limit.
+Keep the local watchdog independent of hosted setup.
 The [registered kind rollback](../docs/development/registered-kind-lifecycle.md#run-the-offline-gate)
 keeps the `offline-plan / Exercise registered lifecycle and reviewed legacy
 fixtures without cluster access` entry with kind `harness`, restores command

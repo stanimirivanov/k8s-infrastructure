@@ -146,9 +146,11 @@ in this checkout or in directories selected by `KIND_TEST_QUALIFIED_CHECKOUT`
 and `KIND_TEST_PRE_EXTRACTION_CHECKOUT`. The separate legacy fixture uses
 `KIND_TEST_LEGACY_JUSTFILE` or the legacy revision in the local repository.
 
-The harness gives the local Make command a 300-second watchdog. The hosted
-job's five-minute budget also includes fixture checkouts and Just setup, so
-GitHub Actions can cancel the job before the harness watchdog expires.
+The 300-second Make watchdog starts after staging. The production-optional
+[hosted budget](harness.md#hosted-verification-time-budgets) allows 21 minutes
+including 13 minutes of bounded setup and separate reserves for runner
+overhead, cancellation and diagnostic publication. A local timeout exits 2.
+Keep the partial log and follow the reported repair link.
 
 The gate uses two local pytest workers for the registered and legacy
 fixtures and disables worker restarts. The serial replay exceeded the
@@ -156,6 +158,6 @@ fixtures and disables worker restarts. The serial replay exceeded the
 changing the test selection. The workflow also watches the registered,
 CLI, declaration, Argo CD, asset and runtime package paths.
 For a harness-only change, use the local command or dispatch the workflow
-manually. To roll back the hosted invocation, restore `run: make kind-plan-check`
+manually. After the [budget rollback](harness.md#hosted-verification-time-budgets), restore `run: make kind-plan-check`
 in the final step and restore its [matching inventory entry](../../harness/README.md#repair-script-sprawl-violations).
 Replay `make kind-plan-check` with the same staged inputs.

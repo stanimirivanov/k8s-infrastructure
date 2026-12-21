@@ -6,6 +6,13 @@
 - Track changes to manual stages, the registry, and executable inventory.
 - Review the entry for your check before changing how it runs.
 
+## Bounded hosted verification
+
+- Reserved separate staging, watchdog, cancellation and log publication
+  time for kind planning, supply chain and release assets. The inventory
+  rejects insufficient [hosted budgets](../docs/development/harness.md#hosted-verification-time-budgets).
+  The local watchdogs and two lifecycle workers are unchanged.
+
 ## Provider Python coverage qualification
 
 - Recorded the [provider-only coverage baseline](../docs/development/provider-coverage-qualification.md)

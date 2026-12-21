@@ -56,37 +56,45 @@ permissions:
 jobs:
   offline-plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 21
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        timeout-minutes: 1
         with:
           persist-credentials: false
       - name: Check out reviewed legacy fixture
+        timeout-minutes: 1
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: 86ddee734de4903136459f7c6369d3610c1f7242
           path: .local/kind-plan-legacy
           persist-credentials: false
       - name: Check out qualified provider revision
+        timeout-minutes: 1
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: 4366ea8bafea40fb61ef585da5da012c54ef407e
           path: .local/kind-plan-qualified
           persist-credentials: false
       - name: Check out reviewed pre-extraction lifecycle
+        timeout-minutes: 1
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: 192d18d457fb898fdd47a5ac5463f90aadb89d4b
           path: .local/kind-plan-pre-extraction
           persist-credentials: false
       - uses: actions/setup-python@v7
+        timeout-minutes: 2
         with:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 2
         with:
           version: "0.12.5"
       - run: uv sync --locked
+        timeout-minutes: 2
       - name: Install pinned just
+        timeout-minutes: 3
         shell: bash
         run: |
           umask 077
@@ -99,4 +107,4 @@ jobs:
           KIND_TEST_LEGACY_JUSTFILE: ${{ github.workspace }}/.local/kind-plan-legacy/justfile
           KIND_TEST_QUALIFIED_CHECKOUT: ${{ github.workspace }}/.local/kind-plan-qualified
           KIND_TEST_PRE_EXTRACTION_CHECKOUT: ${{ github.workspace }}/.local/kind-plan-pre-extraction
-        run: python3 -m harness check kind-plan
+        run: exec python3 -m harness check kind-plan

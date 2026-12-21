@@ -4,6 +4,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+# Local deadlines are independent of hosted setup and diagnostic time.
+WATCHDOG_SECONDS = {"kind-plan": 300, "supply-chain": 600, "workflows-asset": 600}
+
 CHECK_DISPATCHES = {
     "fast-lint": "ruff-check",
     "focused-tests": "focused-unittest",
