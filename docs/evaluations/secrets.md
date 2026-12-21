@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-- Keep Gitleaks v8.30.0 as an advisory candidate for staged text changes.
+- The [follow-up comparison](staged-secrets.md) qualified neither scanner. Retain the original advisory evidence below.
 - The scanner detected four of six planted cases, flagged one of four benign
   cases, and returned success for a missing checkout despite logging an error.
 - Median wall time was 0.31 seconds for the clean staged patch and 0.34 seconds

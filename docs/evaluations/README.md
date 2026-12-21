@@ -10,7 +10,7 @@
 | --- | --- |
 | [Coverage profiles and timing](coverage.md) | Historical provider-only numbers cannot satisfy the [two-package gate](../development/testing.md#offline-package-gate). |
 | [Mutation comparisons](mutation.md) | Optional two-module threshold and earlier advisory trial. |
-| [Secrets scanner](secrets.md) | Advisory only. Includes missed secrets, false alarms and a false success. |
+| [Staged secrets comparison](staged-secrets.md) | Neither scanner qualified. Preserve the [original Git-mode failure](secrets.md) and review staged changes locally. |
 | [Model review](model-review.md) | Retired, unqualified. No inference check remains. |
 | [Consumer pins](consumer-pins.md) | Original archive and preview observations. No consumer adoption claim. |
 | [Dependency alternatives](dependencies.md) | Quantity, readiness, transport and audit trade-offs. |
