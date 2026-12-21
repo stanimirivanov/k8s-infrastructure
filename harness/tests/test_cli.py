@@ -75,6 +75,16 @@ class HarnessCommandTests(TestCase):
         self.assertIn("Remediation: harness/README.md#repair-markdown-links", explained.stdout)
         self.assertNotIn("repository-policy", explained.stdout)
 
+    def test_retired_model_review_is_unknown_to_discovery_and_dispatch(self) -> None:
+        listed = self.python("-m", "harness", "list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertNotIn("model-review", listed.stdout)
+        for command in ("explain", "check"):
+            with self.subTest(command=command):
+                result = self.python("-m", "harness", command, "model-review")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("unknown check 'model-review'", result.stderr)
+
     def install_make_fixture(self, source: str) -> dict[str, str]:
         script = self.checkout / "make.py"
         script.write_text(source, encoding="utf-8")

@@ -47,6 +47,7 @@
 | Argo Workflows installation | [Local Argo Workflows guide](local-argo-workflows.md), [ADR 0003](decisions/0003-install-namespaced-argo-workflows.md) |
 | Resource Metrics API or kubelet serving certificates | [Verified resource metrics](resource-metrics.md), [ADR-0002](decisions/0002-verified-resource-metrics.md) |
 | Optional shared registry checks for tenant B | [Private GHCR qualification, evidence and recovery](private-ghcr-qualification.md) |
+| Why the local review pilot was retired | [Model review evaluation](evaluations/model-review.md) |
 | Reviewing imported history | [Local-kind](migrations/local-kind-history-import.md) and [Argo CD](migrations/argocd-history-import.md) migration records |
 
 This map routes readers to technical guidance. [AGENTS.md](../AGENTS.md) selects
