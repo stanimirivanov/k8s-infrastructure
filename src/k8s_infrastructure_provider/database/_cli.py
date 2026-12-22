@@ -14,7 +14,7 @@ from urllib.error import URLError
 
 import yaml
 
-from ..isolated import Target  # noqa: TID252  Use the selected archive.
+from ..isolated import Target, parse_target  # noqa: TID252  Use the selected archive.
 from ..isolated import compat as profiles  # noqa: TID252  Use the selected archive.
 from ..runtime import Failure  # noqa: TID252  Use the selected archive.
 from ._assets import CONTROLLERS
@@ -24,7 +24,6 @@ from ._policy import Policy
 type Document = dict[str, Any]
 
 
-NETWORK_PROFILES = profiles.NETWORK_PROFILES
 MINIMAL_PROFILE = profiles.MINIMAL_PROFILE
 
 
@@ -49,20 +48,7 @@ class Command:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Run the database CLI and return its command exit status."""
-        parser = argparse.ArgumentParser(description=_DESCRIPTION)
-        parser.add_argument(
-            "action", choices=("asset-check", "apply", "health", "handoff", "qualify")
-        )
-        parser.add_argument("--consumer")
-        parser.add_argument("--profile", choices=(*NETWORK_PROFILES, MINIMAL_PROFILE))
-        parser.add_argument("--docker-context")
-        parser.add_argument("--state-root", type=Path)
-        parser.add_argument("--https-port", type=int)
-        parser.add_argument("--delegation", type=Path)
-        parser.add_argument("--request", type=Path)
-        parser.add_argument("--host-id")
-        parser.add_argument("--execute", action="store_true")
-        args = parser.parse_args(argv)
+        args = parse_target("database", _DESCRIPTION, argv)
         try:
             if args.action == "asset-check":
                 self._assets()

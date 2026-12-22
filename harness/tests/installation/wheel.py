@@ -97,6 +97,7 @@ WHEEL_MEMBERS = {
     "k8s_infrastructure_qualification/database/_qualification.py",
     "k8s_infrastructure_qualification/database/_retention.py",
     "k8s_infrastructure_provider/isolated/__init__.py",
+    "k8s_infrastructure_provider/isolated/_arguments.py",
     "k8s_infrastructure_provider/isolated/_cli.py",
     "k8s_infrastructure_provider/isolated/_compat.py",
     "k8s_infrastructure_provider/isolated/_lifecycle.py",

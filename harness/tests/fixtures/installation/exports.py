@@ -264,6 +264,7 @@ if __name__ == "__main__":
         isolated,
         {
             "validate_configuration",
+            "parse_target",
             "OwnerFiles",
             "Removal",
             "Provider",

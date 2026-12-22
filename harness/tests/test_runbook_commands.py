@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Iterator
+from copy import deepcopy
 from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
@@ -67,9 +68,14 @@ def parser_for(module: str) -> argparse.ArgumentParser:
                     entry()
             else:
                 entry(["--help"])
-    parser = parse.call_args.args[0]
-    parser.allow_abbrev = False
-    return parser
+    return parse.call_args.args[0]
+
+
+def check_spelling(parser: argparse.ArgumentParser, args: list[str]) -> None:
+    """Keep the documentation rule independent of production parser settings."""
+    strict = deepcopy(parser)
+    strict.allow_abbrev = False
+    strict.parse_args(args)
 
 
 @pytest.mark.parametrize("module", sorted(MODULES))
@@ -98,6 +104,7 @@ def test_provider_commands() -> None:
         parser = parser_for(module)
         try:
             parsed = parser.parse_args(args)
+            check_spelling(parser, args)
         except SystemExit as error:
             pytest.fail(f"{where}: {module} {args} exited {error.code}")
         if module == "harness":
@@ -233,9 +240,38 @@ def check_installed_routes(guide: str, aliases: dict[str, str], native: list[lis
     for args in installed:
         assert args[1:3] == ["--provider", "$PROVIDER_CHECKOUT"]
         assert [args[0], *args[3:]] in native
+
+    # Exercise routing only with fixed fixtures, never with Markdown arguments.
+    approval = ["plan", "sha256", "operator", "utc"]
+    cases = {
+        "register": ["environment", "candidate"],
+        "plan": ["environment"],
+        "apply": approval,
+        "verify": ["plan"],
+        "bootstrap": ["environment"],
+        "plan-destroy": ["environment"],
+        "destroy": approval,
+    }
+    assert cases.keys() == aliases.keys()
+    for route, fields in cases.items():
+        target = ["fixture/sandbox", *fields]
         with patch("os.execv", side_effect=SystemExit(0)) as launch, pytest.raises(SystemExit):
-            main([args[0], "--provider", str(ROOT), *args[3:]])
+            main([route, "--provider", str(ROOT), *target])
         launch.assert_called_once_with(
             "/bin/bash",
-            ["bash", str(ROOT / "clusters/local-kind/registered-kind/run.sh"), args[0], *args[3:]],
+            ["bash", str(ROOT / "clusters/local-kind/registered-kind/run.sh"), route, *target],
         )
+
+
+def test_documentation_spelling_is_stricter_than_an_abbreviating_parser() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--example")
+    with pytest.raises(SystemExit) as error:
+        check_spelling(parser, ["--exam", "value"])
+    assert error.value.code == 2
+    assert parser.parse_args(["--exam", "value"]).example == "value"
+
+
+@pytest.mark.parametrize("module", ["scripts.consumer_kind", "scripts.network", "scripts.database"])
+def test_disposable_parsers_are_strict_before_documentation_checks(module: str) -> None:
+    assert not parser_for(module).allow_abbrev

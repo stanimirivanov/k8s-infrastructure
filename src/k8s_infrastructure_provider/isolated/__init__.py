@@ -1,6 +1,7 @@
 """Explicitly bind the selected isolated kind checkout and its external operations."""
 
 from . import _compat as compat
+from ._arguments import parse_target
 from ._cli import Provider
 from ._lifecycle import Lifecycle
 from ._owner import OwnerFiles
@@ -11,6 +12,7 @@ from ._state import State
 
 __all__ = [
     "validate_configuration",
+    "parse_target",
     "Provider",
     "Lifecycle",
     "OwnerFiles",

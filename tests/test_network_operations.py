@@ -209,7 +209,8 @@ class NetworkTests(unittest.TestCase):
                 ("remove", network.lifecycle.down),
             ]:
                 operation.return_value = {}
-                self.assertEqual(command.main([action, *regular]), 0)
+                confirmation = ["--confirm-delete", "qual-test-local"] if action == "remove" else []
+                self.assertEqual(command.main([action, *regular, *confirmation]), 0)
                 operation.assert_called()
             for argv in [
                 ["health", *small],
