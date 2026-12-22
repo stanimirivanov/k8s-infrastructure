@@ -1,6 +1,7 @@
 """Read one explicit disposable selection without acquiring a live provider."""
 
 import tomllib
+from collections.abc import Callable
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,16 @@ import yaml
 from .. import records  # noqa: TID252  Use the installed custody rules.
 from ._cli import describe
 from ._owner import OwnerFiles, validate_incarnation
-from ._profile import Capacity, Target, isolated_identity, kind_configuration, reviewed_profile
+from ._preflight import assess_creation
+from ._profile import (
+    Capacity,
+    Profiles,
+    Target,
+    isolated_identity,
+    kind_configuration,
+    reviewed_profile,
+)
+from ._runtime import Runtime
 
 _PROFILE = "isolated-network-local"
 _IMAGE = (
@@ -57,6 +67,30 @@ def _owner(target: Target, profile: dict[str, Any], configuration: dict[str, Any
     ):
         raise ValueError("Inspect the original lifecycle before continuing.")
     return "matching"
+
+
+def preflight_disposable(
+    path: Path,
+    root: Path,
+    capacity: Capacity,
+    command: Callable[[Target, list[str]], str],
+    listener: Callable[[Target], None],
+) -> dict[str, Any]:
+    """Observe a fresh selection without exporting its private Docker endpoint."""
+
+    def unavailable() -> str:
+        raise ValueError("Minimal bootstrap is outside disposable preflight")
+
+    try:
+        target = _selection(path)
+    except (OSError, ValueError, RecursionError):
+        raise ValueError(
+            "Check the private selection path, permissions and version 1 fields."
+        ) from None
+
+    runtime = Runtime(Profiles(root, _IMAGE, capacity, unavailable), command)
+    report, _ = assess_creation(target, runtime, listener, locked=False)
+    return report
 
 
 def preview_disposable(path: Path, capacity: Capacity) -> dict[str, Any]:

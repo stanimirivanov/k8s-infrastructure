@@ -128,6 +128,8 @@ class Commands:
 class Runtime:
     """Use the same injected command for nested and direct provider calls."""
 
+    INFO_FORMAT = '{"os":{{json .OSType}},"architecture":{{json .Architecture}},"cpus":{{json .NCPU}},"memory":{{json .MemTotal}},"root":{{json .DockerRootDir}},"version":{{json .ServerVersion}}}'
+
     profiles: Profiles
     command: Callable[..., str]
 
@@ -172,7 +174,7 @@ class Runtime:
                     target.docker_context,
                     "info",
                     "--format",
-                    '{"os":{{json .OSType}},"architecture":{{json .Architecture}},"cpus":{{json .NCPU}},"memory":{{json .MemTotal}}}',
+                    self.INFO_FORMAT,
                 ],
             )
         )

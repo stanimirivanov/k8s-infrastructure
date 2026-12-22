@@ -23,6 +23,16 @@ checks independent processes outside the checkout. The [inventory](../../harness
 separates in-package previews from registered operations forwarded to the
 explicit provider checkout.
 
+The installed entry point composes `isolated.preflight_disposable` with
+bounded commands and the existing loopback check. The argument parser
+remains independent of native adapters. The [preflight](../isolated-local-consumers.md#check-a-new-laptop-target)
+reads the same selection and an explicit checkout. It returns safe findings
+and required inputs. Invalid selections raise `ValueError` before probes.
+Review the declaration hashes with changes to Cilium values or network and
+database release files. They bind the wheel to checkout inputs. They cannot
+verify upstream bytes or replace publisher checks. [Fixture tests](../../tests/test_disposable_preflight.py)
+compare the installed report with the checks repeated before creation.
+
 ## Controller and host interfaces
 
 ### Minimal-demo Argo

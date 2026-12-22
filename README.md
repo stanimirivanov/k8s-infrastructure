@@ -34,7 +34,7 @@ For other capabilities, [compare profiles and rehearsal aliases](docs/profile-ch
 
 For a first cluster, go directly to the [disposable walkthrough](docs/isolated-local-consumers.md#first-disposable-installation).
 It uses the checkout. The optional command below lists routes and supports
-[disposable preview](#preview-a-disposable-selection) and historical OpenTofu rehearsals. Its `preview preflight` describes
+[disposable preview](#preview-a-disposable-selection), a local host check and historical OpenTofu rehearsals. Its `preview preflight` describes
 `perfeng-iac-pilot-74` offline. It cannot assess your laptop or sandbox.
 
 For discovery, follow [Linux setup](#local-setup-on-linux-amd64) through
@@ -103,6 +103,10 @@ port (1024–65535). For conflicting or incomplete state, stop and use
 [Actual installation](docs/isolated-local-consumers.md#preview-the-target)
 still needs the reviewed checkout and both previews. Reuse this root,
 skip its creation and match the Bash inputs to the file before proceeding.
+
+To check a fresh target against the laptop, run the
+[read-only preflight](docs/isolated-local-consumers.md#check-a-new-laptop-target)
+from the matching checkout. It explicitly accesses local Docker.
 
 ## Status
 

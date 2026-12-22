@@ -134,8 +134,8 @@ check = "repository-policy"
 commands = ["python -m scripts.repository_policy", "python -m scripts.repository_policy --pr-event"]
 
 [inventory.installed.k8s-infrastructure]
-entry = "k8s_infrastructure_provider.cli:main"
-operations = ["preview", "disposable preview"]
+entry = "k8s_infrastructure_provider.__main__:main"
+operations = ["preview", "disposable preview", "disposable preflight"]
 legacy = "scripts.iac_pilot"
 forwarded = ["register", "bootstrap", "plan", "apply", "plan-destroy", "destroy", "verify"]
 launcher = "clusters/local-kind/registered-kind/run.sh"

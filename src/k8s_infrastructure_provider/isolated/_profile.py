@@ -206,6 +206,10 @@ class _Selection:
     root: Path
     image: str
 
+    def expected(self, name: str) -> dict[str, Any]:
+        """Return the reviewed budget independently of checkout availability."""
+        return reviewed_profile(name, self.image)
+
     def load_profile(
         self, path: Path | None = None, *, name: str = "isolated-local"
     ) -> dict[str, Any]:
@@ -214,7 +218,7 @@ class _Selection:
             raise ValueError("Unknown reviewed isolated consumer profile")
         selected = path or self.root / "clusters/local-kind" / name / "profile.yaml"
         value = yaml.safe_load(selected.read_text(encoding="utf-8"))
-        expected = reviewed_profile(name, self.image)
+        expected = self.expected(name)
         try:
             matches = json.dumps(value, sort_keys=True, allow_nan=False) == json.dumps(
                 expected, sort_keys=True

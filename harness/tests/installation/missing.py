@@ -30,6 +30,7 @@ MISSING_SOURCES = (
     "src/k8s_infrastructure_provider/configuration/_validation.py",
     "src/k8s_infrastructure_provider/network/_compat.py",
     "src/k8s_infrastructure_provider/network/_operations.py",
+    "src/k8s_infrastructure_provider/isolated/_preflight.py",
     "src/k8s_infrastructure_provider/network/_resources.py",
     "src/k8s_infrastructure_provider/minimal_network/_attempt.py",
     "src/k8s_infrastructure_provider/minimal_network/_compat.py",
