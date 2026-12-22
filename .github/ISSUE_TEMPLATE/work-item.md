@@ -12,7 +12,10 @@ Milestone (when applicable):
 
 ## Goal
 
-Describe the problem and observable result.
+Before implementation, name the actor, task, starting revision and observed
+baseline. What should improve or stay the same? Link the relevant
+[pilot scenario and measure](https://github.com/stanimirivanov/k8s-infrastructure/blob/main/docs/quality-requirements.md#acceptance-scenario)
+when applicable. A routine internal change can use one sentence.
 
 ## Scope
 
@@ -24,10 +27,13 @@ Link blockers and parent work. Include cross-repository compatibility and rollou
 
 ## Acceptance criteria
 
-- [ ] Observable behavior and relevant rejection/failure paths.
+- [ ] Define the observable result before the fix, independent of implementation.
+- [ ] Specify a failure or refusal and what must remain unchanged.
 - [ ] Contract, security and operational effects are addressed.
 
 ## Verification
 
-Required checks, prerequisites and evidence. Distinguish offline checks from
-explicitly authorized live operations.
+How will the reviewer compare the baseline and result? Name the entry point,
+inputs, checks and limitations. Separate offline evidence, authorized live
+proof and consumer adoption. Link the owner's decision before changing
+intent or weakening acceptance.

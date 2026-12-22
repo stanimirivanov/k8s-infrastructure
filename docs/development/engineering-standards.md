@@ -274,6 +274,40 @@ claim MUST have separate [authorization](../../CONTRIBUTING.md#external-operatio
 and evidence for the named target. Consumers own acceptance after their
 separately reviewed cutover.
 
+### Evidence for operator outcomes
+
+Start with the [agreed outcome](../../CONTRIBUTING.md#agree-on-the-outcome).
+Review the same starting conditions and failure case on both revisions.
+Explain differences in inputs or tools. Report these claims separately
+and only where relevant.
+
+| Claim | What the reviewer can verify |
+| --- | --- |
+| Engineering check | Name the tested boundary and result. A [runbook parser test](../../harness/tests/test_runbook_commands.py) accepts argument spelling without dispatch. Even a pass leaves installation unqualified. |
+| Operator outcome | Exercise the documented entry point. Record what the actor read, decided and ran, the observed result, refusal and side effects. Mark simulations. A repeatable preview proves only preview behavior. |
+| Live qualification | Require separate authority and observations for the named target, profile, revision and operation. For installation, check identity and actual base and controller readiness. Record omissions and retain evidence privately. |
+| Adoption | Link the consumer owner's independent decision and acceptance for its selected revision. Provider qualification alone cannot establish adoption. |
+
+For [milestone 8 checkpoints](https://github.com/stanimirivanov/k8s-infrastructure/issues/248), compare the affected
+[pilot measures](../quality-requirements.md#measures) with the
+[starting point](../quality-requirements.md#starting-point) at each boundary.
+Link results and gaps in the tracking issue. Keep routine PRs scoped to
+their affected outcomes.
+
+| Steps | Review at the end of the group |
+| --- | --- |
+| P01–04 | Repeat setup, custody, recovery and refusal before effects |
+| P05–09 | Version decision, profile choice, reconnect identity and installed commands |
+| P10–14 | Reading, commands, headroom, transfers, effects and readiness across shells |
+| P15–18 | Diagnosis, safe stops and independent usability results |
+| P19–22 | Ownership, support limits and outstanding qualification evidence |
+
+At P18 follow the [independent evaluation](../quality-requirements.md#independent-evaluation).
+Give an unfamiliar engineer and a fresh-context agent only the task and
+public entry point. Source inspection, coaching or private review notes
+cannot count as unaided completion. Record help and wrong turns. The
+owner decides whether to revise and repeat or extend the pilot.
+
 ### Test design
 
 | Behavior under review | Owner and location |

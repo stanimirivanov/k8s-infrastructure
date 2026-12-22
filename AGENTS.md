@@ -25,6 +25,14 @@ verification requirements. Scoped `AGENTS.md` files are subordinate for workflow
 decisions and add only module-specific constraints. Explicit user instructions
 and host permissions remain authoritative.
 
+## Before implementing or reviewing an issue
+
+Follow the [outcome and evidence rules](CONTRIBUTING.md#agree-on-the-outcome).
+Before editing, state the actor, scenario, baseline, expected change,
+preserved behavior and failure case. For internal work, one sentence about
+the unchanged contract and its regression check can suffice. At review,
+flag any claim that goes beyond the observed result.
+
 ## Technical context
 
 Read the applicable [documentation map](docs/README.md),

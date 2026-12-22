@@ -2,15 +2,22 @@
 
 Closes #
 
-Describe the problem and resulting behavior using the smallest useful diagram,
-diff sketch or tree. Link the owning issue and relevant milestone.
+Link the issue, milestone and applicable scenario. Summarize the actor's
+expected outcome and preserved behavior with a small diagram or diff sketch.
+Link any explicit owner decision changing intent or weakening acceptance.
 
 Provider/account/region and target identity; state ownership, compatibility, credentials, network/IAM and cost effects. Record authorized external operations, rollout, recovery, rollback and destroy implications.
 
 ## Evidence
 
-- **Before:** Reproduction, output or previous behavior.
-- **After:** Verified result and exact commands.
+- **Before.** Link the expectations set before implementation. Give the
+  baseline revision, inputs, observed behavior and failure case.
+- **After.** Match each expectation to the command, result, evidence location
+  and limits. Include refusals and unchanged effects. For routine internal
+  work, a concise contract comparison and regression result suffice.
+- **Operator scenarios, when applicable.** Compare reading, decisions and
+  invocations. Separate observed outcomes from engineering checks, authorized
+  live results and consumer adoption. Identify missing proof.
 - **Python migrations, when applicable.** List the base revision, deleted
   duplication, installed API and remaining adapter callers with exit criteria.
   Map each acceptance criterion to an observed result. Include the sprawl
