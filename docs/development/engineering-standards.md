@@ -101,6 +101,9 @@ to interpret them.
    Contributors MUST NOT add helpers, subprocess supervision, parsing,
    retries, duplicate policy or file-specific loaders in `scripts/` or
    cluster-side Python. Checkout adapters MUST stay out of wheels.
+   Changes to [frozen boundaries](testing.md#python-adapter-contracts) MUST
+   identify the caller, owner, replacement, removal condition and rollback.
+   Review the old and new success and refusal cases against the same base.
 5. The selected revision MUST supply all required code and data. Update
    source inventories and digests together. Prove that missing reviewed
    files fail, a conflicting installation cannot win and prior pins still
@@ -327,7 +330,7 @@ job in the same PR. Hosted checks do not replace offline laptop evidence.
 | `make doctor` and `make bootstrap` | [Tool discovery](../../harness/doctor.py) and locked dependency setup. Bootstrap may need downloads. |
 | `make docs-check` | [Repository policy](../../harness/repository_policy.py) checks local links and anchors, summary placement by size, headings and path, template structure and ADR index consistency. Focused tests cover capacity, quickstart and runbook commands. |
 | `make check` | Includes docs and Ruff formatting with a 100-column target. Checks the locked environment, Ruff E4/E7/E9/F/I/UP/B, ty on `harness/`, `scripts/` and `tests/`, and [checkout import boundaries](../../harness/checkout.toml). |
-| `make check` in Git | Script-sprawl compares executable inventory, workflow wiring, adapter growth and cluster inputs with the reviewed base. [Complexity comparison](../../harness/complexity.py) checks changed Python under both `tests/` and `harness/`, including fixtures. |
+| `make check` in Git | Script-sprawl compares executable inventory, workflow wiring, [adapter contracts](testing.md#python-adapter-contracts) and cluster inputs with the reviewed base. [Complexity comparison](../../harness/complexity.py) checks changed Python under both `tests/` and `harness/`, including fixtures. |
 | `make package-check` | Ruff preview on `src/` and private import checks on `scripts/` and `clusters/`. Flake8 checks cognitive complexity on `src/`. [Install tests](../../harness/tests/installable_package.py) check private filenames, contents, exports, source selection, CLI behavior, uninstall, package imports and one strict mypy run across both unpacked packages. |
 | `make test` | Unit and integration pytest runs include doctests. [Coverage gate](../../harness/coverage_gate.py) requires at least 90% statements and 90% branch exits independently for each maintained package, both measurement contexts and the qualification Job child context. It rejects excluded lines and incomplete source inventories. Includes [Perfeng archive replay](provider-consumer-pin-qualification.md#automated-offline-gate) in a full clone. |
 | `make verify` | Combines check, test and package-check with `make configuration-check` for selected profiles and releases and `make metrics-check` for Helm lint and rendering. |

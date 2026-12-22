@@ -110,26 +110,65 @@ def _working_tree(root: Path) -> dict[str, str]:
     return files
 
 
-def _implementation(source: bytes) -> tuple[set[str], int]:
-    """Measure definitions and executable statements, excluding imports and docstrings."""
-    names: set[str] = set()
-    count = 0
+def _body(source: bytes) -> list[ast.stmt]:
+    """Ignore formatting, comments and only the module docstring."""
+    tree = ast.parse(source)
+    body = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
+    # Grouping is immaterial for direct re-exports. Keep the module, level,
+    # order and local binding of every imported object.
+    normalized = []
+    for node in body:
+        if isinstance(node, ast.ImportFrom):
+            normalized.extend(
+                ast.ImportFrom(node.module, [item], node.level) for item in node.names
+            )
+        else:
+            normalized.append(node)
+    return normalized
 
-    def visit(node: ast.AST, scope: str) -> None:
-        nonlocal count
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(scope + node.name)
-            scope += node.name + "."
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            return
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            return
-        count += isinstance(node, ast.stmt)
-        for child in ast.iter_child_nodes(node):
-            visit(child, scope)
 
-    visit(ast.parse(source), "")
-    return names, count
+def _extracted(before: list[ast.stmt], after: list[ast.stmt]) -> bool:
+    """A complete extraction leaves only same-name public package imports."""
+    definitions = {
+        node.name
+        for node in before
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    }
+    forwarded: set[str] = set()
+    for node in after:
+        if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+            return False
+        parts = node.module.removeprefix("src.").split(".")
+        if parts[0] not in {"k8s_infrastructure_provider", "k8s_infrastructure_qualification"}:
+            return False
+        if any(part.startswith("_") for part in parts):
+            return False
+        for item in node.names:
+            if (
+                item.name.startswith("_")
+                or item.name not in definitions
+                or item.name in forwarded
+                or item.asname not in (None, item.name)
+            ):
+                return False
+            forwarded.add(item.name)
+    return bool(forwarded)
+
+
+def _adapter_violation(before: bytes, after: bytes, role: str | None) -> str | None:
+    if after.startswith(b"#!") and before.splitlines()[:1] != after.splitlines()[:1]:
+        return "frozen interpreter changed. Keep dispatch in the reviewed command"
+    old, new = _body(before), _body(after)
+    if list(map(ast.dump, old)) == list(map(ast.dump, new)):
+        return None
+    if role is None and _extracted(old, new):
+        return None
+    if role is None:
+        implementation = any(
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for n in old
+        )
+        role = "migration implementation" if implementation else "import-only adapter"
+    return f"frozen {role} changed. Move policy to src/ and review caller and removal conditions"
 
 
 def reviewed_changes(root: Path, *paths: str) -> tuple[str, dict[str, str]]:
@@ -144,9 +183,20 @@ def reviewed_changes(root: Path, *paths: str) -> tuple[str, dict[str, str]]:
     if not base or base.startswith("-"):
         raise InventoryUnavailable("invalid REFACTOR_BASE")
     revision = _git_bytes(root, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip()
+    previous = dict.fromkeys(_git_paths(root, "--others", "--exclude-standard", "--", *paths), "")
+    for name, (before, _, _) in _diff_blobs(root, revision, *paths).items():
+        previous[name] = before
+    return revision, previous
+
+
+def _diff_blobs(
+    root: Path, revision: str, *paths: str, staged: bool = False
+) -> dict[str, tuple[str, str, bytes]]:
+    """Read both object IDs and the destination mode without consulting worktree content."""
     changes = _git_bytes(
         root,
         "diff",
+        *(["--cached"] if staged else []),
         "--raw",
         "--no-ext-diff",
         "-z",
@@ -157,12 +207,17 @@ def reviewed_changes(root: Path, *paths: str) -> tuple[str, dict[str, str]]:
         "--",
         *paths,
     ).split(b"\0")
-    previous = dict.fromkeys(_git_paths(root, "--others", "--exclude-standard", "--", *paths), "")
     if changes.pop() or len(changes) % 2:
         raise InventoryUnavailable("Git diff returned an incomplete path record")
+    result = {}
     for header, path in zip(changes[::2], changes[1::2], strict=True):
-        previous[os.fsdecode(path)] = "" if header.endswith(b"A") else header.split()[2].decode()
-    return revision, previous
+        _, mode, before, after, status = header.split()
+        result[os.fsdecode(path)] = (
+            "" if status == b"A" else before.decode(),
+            after.decode(),
+            mode,
+        )
+    return result
 
 
 def base_source(root: Path, blob: str) -> bytes:
@@ -170,7 +225,7 @@ def base_source(root: Path, blob: str) -> bytes:
     return _git_bytes(root, "cat-file", "blob", blob) if blob else b""
 
 
-def _changed_sources(root: Path) -> dict[str, str]:
+def _changed_sources(root: Path) -> tuple[str, dict[str, str]]:
     revision, previous = reviewed_changes(root, "scripts", "clusters")
     # A staged edit to a frozen route can be masked by restoring only the
     # working copy. Include those paths even when the worktree matches base.
@@ -214,33 +269,53 @@ def _changed_sources(root: Path) -> dict[str, str]:
             and _git_bytes(root, "hash-object", "--no-filters", launcher).decode().strip() == after
         ):
             del previous[launcher]
-    return previous
+    return revision, previous
 
 
-def _migration_findings(root: Path, changes: dict[str, str]) -> list[tuple[str, str]]:
-    """Compare legacy implementation with the local or supplied PR base."""
+def _staged_findings(root: Path, revision: str, roles: dict[str, str]) -> list[tuple[str, str]]:
     findings = []
+    for name, (before, after, mode) in _diff_blobs(root, revision, "scripts", staged=True).items():
+        if not name.endswith(".py"):
+            continue
+        if not before:
+            reason = "new legacy Python module. Move implementation to src/"
+        elif mode != b"100644":
+            reason = "expected a regular non-executable adapter"
+        else:
+            reason = _adapter_violation(
+                base_source(root, before), base_source(root, after), roles.get(name)
+            )
+        if reason:
+            findings.append((name, f"staged {reason}"))
+    return findings
+
+
+def _migration_findings(
+    root: Path, revision: str, changes: dict[str, str]
+) -> list[tuple[str, str]]:
+    """Freeze the reviewed roles even when the candidate also edits the inventory."""
+    manifest = tomllib.loads(_git_bytes(root, "show", f"{revision}:harness/manifest.toml").decode())
+    try:
+        commands = manifest["compatibility"]
+        modules = manifest["inventory"]["python"]
+    except (KeyError, TypeError) as error:
+        raise InventoryUnavailable("missing reviewed adapter roles") from error
+    if not isinstance(commands, dict) or not isinstance(modules, dict):
+        raise InventoryUnavailable("invalid reviewed adapter roles")
+    roles = dict.fromkeys(commands, "compatibility command") | modules
+    findings = _staged_findings(root, revision, roles)
     for name, blob in changes.items():
         path = root / name
         if path.suffix != ".py":
             continue
         if path.is_symlink():
             findings.append((name, "cannot verify a Python symlink against its reviewed source"))
-            continue
-        if not path.is_file():
-            continue
-        before = base_source(root, blob)
-        old, size = _implementation(before)
-        new, current = _implementation(path.read_bytes())
-        if not blob or new - old or current > size:
-            detail = ", ".join(sorted(new - old)) or f"{size} to {current} statements"
-            findings.append(
-                (
-                    name,
-                    f"legacy Python growth ({detail}). Move implementation to src/ "
-                    "and retain only existing compatibility routes",
-                )
-            )
+        elif not blob:
+            findings.append((name, "new legacy Python module. Move implementation to src/"))
+        elif path.is_file():
+            reason = _adapter_violation(base_source(root, blob), path.read_bytes(), roles.get(name))
+            if reason:
+                findings.append((name, reason))
     return findings
 
 
@@ -666,7 +741,7 @@ def inventory_findings(
     surface = Surface(inventory, compatibility)
     findings = surface.findings
     files = _working_tree(root)
-    changes = _changed_sources(root)
+    revision, changes = _changed_sources(root)
     for name, index_mode in sorted(files.items()):
         path = root / name
         try:
@@ -713,7 +788,7 @@ def inventory_findings(
             if inventory[section].get(name) != digest:
                 findings.append((name, f"unregistered or changed {label}. Current sha256 {digest}"))
     try:
-        findings.extend(_migration_findings(root, changes))
+        findings.extend(_migration_findings(root, revision, changes))
     except (OSError, SyntaxError, ValueError) as error:
         raise InventoryUnavailable(f"cannot compare legacy Python: {error}") from error
     return findings, surface.summary()

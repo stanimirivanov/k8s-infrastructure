@@ -5,10 +5,10 @@ include_external_packages = true
 contract_types = ["suite-independence: harness.imports.SuiteIndependence"]
 
 [[tool.importlinter.contracts]]
-name = "Provider and qualification code are independent of engineering code"
+name = "Provider and qualification code are independent of checkout code"
 type = "forbidden"
 source_modules = ["src"]
-forbidden_modules = ["harness", "tests"]
+forbidden_modules = ["harness", "scripts", "tests"]
 
 [[tool.importlinter.contracts]]
 name = "Checkout adapters never depend on test infrastructure"

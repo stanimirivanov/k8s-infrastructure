@@ -50,11 +50,14 @@ def test_checkout_contracts_distinguish_replay_from_support(tmp_path: Path) -> N
     (tmp_path / "src/bridge.py").write_text("import harness.tests.replay\n")
     (tmp_path / "tests/helper.py").write_text("import harness.tests.replay\n")
     (tmp_path / "harness/tests/helper.py").write_text("import test_contract\n")
+    (tmp_path / "scripts/safe.py").touch()
+    (tmp_path / "src/reverse.py").write_text("import scripts.safe\n")
     broken = check()
     assert broken.returncode == 1
     for name in (
         "scripts.adapter",
         "scripts.indirect",
+        "src.reverse",
         "src.legacy",
         "src.bridge",
         "tests -> tests.test_contract",
