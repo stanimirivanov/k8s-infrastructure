@@ -170,6 +170,7 @@ WHEEL_MEMBERS = {
     "k8s_infrastructure_provider/pilot/_compat.py",
     "k8s_infrastructure_provider/records/__init__.py",
     "k8s_infrastructure_provider/records/_codec.py",
+    "k8s_infrastructure_provider/records/_private.py",
     "k8s_infrastructure_provider/_local_kind.py",
     "k8s_infrastructure_provider/_kubectl.py",
     "k8s_infrastructure_provider/_quantities.py",

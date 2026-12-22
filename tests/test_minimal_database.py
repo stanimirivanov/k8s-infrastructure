@@ -20,7 +20,13 @@ class MinimalDatabaseTests(unittest.TestCase):
             qualification as minimal_database,
         )
 
-        target = Target("qual-db-test", "local-engine", Path("/tmp"), "minimal-demo", 18443)
+        target = Target(
+            "qual-db-test",
+            "local-engine",
+            Path(self.enterContext(TemporaryDirectory())),
+            "minimal-demo",
+            18443,
+        )
         namespace = {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "cnpg-system"}}
         account = {
             "apiVersion": "v1",

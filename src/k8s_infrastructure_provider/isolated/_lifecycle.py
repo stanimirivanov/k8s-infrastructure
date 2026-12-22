@@ -229,6 +229,7 @@ class Lifecycle:
     def ensure(self, target: Target) -> dict[str, Any]:
         """Reuse a healthy owned target or create an absent one."""
         require_legacy_lifecycle(target)
+        target.check_state()
         self.runtime.prerequisites(target)
         existing = target.name in self.runtime.clusters(target)
         has_state = target.path("owner.json").exists()

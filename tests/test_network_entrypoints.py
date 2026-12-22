@@ -57,6 +57,7 @@ class NetworkCommandTests(unittest.TestCase):
 
             owner = root / ".local" / "neutral-local.owner.json"
             owner.parent.mkdir(mode=0o700)
+            owner.touch(mode=0o600)
             owner.write_bytes(b"{}")
             refused = subprocess.run(
                 [*command, "--execute"],

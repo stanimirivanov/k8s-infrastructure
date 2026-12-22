@@ -128,6 +128,7 @@ class Command:
         target = Target(
             args.consumer, args.docker_context, args.state_root, args.profile, args.https_port
         )
+        target.check_state()
         hostname = self.validate_hostname(args.hostname or f"{target.consumer}.localhost")
         if target.profile == MINIMAL_PROFILE:
             if args.action != "qualify" or not target.consumer.startswith("qual-"):

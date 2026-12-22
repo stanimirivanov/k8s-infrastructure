@@ -20,9 +20,8 @@ from typing import Any
 
 import yaml
 
-from .. import Kubectl  # noqa: TID252  Use the selected archive.
+from .. import Kubectl, records  # noqa: TID252  Use the selected archive.
 from ._profile import LABEL, DelegationTarget, Profiles, Target
-from ._state import read_bounded
 
 # Limit inspection to identity and resource metadata.
 NODE_FORMAT = (
@@ -251,7 +250,7 @@ class Runtime:
         """Require the dedicated kubeconfig to match kind."""
         configuration = self.command(target, ["kind", "get", "kubeconfig", "--name", target.name])
         expected = yaml.safe_load(configuration)
-        actual = yaml.safe_load(read_bounded(target.path("kubeconfig")))
+        actual = yaml.safe_load(records.read_private(target.path("kubeconfig"), 65536))
         if (
             not isinstance(expected, dict)
             or expected.get("current-context") != target.context

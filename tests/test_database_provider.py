@@ -294,7 +294,7 @@ class ProviderTests(unittest.TestCase):
             "--consumer",
             "qual-test",
             "--state-root",
-            str(ROOT),
+            self.enterContext(tempfile.TemporaryDirectory()),
             "--docker-context",
             "local-engine",
             "--https-port",

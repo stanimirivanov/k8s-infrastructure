@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from .. import records  # noqa: TID252  Use selected archive custody rules.
 from ._owner import OwnerFiles
 from ._profile import Profiles, Target
 
@@ -57,9 +58,7 @@ class State:
             (paths[1], yaml.safe_dump(self.profiles.configuration(target))),
             (paths[2], ""),
         ]:
-            with path.open("x", encoding="utf-8") as handle:
-                path.chmod(0o600)
-                handle.write(text)
+            records.create_private(path, text.encode())
         return record
 
     def load(self, target: Target, *, final_cleanup: bool = False) -> dict[str, Any]:
@@ -67,7 +66,7 @@ class State:
         self.reject_pending(target)
         return OwnerFiles(
             target.path,
-            read_bounded,
+            records.read_private,
             self.profiles.identity(target),
             self.profiles.configuration(target),
         ).load(final_cleanup=final_cleanup)
@@ -92,8 +91,8 @@ class State:
                 json.dump(record, handle, sort_keys=True)
                 handle.flush()
                 os.fsync(handle.fileno())
-            if expected is not None:
-                self.require_current(target, expected)
+            self.require_current(target, current if expected is None else expected)
+            records.private(pending)
             os.replace(pending, path)
         finally:
             pending.unlink(missing_ok=True)

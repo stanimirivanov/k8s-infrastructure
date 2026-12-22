@@ -662,6 +662,7 @@ class TransitionTests(TransitionFixture):
         self.assertFalse(self.target.path("transition.json").exists())
         self.assertEqual(self.events, [])
         for action in (lifecycle.health, lifecycle.ensure):
+            self.target.path("transition.json").touch(mode=0o600)
             self.target.path("transition.json").write_text(
                 '{"format":"isolated-profile-transition.v1","phase":"nodes"}'
             )

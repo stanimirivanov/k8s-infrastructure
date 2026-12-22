@@ -537,7 +537,10 @@ if __name__ == "__main__":
         },
     )
     assert vars(provider)["records"] is runtime.records
-    check_exports(runtime.records, {"digest", "encoded", "sync_directory"})
+    check_exports(
+        runtime.records,
+        {"create_private", "private", "read_private", "digest", "encoded", "sync_directory"},
+    )
     check_exports(
         runtime,
         {

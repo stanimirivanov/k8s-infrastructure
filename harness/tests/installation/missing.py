@@ -146,6 +146,7 @@ MISSING_SOURCES = (
     "src/k8s_infrastructure_provider/_objects.py",
     "src/k8s_infrastructure_provider/_kubectl.py",
     "src/k8s_infrastructure_provider/records/_codec.py",
+    "src/k8s_infrastructure_provider/records/_private.py",
     "src/k8s_infrastructure_provider/_quantities.py",
     "src/k8s_infrastructure_provider/runtime/_diagnostics.py",
     "src/k8s_infrastructure_provider/runtime/_processes.py",

@@ -15,7 +15,7 @@ class OwnerFiles:
     """Bind the selected target's checked paths, bounded reader and profile."""
 
     path: Callable[[str], Path]
-    read: Callable[[Path, int], str]
+    read: Callable[[Path, int], bytes]
     identity: dict[str, str]
     configuration: dict[str, Any]
 
