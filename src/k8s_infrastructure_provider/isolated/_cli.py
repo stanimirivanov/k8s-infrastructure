@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import yaml
 
+from ._arguments import parse_target
 from ._lifecycle import Lifecycle
-from ._profile import MINIMAL_PROFILE, PROFILES, TRANSITION_TEST_PROFILE, Target
+from ._profile import MINIMAL_PROFILE, TRANSITION_TEST_PROFILE, Target
 
 _DESCRIPTION = "Preview or explicitly operate the reviewed isolated-local consumer profile."
 
@@ -72,16 +71,7 @@ class Provider:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Run the consumer command and return its exit status."""
-        parser = argparse.ArgumentParser(description=_DESCRIPTION)
-        parser.add_argument("action", choices=("up", "ensure", "health", "handoff", "down"))
-        parser.add_argument("--profile", choices=PROFILES, required=True)
-        parser.add_argument("--consumer", required=True)
-        parser.add_argument("--docker-context", required=True)
-        parser.add_argument("--state-root", type=Path, required=True)
-        parser.add_argument("--https-port", type=int)
-        parser.add_argument("--execute", action="store_true")
-        parser.add_argument("--confirm-delete")
-        args = parser.parse_args(argv)
+        args = parse_target("consumer_kind", _DESCRIPTION, argv)
         try:
             target = Target(
                 args.consumer, args.docker_context, args.state_root, args.profile, args.https_port

@@ -14,7 +14,7 @@ from urllib.error import URLError
 
 import yaml
 
-from ..isolated import Target  # noqa: TID252  Use the selected archive.
+from ..isolated import Target, parse_target  # noqa: TID252  Use the selected archive.
 from ..isolated import compat as profiles  # noqa: TID252  Use the selected archive.
 from ..runtime import Failure  # noqa: TID252  Use the selected archive.
 from . import _resources as resources
@@ -44,21 +44,7 @@ class Command:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Dispatch the original preview and explicit execution routes."""
-        parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument(
-            "action", choices=("asset-check", "apply", "health", "handoff", "qualify", "remove")
-        )
-        parser.add_argument("--profile", choices=(*NETWORK_PROFILES, MINIMAL_PROFILE))
-        parser.add_argument("--consumer")
-        parser.add_argument("--docker-context")
-        parser.add_argument("--state-root", type=Path)
-        parser.add_argument("--https-port", type=int)
-        parser.add_argument("--hostname")
-        parser.add_argument("--request", type=Path)
-        parser.add_argument("--host-id")
-        parser.add_argument("--execute", action="store_true")
-        parser.add_argument("--confirm-delete")
-        args = parser.parse_args(argv)
+        args = parse_target("network", __doc__, argv)
         try:
             if args.action == "asset-check":
                 self._assets()

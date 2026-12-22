@@ -84,6 +84,7 @@ MISSING_SOURCES = (
     "src/k8s_infrastructure_qualification/database/_checkout.py",
     "src/k8s_infrastructure_qualification/database/_qualification.py",
     "src/k8s_infrastructure_qualification/database/_retention.py",
+    "src/k8s_infrastructure_provider/isolated/_arguments.py",
     "src/k8s_infrastructure_provider/isolated/_cli.py",
     "src/k8s_infrastructure_provider/isolated/_compat.py",
     "src/k8s_infrastructure_provider/isolated/_lifecycle.py",

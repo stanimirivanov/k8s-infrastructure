@@ -92,8 +92,11 @@ for repository policy alone needs no provider sources.
 The same target checks the [installation walkthrough](../isolated-local-consumers.md#first-disposable-installation)
 and the [registered routes](../registered-kind-targets.md#use-just). It reads
 active command blocks from the reviewed runbook inventory, parses arguments
-with the actual Python parsers and compares registered examples with launcher
-help. It never evaluates Markdown as shell input. Keep examples as simple
+with unmodified production parsers and checks exact spelling on separate
+copies. It compares registered examples with launcher help. Only fixed test
+inputs reach dispatch. Never execute commands extracted from Markdown.
+The [operator argument tests](../../tests/test_operator_arguments.py) run
+the real modules with temporary state and no provider tools. Keep examples as simple
 commands and add controlled fixtures for new array or placeholder forms.
 Keep historical commands in archived blocks. Run the
 [Just gate](registered-kind-lifecycle.md#run-the-offline-gate) for actual

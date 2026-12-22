@@ -125,6 +125,17 @@ uv run --locked --offline --no-sync python -m scripts.consumer_kind down "${sand
 
 ## Selection and ownership
 
+For `scripts.consumer_kind`, `scripts.network` and `scripts.database`, spell each
+option in full and give it at most once, even when reusing a Bash array.
+Use `--option value` or `--option=value` for values. Supply `--consumer`,
+`--profile`, `--docker-context` and `--state-root` once for a selected target,
+plus `--https-port` for networking. The optional `--hostname`, `--delegation`,
+`--request` and `--host-id` follow the same rule where supported.
+For live target actions add one `--execute`. Only `down` and network `remove`
+accept `--confirm-delete`. Execution requires the exact `<consumer>-local`
+name, including case. On argument refusal, check `-h` or `--help` and preview
+the corrected selection before execution.
+
 The provider serves multiple projects. This first neutral profile uses separate
 clusters because Perfeng's generator/SUT workers are reserved. A consumer `fleetiq`
 gets cluster `fleetiq-local`, context `kind-fleetiq-local` and three files under
