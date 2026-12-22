@@ -22,7 +22,7 @@ def test_quickstart_and_inventory(capsys: pytest.CaptureFixture[str]) -> None:
     assert project["scripts"] == {name: data["entry"] for name, data in installed.items()}
     route = installed["k8s-infrastructure"]
     assert route["legacy"] == "scripts.iac_pilot"
-    assert route["operations"] == ["preview", "disposable preview"]
+    assert route["operations"] == ["preview", "disposable preview", "disposable preflight"]
     assert set(route["forwarded"]) == {
         "register",
         "bootstrap",

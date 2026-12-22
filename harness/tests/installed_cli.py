@@ -66,12 +66,7 @@ https_port = 18443
 """
     selection.write_text(content)
     selection.chmod(0o600)
-    traps = caller / "native"
-    traps.mkdir()
-    for tool in ("docker", "kind", "kubectl", "helm", "git", "tofu"):
-        trap = traps / tool
-        trap.write_text('#!/bin/sh\n: > "$HOME/native-called"\nexit 99\n')
-        trap.chmod(0o700)
+    traps = _native_traps(caller)
 
     def invoke(cwd: Path, *args: str | Path) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
@@ -97,4 +92,24 @@ https_port = 18443
         refusal = invoke(root, "preview", selection)
         assert refusal.returncode == 1 and not refusal.stdout and b"selection" in refusal.stderr
     assert not (caller / "native-called").exists()
+    selection.write_text(content)
+    blocked = invoke(root, "preflight", selection, caller)
+    assert blocked.returncode == 1 and not blocked.stderr
+    report = json.loads(blocked.stdout)
+    assert report["execution"] == "not-performed"
+    assert {"docker", "kind", "context", "helm", "kubectl", "network", "database"} <= set(
+        report["blockers"]
+    )
+    assert (caller / "native-called").is_file()
     assert list(root.iterdir()) == [selection]
+
+
+def _native_traps(caller: Path) -> Path:
+    traps = caller / "native"
+    traps.mkdir()
+    for tool in ("docker", "kind", "kubectl", "helm", "git", "tofu"):
+        trap = traps / tool
+        trap.write_text('#!/bin/sh\n: > "$HOME/native-called"\nexit 99\n')
+        trap.chmod(0o700)
+
+    return traps

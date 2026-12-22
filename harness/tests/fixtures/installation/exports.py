@@ -266,6 +266,7 @@ if __name__ == "__main__":
             "validate_configuration",
             "parse_target",
             "preview_disposable",
+            "preflight_disposable",
             "OwnerFiles",
             "Removal",
             "Provider",

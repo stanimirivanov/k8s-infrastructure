@@ -4,8 +4,9 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from ..capacity import policy  # noqa: TID252  Compose installed profile policy.
 from ..isolated import preview_disposable  # noqa: TID252  Use the public operation.
@@ -13,7 +14,8 @@ from . import _rehearsal
 
 _GUIDE = """Choose the owner before operating a target:
   Disposable       disposable preview /absolute/path/selection.toml
-                   Installed offline preview only. Installation needs the checkout.
+                   disposable preflight SELECTION CHECKOUT reads the local host.
+                   Installation needs the checkout.
   Rehearsal        preview describes historical OpenTofu targets only.
   Base             Local kind lifecycle (docs/local-kind.md).
   Registered       bash clusters/local-kind/registered-kind/run.sh --help
@@ -26,7 +28,11 @@ Preview is offline. Register reserves private paths and observes the selected Do
 """
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    preflight: Callable[[Path, Path], dict[str, Any]] | None = None,
+) -> int:
     """List routes by default. Only an explicit registered operation enters the selected checkout."""
     parser = argparse.ArgumentParser(
         prog="k8s-infrastructure",
@@ -56,9 +62,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument(field)
     disposable = commands.add_parser(
         "disposable",
-        help="preview an isolated-network-local sandbox",
+        help="preview or check an isolated-network-local sandbox",
         allow_abbrev=False,
-        description="Read a private selection offline. No checkout, host discovery or approval.",
+        description="Preview offline. Preflight reads local tools and Docker with an explicit checkout. Neither grants approval.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Use a dedicated mode-0700 state root and a mode-0600 selection.toml:
 version = 1
@@ -70,8 +76,11 @@ https_port = 18443
 Repeat the same command after reconnecting. No live execution.
 See README.md#preview-a-disposable-selection for ownership and recovery.""",
     )
-    disposable.add_argument("action", choices=["preview"])
+    disposable.add_argument("action", choices=["preview", "preflight"])
     disposable.add_argument("selection", type=Path, help="absolute path to selection.toml")
+    disposable.add_argument(
+        "checkout", type=Path, nargs="?", help="absolute provider root for preflight only"
+    )
     preview = commands.add_parser(
         "preview", help="describe an offline kind rehearsal", allow_abbrev=False
     )
@@ -82,13 +91,7 @@ See README.md#preview-a-disposable-selection for ownership and recovery.""",
         return 0
     args = parser.parse_args(arguments)
     if args.command == "disposable":
-        try:
-            result = preview_disposable(args.selection, policy)
-        except ValueError as error:
-            sys.stderr.write(f"{error}\n")
-            return 1
-        sys.stdout.write(json.dumps(result, indent=2) + "\n")
-        return 0
+        return _disposable(parser, args, preflight)
     if args.command in routes:
         launcher = args.provider.resolve() / "clusters/local-kind/registered-kind/run.sh"
         if not launcher.is_file():
@@ -103,3 +106,24 @@ See README.md#preview-a-disposable-selection for ownership and recovery.""",
             ],
         )
     return _rehearsal.preview(args)
+
+
+def _disposable(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    preflight: Callable[[Path, Path], dict[str, Any]] | None,
+) -> int:
+    try:
+        if args.action == "preflight":
+            if preflight is None or args.checkout is None or not args.checkout.is_absolute():
+                parser.error("Use installed disposable preflight SELECTION /absolute/provider/root")
+            result = preflight(args.selection, args.checkout)
+        else:
+            if args.checkout is not None:
+                parser.error("Preview takes only the selection file")
+            result = preview_disposable(args.selection, policy)
+    except ValueError as error:
+        sys.stderr.write(f"{error}\n")
+        return 1
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    return int(bool(result.get("blockers")))

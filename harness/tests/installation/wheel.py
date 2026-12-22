@@ -32,6 +32,7 @@ WHEEL_MEMBERS = {
     "k8s_infrastructure_provider/network/_cli.py",
     "k8s_infrastructure_provider/network/_compat.py",
     "k8s_infrastructure_provider/network/_operations.py",
+    "k8s_infrastructure_provider/isolated/_preflight.py",
     "k8s_infrastructure_provider/network/_resources.py",
     "k8s_infrastructure_provider/minimal_network/__init__.py",
     "k8s_infrastructure_provider/minimal_network/_attempt.py",

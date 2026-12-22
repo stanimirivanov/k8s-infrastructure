@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+from ._preflight import assess_creation
 from ._profile import MINIMAL_PROFILE, NETWORK_PROFILES, TRANSITION_TEST_PROFILE, Profiles, Target
 from ._removal import Removal
-from ._runtime import Runtime
+from ._runtime import Runtime, deadline
 from ._state import State
 
 
@@ -154,13 +155,27 @@ class Lifecycle:
         with target.mutation():
             return self._create(target)
 
-    def _create(self, target: Target) -> dict[str, Any]:
+    def _admit(self, target: Target) -> str:
+        if target.profile == "isolated-network-local":
+            with deadline(90):
+                result, endpoint = assess_creation(target, self.runtime, self.listener, locked=True)
+            if result["blockers"]:
+                raise ValueError(
+                    " ".join(f"{key}: {fix}" for key, fix in result["blockers"].items())
+                )
+            if not endpoint or self.runtime.engine(target) != endpoint:
+                raise ValueError("Docker context changed during preflight. Recheck the selection.")
+            return endpoint
         endpoint = self.runtime.prerequisites(target, creating=True)
         self.runtime.tools(target)
         if target.name in self.runtime.clusters(target):
             raise ValueError("Named consumer cluster already exists; refusing adoption")
         if target.profile in NETWORK_PROFILES:
             self.listener(target)
+        return endpoint
+
+    def _create(self, target: Target) -> dict[str, Any]:
+        endpoint = self._admit(target)
         record = self.state.reserve(target, endpoint)
         observed = record.copy()
         try:
