@@ -13,22 +13,10 @@ from dataclasses import replace as evolve
 from pathlib import Path
 
 from .. import records  # noqa: TID252  Preserve v1 journal bytes.
-from ..isolated import Target  # noqa: TID252  Use the selected archive.
+from ..isolated import Target, compat  # noqa: TID252  Use the selected archive.
 from ._review import FORMAT, PHASES, PREDECESSOR, ROLES, STAGES, Document, Review, digest, encoded
 
-
-def read(path: Path, maximum: int = 131072) -> bytes:
-    """Read a bounded private file without exposing its contents."""
-    metadata = path.lstat()
-    if not path.is_file() or path.is_symlink() or metadata.st_size > maximum:
-        raise ValueError("Expected bounded ordinary private transition state")
-    with path.open("rb") as handle:
-        data = handle.read(maximum + 1)
-    if len(data) > maximum:
-        raise ValueError("Private transition state grew during bounded read")
-    return data
-
-
+read = records.read_private
 sync_directory = records.sync_directory
 
 
@@ -41,11 +29,7 @@ def exclusive(path: Path, data: bytes) -> None:
     """Reserve new, durable private state without overwriting existing bytes."""
     if len(data) > 131072:
         raise ValueError("Private transition state exceeds the bounded size")
-    with path.open("xb") as handle:
-        path.chmod(0o600)
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
+    records.create_private(path, data)
     sync_directory(path.parent)
 
 
@@ -64,6 +48,7 @@ def replace(path: Path, data: bytes, expected: str) -> None:
             os.fsync(handle.fileno())
         if digest(read(path)) != expected:
             raise ValueError("Private state changed during guarded replacement")
+        records.private(temporary)
         os.replace(temporary, path)
         sync_directory(path.parent)
     finally:
@@ -100,6 +85,7 @@ class Journal:
 
     review: Review
     read = staticmethod(read)
+    read_request = staticmethod(compat.read_bounded)
     exists = staticmethod(exists)
     exclusive = staticmethod(exclusive)
     replace = staticmethod(replace)
@@ -159,7 +145,7 @@ class Journal:
                 self.exclusive(path, b"0")
         if not path.is_file() or path.stat().st_size != 1:
             raise ValueError("Unexpected transition lock file")
-        with path.open("r+b") as handle:
+        with os.fdopen(os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK), "r+b") as handle:
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
@@ -167,7 +153,7 @@ class Journal:
             try:
                 if handle.read(1) != b"0":
                     raise ValueError("Unexpected transition lock file")
-                if not os.path.samestat(path.stat(), os.fstat(handle.fileno())):
+                if not os.path.samestat(records.private(path), os.fstat(handle.fileno())):
                     raise ValueError("Unexpected transition lock file")
                 handle.seek(0)
                 yield

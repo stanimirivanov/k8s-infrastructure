@@ -15,7 +15,13 @@ from src.k8s_infrastructure_qualification import network as evidence
 
 class NetworkTests(unittest.TestCase):
     def setUp(self):
-        self.target = Target("neutral", "local-engine", Path.cwd(), "isolated-network-local", 18443)
+        self.target = Target(
+            "neutral",
+            "local-engine",
+            Path(self.enterContext(tempfile.TemporaryDirectory())),
+            "isolated-network-local",
+            18443,
+        )
         self.kube = Mock()
         self.lifecycle = Mock()
         self.assets = Mock()
@@ -183,7 +189,7 @@ class NetworkTests(unittest.TestCase):
             "--consumer",
             "qual-test",
             "--state-root",
-            str(Path.cwd()),
+            str(self.target.state_root),
             "--docker-context",
             "local-engine",
             "--https-port",

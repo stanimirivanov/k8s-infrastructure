@@ -183,6 +183,7 @@ class RemovalTests(unittest.TestCase):
             lifecycle.down(self.target, self.target.name)
         self.clusters.return_value = []
         config = self.target.path("kind.yaml")
+        config.touch(mode=0o600)
         config.write_text("foreign")
         with self.assertRaisesRegex(ValueError, "foreign"):
             lifecycle.down(self.target, self.target.name)
@@ -207,6 +208,7 @@ class RemovalTests(unittest.TestCase):
         config.symlink_to(self.owner)
         self.refuse()
         config.unlink()
+        self.target.path("transition.json").touch(mode=0o600)
         self.target.path("transition.json").write_text("{}")
         self.refuse()
         self.command.assert_not_called()

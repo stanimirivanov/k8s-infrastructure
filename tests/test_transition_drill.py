@@ -154,6 +154,7 @@ class DrillTests(unittest.TestCase):
         execute = transition.execute
 
         def race(*args, **kwargs):
+            lock.touch(mode=0o600)
             lock.write_bytes(b"0")
             return execute(*args, **kwargs)
 

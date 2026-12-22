@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 import yaml
 
+from .. import records  # noqa: TID252  Use selected archive custody rules.
 from ..perfeng import compat as perfeng  # noqa: TID252  Use the selected archive.
 
 # Network profiles share the CNI release and a loopback listener.
@@ -35,6 +36,7 @@ _BUDGETS = {
     MINIMAL_PROFILE: ((4, 14), (2, 4), (2, 8)),
 }
 PROFILES = tuple(_BUDGETS)
+_STATE_FILES = ("owner.json", "kind.yaml", "kubeconfig", "transition.json", "transition.lock")
 LABEL = "k8s-infrastructure.io/consumer"
 
 
@@ -68,11 +70,20 @@ class Target:
         validate_consumer(self.consumer)
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", self.docker_context):
             raise ValueError("Explicit named Docker context required")
-        object.__setattr__(self, "state_root", perfeng.normalize_state_root(self.state_root))
+        try:
+            root = perfeng.normalize_state_root(self.state_root)
+            if self.state_root.resolve(strict=True) != root:
+                raise ValueError("Redirected local state is not allowed")
+        except (RuntimeError, ValueError, OSError):
+            raise ValueError(
+                "Use an existing ordinary directory without links, owned by you with mode 0700."
+            ) from None
+        object.__setattr__(self, "state_root", root)
 
     @contextmanager
     def mutation(self) -> Iterator[None]:
         """Serialize writers on the stable root, even before reservation and after unlink."""
+        self.check_state()
         descriptor = os.open(self.state_root, os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             try:
@@ -81,6 +92,8 @@ class Target:
                 raise ValueError(
                     "State root lock busy; inspect the active operation before retrying"
                 ) from None
+            if not os.path.samestat(os.fstat(descriptor), self.check_state()):
+                raise ValueError("State directory changed; inspect original private state")
             yield
         finally:
             os.close(descriptor)
@@ -99,21 +112,21 @@ class Target:
 
     def path(self, suffix: str) -> Path:
         """Resolve a known private file without following redirects."""
-        if suffix not in {
-            "kubeconfig",
-            "owner.json",
-            "kind.yaml",
-            "transition.json",
-            "transition.lock",
-        }:
+        if suffix not in _STATE_FILES:
             raise ValueError("Unknown consumer state path")
-        path = self.directory / f"{self.name}.{suffix}"
-        for candidate in (path, path.parent):
-            if candidate.is_symlink():
-                raise ValueError("Redirected consumer state refused")
-            if candidate.exists() and candidate.resolve() != candidate:
-                raise ValueError("Redirected consumer state refused")
-        return path
+        self.check_state()
+        return self.directory / f"{self.name}.{suffix}"
+
+    def check_state(self) -> os.stat_result:
+        """Check the entire selection before using any companion or mutating state."""
+        root = records.private(self.state_root, directory=True)
+        if os.path.lexists(self.directory):
+            records.private(self.directory, directory=True)
+            for suffix in _STATE_FILES:
+                path = self.directory / f"{self.name}.{suffix}"
+                if os.path.lexists(path):
+                    records.private(path)
+        return root
 
 
 def validate_consumer(consumer: str) -> None:

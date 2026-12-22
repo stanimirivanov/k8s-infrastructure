@@ -66,7 +66,7 @@ class Command:
                         "Explicit exact-target scheduling/configuration quiescence confirmation required"
                     )
 
-                request = json.loads(self.transition.store.read(args.request, 16384))
+                request = json.loads(self.transition.store.read_request(args.request, 16384))
                 expected = self.transition.review.paired(
                     target, successor_profile=args.successor_profile
                 )

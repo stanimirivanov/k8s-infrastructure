@@ -137,8 +137,13 @@ name or kubeconfig alone never grants adoption. Ordinary health and handoff
 observe only; ensure reuses only a complete healthy identity or creates a fully
 absent target. It never repairs a partial or foreign target implicitly.
 
-State roots must be operator-private ordinary directories. Linked paths and
-symlinks are refused. Files use mode 0600 and the state directory mode 0700.
+Use your own mode 0700 state root and keep its managed `.local` directory
+at 0700. Each owner record, kind configuration, kubeconfig, transition journal
+and lock must be a regular file owned by you with mode 0600 and one link.
+Symlinks are refused. If a check fails, stop and inspect ownership, permissions
+and link counts privately with `stat`. Verify the original target with Operations
+before correcting permissions or retrying. Never recursively change permissions,
+replace a linked file or discard a journal to bypass a refusal.
 No global kubeconfig or credential store is changed. Do not commit owner
 records or kubeconfig bytes, and do not copy another consumer's credentials.
 

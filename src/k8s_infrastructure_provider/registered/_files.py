@@ -3,7 +3,6 @@
 import fcntl
 import json
 import os
-import stat
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,27 +10,19 @@ from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
 
+from .. import records  # noqa: TID252  Use selected archive custody rules.
+
 
 class Refusal(ValueError):
     """Report a safe registered-target diagnostic."""
 
 
 def private(path: Path, *, directory: bool = False) -> os.stat_result:
-    """Require a canonical, owned, private directory or unshared file."""
-    metadata = path.lstat()
-    expected = stat.S_IFDIR | 0o700 if directory else stat.S_IFREG | 0o600
-    if (
-        path.resolve() != path
-        or metadata.st_uid != os.geteuid()
-        or metadata.st_mode != expected
-        or (not directory and metadata.st_nlink != 1)
-    ):
-        raise Refusal(
-            "Use a canonical, private directory."
-            if directory
-            else "Use a dedicated mode-0600 file."
-        )
-    return metadata
+    """Keep the registered command's refusal contract."""
+    try:
+        return records.private(path, directory=directory)
+    except ValueError as error:
+        raise Refusal(str(error)) from None
 
 
 def occupied(path: Path) -> bool:

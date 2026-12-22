@@ -172,8 +172,9 @@ class ProviderTests(unittest.TestCase):
                         self.assertEqual(provider.main([action, *args]), 1)
                         self.assertEqual(output.getvalue(), f"Consumer lifecycle: {reason}\n")
                         self.assertFalse(target.directory.exists())
-            target.directory.mkdir()
+            target.directory.mkdir(mode=0o700)
             owner = target.path("owner.json")
+            owner.touch(mode=0o600)
             owner.write_text("invalid private fixture")
             for action in ("health", "handoff"):
                 with self.subTest(action=action), redirect_stdout(io.StringIO()) as output:

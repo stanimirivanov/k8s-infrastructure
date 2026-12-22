@@ -274,7 +274,7 @@ class ConsumerTests(unittest.TestCase):
         self.assertEqual(old.path("owner.json").read_bytes(), before)
         self.assertEqual(state.load(old), record)
         other_root = self.root / "fresh"
-        other_root.mkdir()
+        other_root.mkdir(mode=0o700)
         full = Target("neutral", "local-engine", other_root, full.profile, 18443)
         state.reserve(full, ENDPOINT)
         changed = Target("neutral", "local-engine", other_root, full.profile, 19443)

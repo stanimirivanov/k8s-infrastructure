@@ -134,6 +134,7 @@ class Command:
         target = Target(
             args.consumer, args.docker_context, args.state_root, args.profile, args.https_port
         )
+        target.check_state()
         if target.profile == MINIMAL_PROFILE:
             return self._minimal(target, args)
         if args.request is not None or args.host_id is not None:

@@ -36,7 +36,7 @@ class InstallationCase(unittest.TestCase):
             (candidate / "__init__.py").touch()
             (candidate / "excluded_probe.py").touch()
         self.caller = self.root / "caller"
-        self.caller.mkdir()
+        self.caller.mkdir(mode=0o700)
         shutil.copyfile(SCHEMA, self.caller / "schema.json")
         examples = declaration_examples()
         cases = [("\ufeff " + json.dumps(value) + "\n", None) for value in examples.values()]

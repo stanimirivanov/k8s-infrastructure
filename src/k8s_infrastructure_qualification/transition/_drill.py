@@ -131,7 +131,7 @@ class Drill:
                     or args.confirm_quiesced != target.name
                 ):
                     raise ValueError("Explicit interruption, request and exact quiescence required")
-                request = json.loads(self.store.read(args.request, 16384))
+                request = json.loads(self.store.read_request(args.request, 16384))
                 result = self.interrupt(
                     target, request, args.successor_profile, args.checkpoint, args.confirm_quiesced
                 )
