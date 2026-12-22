@@ -12,6 +12,7 @@
   review separately because it needs current advisory data.
 - Pin external GitHub Actions to reviewed full commit SHAs. Cluster images,
   source revisions, archives, and state identities keep exact immutable values.
+- Review [Kubernetes lifecycle dates and coupled pins](../kubernetes-maintenance.md) before selecting a new node image.
 - Dependabot proposes GitHub Actions updates only. Use the
   [manual Python procedure](#update-a-python-dependency) for locked changes.
 
