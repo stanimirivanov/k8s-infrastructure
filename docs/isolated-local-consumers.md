@@ -44,30 +44,16 @@ not disable those downloads.
 
 ### Check a new laptop target
 
-For an aggregate report, [install the command and save a selection](../README.md#preview-a-disposable-selection).
-From the matching checkout root run
-`k8s-infrastructure disposable preflight "$HOME/sandbox-kind-state/selection.toml" "$PWD"`.
-This reads local Docker and host metadata, checks the exact release declarations
-and briefly binds the loopback port. It never pulls, fetches or reserves state.
-For offline review without host access use `disposable preview` instead.
+With the [installed command and selection](../README.md#preview-a-disposable-selection),
+run `k8s-infrastructure disposable preflight "$HOME/sandbox-kind-state/selection.toml" "$PWD"`
+from the matching checkout. This reads local Docker and host metadata and
+briefly binds the port. It never downloads or reserves state. For offline
+preview only, skip this check.
 
-Stop on exit 1. Follow each fix in `blockers` and repeat the check. For
-`nodeImage`, review the reported digest and separately authorize staging
-with `docker --context default pull IMAGE`, substituting the selected context
-and exact `nodeImage`. Never remove a conflicting target to clear a check.
-
-Exit 0 means no local blocker was detected. Review `unknowns` before approval.
-Docker needs 4 CPUs and 12 GiB total. The two node caps require 4 CPUs and
-8 GiB combined. Preflight subtracts sampled container use from engine totals
-and checks Linux available memory separately. These estimates cannot reserve
-capacity or predict bootstrap peaks. Confirm an idle window, enough free
-space on the Docker and state volumes, registry access and upstream release
-availability. There is no measured installation disk minimum for this profile.
-
-Fresh creation repeats the checks under the state lock before reservation,
-including when `ensure` would create. It requires the pinned node image locally.
-An approved installation still downloads network and database assets and
-controller images. A preflight pass grants no authority.
+Stop on exit 1. Follow the fixes in `blockers` and repeat. Exit 0 still
+requires reviewing [capacity and upstream unknowns](#preflight-results)
+and obtaining approval. Creation repeats the checks and requires the pinned
+node image locally.
 
 ### Preview the target
 
@@ -154,6 +140,23 @@ all cluster-local data, including retained volumes on the nodes. Expect
 ```bash
 uv run --locked --offline --no-sync python -m scripts.consumer_kind down "${sandbox[@]}" --execute --confirm-delete sandbox-local
 ```
+
+## Preflight results
+
+For `nodeImage`, review the digest and separately authorize staging with
+`docker --context default pull IMAGE`. Substitute your selected context
+and exact reported image. Never delete a conflicting target to clear a check.
+
+Docker needs 4 CPUs and 12 GiB total. The two node caps require 4 CPUs and
+8 GiB combined. Preflight subtracts sampled container use from engine totals
+and checks Linux available memory separately. These estimates cannot reserve
+capacity or predict bootstrap peaks. Confirm an idle window and free space on
+both volumes. This profile has no measured installation disk minimum.
+
+The check validates local release declarations. Confirm upstream and registry
+access separately. An approved installation still downloads network and
+database assets and controller images. Both `up` and the creation branch of
+`ensure` check again under the state lock before reservation.
 
 ## Selection and ownership
 
