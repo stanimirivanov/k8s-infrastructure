@@ -13,8 +13,8 @@
 - Preserve 4GiB MemAvailable and 10GiB free on each charged physical filesystem.
   Account physical copies within the four disk categories; never use PVC sizes
   as observations.
-- The new minimal-demo profile remains unselectable. Bounded node creation and
-  lifecycle integration belong to [issue 60](https://github.com/stanimirivanov/k8s-infrastructure/issues/60).
+- Use the [dedicated minimal-demo bootstrap](minimal-bootstrap.md#qualification-boundary)
+  for bounded creation. Generic isolated operations refuse this profile.
 
 ## Authority and scope
 
@@ -33,7 +33,7 @@ all physical copies, helpers, WAL, system use and preparation copies.
 
 The gate admits a bounded **resource request**, not a Kubernetes target. The
 consumer supplies an immutable artifact digest and an explicit target label;
-these are bound to the request, not proof of cluster ownership. Future lifecycle
+these are bound to the request, not proof of cluster ownership. Lifecycle
 callers must separately verify current Docker endpoint, target incarnation,
 physical storage mappings and enforced node bounds immediately before mutation.
 No local socket is treated as proof that Docker storage belongs to this host.

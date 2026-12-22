@@ -1,6 +1,6 @@
 # Minimal-demo bounded cold bootstrap
 
-- Status: [Implemented](../README.md#status). The selected profile remains unqualified until its installed gate passes.
+- Status: [Live qualified](../README.md#status) for one cold bootstrap only. Installed acceptance remains unqualified.
 
 ## TL;DR
 
@@ -14,6 +14,21 @@
   allocatable. Success covers pre-Cilium bootstrap only, not installation fit.
 - Failure retains owned state and journals. Cleanup is a separate confirmed
   command; never adopt a cluster, reset evidence, or change daemon configuration.
+
+## Qualification boundary
+
+[PR #386](https://github.com/stanimirivanov/k8s-infrastructure/pull/386)
+records the authorized `qual-261-cold-03-local` run at
+`e5f8ea37d615e10bd3165f13c47f2c15d9474325`. Physical admission, API
+readiness and both scheduler envelopes passed at `pre-cilium-allocatable`.
+Both nodes still reported `Ready=False`. The operator preserved private
+evidence and verified absence after managed removal.
+
+Read `coldBootstrapQualified: true` together with `installedAcceptance: false`.
+[Network qualification](minimal-network.md) and every later gate require
+their own evidence on the same target. This run cannot supply receipts
+for the [FleetIQ book pin](fleetiq-demo-target-contract.md#select-the-provider-profile)
+or a new installation.
 
 ## Scope and prerequisites
 

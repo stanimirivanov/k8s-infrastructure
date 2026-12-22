@@ -19,6 +19,7 @@ capability qualification.
 ## Operator quickstart
 
 Choose the owner before running a command. Start in the Linux checkout.
+For other capabilities, [compare profiles and rehearsal aliases](docs/profile-chooser.md).
 
 | Situation | Start here |
 | --- | --- |
@@ -87,7 +88,7 @@ Read the [decision index](docs/decisions/README.md) for **Proposed** and
 | [Namespaced Workflows](docs/local-argo-workflows.md) on `perfeng-local` | [Installer](tests/test_workflows_provider.py) | Verify installation and restart separately. Consumer templates and submission authority require their own handoff. |
 | [Isolated cluster](docs/isolated-local-consumers.md), [delegated Argo](docs/delegated-argo.md), [network](docs/networking-and-ingress.md) and [database](docs/database-and-storage.md) | [Identity](tests/test_consumer_kind.py), [permissions](tests/test_delegated_argo.py), [traffic](tests/test_network.py), [storage](tests/test_database.py) | Qualify delegated access on `isolated-argo-local`. On fresh `isolated-network-local` targets, verify Cilium, Gateway TLS and retained storage independently. Consumers own routes, trust and restore drills. |
 | [Full-size profile](docs/isolated-local-consumers.md#full-installation-profile) and [retained transitions](docs/retained-profile-transition.md) | [Handoff](tests/test_consumer_kind.py), [capacity](tests/test_node_capacity.py), [transition](tests/test_profile_transition.py), [interruptions](tests/test_transition_drill.py) | **Implemented, unqualified** for full installation on `isolated-network-full-local`. The [live memory-only run](docs/transition-interruption-qualification.md#evidence-and-remaining-gates) at `fe0da10fe630c961f7f18cc0fd4e1ccf32be43aa` used `isolated-network-transition-test-local`. Interrupted recovery remains pending. |
-| [Direct minimal-demo](docs/fleetiq-demo-target-contract.md) | [Host admission](tests/test_host_admission.py), [bootstrap](tests/test_minimal_bootstrap.py), [network](tests/test_minimal_network.py), [database](tests/test_minimal_database.py), [delegation](tests/test_minimal_delegation.py), [Argo cycle](tests/test_minimal_argo_cycle.py) | Require the contract's private receipts at `db9f01b7db30a4a72581781af35c04f38f9a1ec7`. A registered recovery target cannot substitute for the capped direct profile. |
+| [Direct minimal-demo](docs/fleetiq-demo-target-contract.md) | [Host admission](tests/test_host_admission.py), [bootstrap](tests/test_minimal_bootstrap.py), [network](tests/test_minimal_network.py), [database](tests/test_minimal_database.py), [delegation](tests/test_minimal_delegation.py), [Argo cycle](tests/test_minimal_argo_cycle.py) | [Live qualified for cold bootstrap only](docs/minimal-bootstrap.md#qualification-boundary) at `e5f8ea3`. Installed acceptance remains unqualified. Require the book's own receipts at `db9f01b7db30a4a72581781af35c04f38f9a1ec7`. A registered recovery target cannot substitute for the capped direct profile. |
 | [OpenTofu rehearsal](docs/kind-iac-rehearsal.md) and [registered targets](docs/registered-kind-targets.md) | [Pilot](tests/test_iac_pilot.py), [routes](tests/test_kind_just_routes.py), [audit](tests/test_registered_audit.py), [withdrawal](tests/test_withdrawal_audit.py) | [PR #75](https://github.com/stanimirivanov/k8s-infrastructure/pull/75) records historical laptop runs for `pilot` and `retained-434`. Require separate receipts for each registration. See [FleetIQ recovery evidence](#fleetiq-recovery) for the limits of the registered rehearsal. |
 
 ### Perfeng selection
@@ -211,7 +212,7 @@ consumer-cutover boundaries.
 - [Perfeng cross-repository roadmap](https://github.com/stanimirivanov/perfeng-environment/blob/main/docs/roadmap/milestones.md)
 
 The repository boundary originates in
-[Perfeng ADR 0004](https://github.com/stanimirivanov/perfeng-environment/blob/main/docs/decisions/0004-separate-kubernetes-infrastructure.md).
+[Perfeng ADR 0004](https://github.com/stanimirivanov/perfeng-environment/blob/main/docs/adr/0004-separate-kubernetes-infrastructure.md).
 The actual repository name is recorded in local ADR 0001.
 
 ## License

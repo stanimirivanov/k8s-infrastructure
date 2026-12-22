@@ -5,8 +5,9 @@
 
 ## TL;DR
 
-- This repository delivers a qualified Kubernetes substrate and an operational
-  Argo CD installation; consumers deliver their own desired state.
+- Infrastructure provides Kubernetes and selected controllers. Check the
+  [profile](../profile-chooser.md) and [evidence](../../README.md#status) for
+  each operation. Consumers deliver their own desired state.
 - The handoff contains identities and capabilities, never credentials or
   Terraform state.
 - Provider implementations may differ, but each must report the same core
@@ -182,8 +183,8 @@ identities:
 
 Preserving these values avoids replacing the cluster, persistent volumes,
 Secrets or Argo CD resources merely because lifecycle code changes repository.
-The source import and the ownership cutover are separate pull requests. During
-temporary duplication, only the existing environment implementation is active.
+The source import preceded the [Perfeng cutover](../../README.md#perfeng-selection).
+The consumer's locked launcher remains the entry point.
 
 Consumers pin a reviewed immutable infrastructure release or revision. They do
 not execute an unreviewed branch or infer compatibility from repository layout.
@@ -191,7 +192,9 @@ not execute an unreviewed branch or infer compatibility from repository layout.
 The [physical host admission gate](../host-admission.md) accepts product-neutral
 resource bounds and observes native Linux memory and physical storage. Its receipt
 is a fresh budget snapshot, not cluster ownership or installed acceptance. The
-minimal-demo lifecycle remains unavailable until bounded creation is implemented.
+[dedicated minimal-demo lifecycle](../minimal-bootstrap.md#qualification-boundary)
+implements bounded creation. Generic isolated commands refuse it. A cold
+bootstrap result cannot establish network, database or workload readiness.
 
 ## Failure contract
 

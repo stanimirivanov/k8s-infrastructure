@@ -176,7 +176,7 @@ never updated. Initial kind bootstrap precedes these limits and can transiently
 use more resources; coordinate an idle host window before execution.
 
 Select `--profile isolated-argo-local` explicitly for the delegated Argo capability.
-Use its larger control-plane budget. Native I02 testing found that the smaller base
+Use its larger control-plane budget. Native delegated Argo testing found that the smaller base
 control plane failed liveness during Argo OpenAPI schema discovery. Both profiles keep the same engine
 minimum, node-image pin, PID and swap restrictions. The profile name and budget
 digest are part of the ownership record: switching profiles refuses existing
@@ -322,6 +322,9 @@ revisions may not participate, so never run them concurrently on this state.
   limits, consume reserved Perfeng capacity or replace a retained cluster as a repair.
 
 ## Capability progression
+
+[Compare the profiles](profile-chooser.md#isolated-targets) before choosing
+a new target. See the [glossary](../GLOSSARY.md) for historical stage names.
 
 The base uses kind's default networking. For policy enforcement and
 trusted ingress, qualify a fresh [network profile](networking-and-ingress.md).
