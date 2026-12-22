@@ -56,6 +56,28 @@ configuration define what actually runs. Contributors MUST surface conflicts
 between them, written policy and accepted decisions. A passing check cannot
 resolve such a conflict.
 
+## Agree on the outcome
+
+Before implementation, contributors MUST record in the issue or linked
+work plan who is trying to do what, the starting revision and observed
+behavior, what should change, what must stay true and one failure or
+refusal case. For existing issues, supply only missing context. Link the
+[product intent](INTENT.md) and the affected [pilot scenario and measure](docs/quality-requirements.md#acceptance-scenario)
+when applicable. For a small internal refactor, one sentence can identify
+the caller, unchanged behavior and regression check, including a bad input.
+
+Set expectations before fixing the behavior. Describe what the caller can
+observe independently of the proposed design. If a baseline cannot be
+run safely, record the gap and how to obtain it. Changing intent or
+weakening acceptance MUST wait for an explicit, recorded repository owner
+decision covering the reason and trade-off. A passing test cannot grant it.
+
+In the PR, pair each expected outcome with comparable before and after
+observations, the command or procedure, evidence location and limitations.
+Apply the [evidence rules and checkpoints](docs/development/engineering-standards.md#evidence-for-operator-outcomes).
+Reviewers MUST leave unsupported claims unqualified and identify the
+missing observation. Keep private artifacts local.
+
 ## External operations and destructive actions
 
 Relevant read-only inspection MAY proceed. Filesystem, cloud, Kubernetes,
