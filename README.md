@@ -26,6 +26,7 @@ Choose the owner before running a command. Start in the Linux checkout.
 | Registered target | [Use the shared launcher](docs/registered-kind-targets.md#use-just) directly, through the installed command or with optional Just. Planning touches the host. |
 | Retained nodes or an interrupted operation | Preserve identity and state. Follow [registered recovery](docs/registered-kind-targets.md#recover-a-stopped-operation) or [isolated recovery](docs/isolated-local-consumers.md#reuse-or-recovery) for the original owner. |
 | Existing consumer | Use its pinned launcher. See [Perfeng ownership](docs/local-kind.md#current-ownership-boundary) and the [recorded selection](#perfeng-selection). |
+| Kubernetes patch or expiring minor | [Check deadlines and replacement choices](docs/kubernetes-maintenance.md) before changing any selection. |
 
 ### Discover commands offline
 

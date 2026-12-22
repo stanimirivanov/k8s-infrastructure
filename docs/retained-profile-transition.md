@@ -6,6 +6,7 @@
 
 ## TL;DR
 
+- For a Kubernetes version change, use [fresh replacement](kubernetes-maintenance.md#replace-a-retained-target).
 - Preview offline first. Execute only after the exact target, idle/quiesced window,
   private-file access, node enlargement and restart scope are approved.
 - Use `scripts.consumer_transition`; changing `--profile` or editing owner state

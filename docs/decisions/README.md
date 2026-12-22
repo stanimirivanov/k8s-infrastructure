@@ -40,6 +40,7 @@ interface does not settle that proposal.
 | [0014](0014-optional-just-for-local-kind-plans.md) | Proposed | Decide whether optional Just recipes replace the planned Task interface for registered kind. |
 | [0015](0015-close-expired-delegation-attempt-without-job.md) | Proposed | Approve proof requirements for closing an expired attempt without an accepted Job. |
 | [0016](0016-bounded-kind-prestart.md) | Proposed | Decide whether to retain the operation-scoped kind adapter until stopped-node inspection is supported. |
+| [0017](0017-kubernetes-maintenance.md) | Proposed | Decide the Kubernetes support review schedule and fresh replacement policy. |
 
 ## Numbering under concurrent work
 

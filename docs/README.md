@@ -24,6 +24,7 @@
 
 | Task | Read first |
 |:--|:--|
+| Review Kubernetes support or replace a retained cluster | [Kubernetes maintenance](kubernetes-maintenance.md) |
 | Changing infrastructure code or target safety | [Engineering standards](development/engineering-standards.md) |
 | Hand off local addons, credentials and recovery | [Local handoff](architecture/substrate-capability.md#local-handoff) |
 | Changing the substrate/consumer handoff | [Capability contract](architecture/substrate-capability.md) and [ADR index](decisions/README.md) |

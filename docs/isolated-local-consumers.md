@@ -166,6 +166,8 @@ One control plane and one worker carry `k8s-infrastructure.io/consumer` and
 `k8s-infrastructure.io/role` labels. No workload namespace, host mount or
 application host port is provisioned.
 
+Check [Kubernetes support and replacement](kubernetes-maintenance.md) before changing versions.
+
 Check the Linux Docker engine and both node caps against the
 [`isolated-local` row](node-capacity.md#reviewed-profile-budgets).
 After kind bootstrap each node also has a 2048 PID limit and no container swap.
