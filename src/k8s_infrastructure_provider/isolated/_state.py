@@ -72,7 +72,14 @@ class State:
             self.profiles.configuration(target),
         ).load(final_cleanup=final_cleanup)
 
-    def save(self, target: Target, record: dict[str, Any]) -> None:
+    def require_current(self, target: Target, expected: dict[str, Any]) -> None:
+        """Refuse a stale phase or identity, including changes under the same nonce."""
+        if self.load(target) != expected:
+            raise ValueError("Ownership changed during operation; inspect retained state")
+
+    def save(
+        self, target: Target, record: dict[str, Any], *, expected: dict[str, Any] | None = None
+    ) -> None:
         """Replace the exact owner record atomically on its filesystem."""
         path = target.path("owner.json")
         current = self.load(target)
@@ -85,6 +92,8 @@ class State:
                 json.dump(record, handle, sort_keys=True)
                 handle.flush()
                 os.fsync(handle.fileno())
+            if expected is not None:
+                self.require_current(target, expected)
             os.replace(pending, path)
         finally:
             pending.unlink(missing_ok=True)

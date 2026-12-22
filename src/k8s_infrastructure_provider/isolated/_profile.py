@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
+import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -66,6 +69,21 @@ class Target:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", self.docker_context):
             raise ValueError("Explicit named Docker context required")
         object.__setattr__(self, "state_root", perfeng.normalize_state_root(self.state_root))
+
+    @contextmanager
+    def mutation(self) -> Iterator[None]:
+        """Serialize writers on the stable root, even before reservation and after unlink."""
+        descriptor = os.open(self.state_root, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError(
+                    "State root lock busy; inspect the active operation before retrying"
+                ) from None
+            yield
+        finally:
+            os.close(descriptor)
 
     @property
     def name(self) -> str:

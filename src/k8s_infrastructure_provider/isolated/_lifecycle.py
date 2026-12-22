@@ -43,6 +43,26 @@ class Lifecycle:
             raise ValueError(
                 "Consumer creation is incomplete; inspect retained state before recovery"
             )
+        return self._verify_owner(target, record, check_limits=require_ready)
+
+    def creation_owner(self, target: Target) -> dict[str, Any]:
+        """Require a recoverable creation with verified identity and node limits."""
+        record = self.state.load(target)
+        self._require_creation(record)
+        return self._verify_owner(target, record, check_limits=True)
+
+    @staticmethod
+    def _require_creation(record: dict[str, Any]) -> None:
+        if record["phase"] not in {"provisioned", "partial"} or not (
+            record["nodeIds"] and record["incarnation"]
+        ):
+            raise ValueError(
+                "Expected unfinished creation with verified identity; inspect retained state"
+            )
+
+    def _verify_owner(
+        self, target: Target, record: dict[str, Any], *, check_limits: bool
+    ) -> dict[str, Any]:
         if self.runtime.prerequisites(target) != record["endpoint"]:
             raise ValueError("Docker endpoint changed for the selected consumer")
         if target.name not in self.runtime.clusters(target):
@@ -53,7 +73,7 @@ class Lifecycle:
         self.runtime.verify_context(target)
         if not record["incarnation"] or self.runtime.incarnation(target) != record["incarnation"]:
             raise ValueError("Cluster incarnation changed or remains unobserved")
-        if require_ready:
+        if check_limits:
             self.runtime.verify_nodes(nodes, profile=target.profile)
         return record
 
@@ -131,6 +151,10 @@ class Lifecycle:
     def create(self, target: Target) -> dict[str, Any]:
         """Create only an absent target and preserve partial evidence."""
         require_legacy_lifecycle(target)
+        with target.mutation():
+            return self._create(target)
+
+    def _create(self, target: Target) -> dict[str, Any]:
         endpoint = self.runtime.prerequisites(target, creating=True)
         self.runtime.tools(target)
         if target.name in self.runtime.clusters(target):
@@ -138,6 +162,7 @@ class Lifecycle:
         if target.profile in NETWORK_PROFILES:
             self.listener(target)
         record = self.state.reserve(target, endpoint)
+        observed = record.copy()
         try:
             self.runtime.command(
                 target,
@@ -159,32 +184,40 @@ class Lifecycle:
             )
             self.runtime.verify_context(target)
             nodes = self.runtime.node_identity(target)
-            record["nodeIds"] = {name: node["id"] for name, node in nodes.items()}
-            record["incarnation"] = self.runtime.incarnation(target)
-            record["phase"] = "provisioned"
-            self.state.save(target, record)
+            observed["nodeIds"] = {name: node["id"] for name, node in nodes.items()}
+            observed["incarnation"] = self.runtime.incarnation(target)
+            observed["phase"] = "provisioned"
+            self.state.save(target, observed, expected=record)
+            record = observed
             budgets = self.profiles.load_profile(name=target.profile)["nodes"]
             for node in nodes.values():
                 budget = budgets[node["role"]]
                 self.runtime.update_limits(target, node["id"], budget)
             self.runtime.verify_nodes(self.runtime.node_identity(target), profile=target.profile)
+            self.state.require_current(target, record)
             self.configure(target)
             if target.profile in NETWORK_PROFILES:
+                self.state.require_current(target, record)
                 self.install(target)
             return self.finish_creation(target, record)
         except Exception:
-            record["phase"] = "partial"
-            self.state.save(target, record)
+            self.state.save(target, observed | {"phase": "partial"}, expected=record)
             raise
 
     def finish_creation(self, target: Target, record: dict[str, Any]) -> dict[str, Any]:
         """Mark ready after CNI bootstrap and base readiness checks."""
+        self._require_creation(record)
+        self.state.require_current(target, record)
         self.runtime.kubectl(
             target, ["wait", "--for=condition=Ready", "nodes", "--all", "--timeout=300s"]
         )
         result = self.observe(target, wait=True)
-        record["phase"] = "ready"
-        self.state.save(target, record)
+        if result["incarnation"] != record["incarnation"]:
+            raise ValueError("Cluster incarnation changed; inspect retained state")
+        nodes = self.runtime.node_identity(target)
+        if {name: node["id"] for name, node in nodes.items()} != record["nodeIds"]:
+            raise ValueError("Node identity changed; inspect retained state")
+        self.state.save(target, record | {"phase": "ready"}, expected=record)
         return result
 
     def health(self, target: Target) -> dict[str, Any]:
@@ -210,7 +243,7 @@ class Lifecycle:
     def down(self, target: Target, confirmation: str | None) -> None:
         """Permanently remove only the explicitly confirmed owned target."""
         require_legacy_lifecycle(target)
-        Removal(
+        removal = Removal(
             name=target.name,
             context=target.docker_context,
             path=target.path,
@@ -221,4 +254,6 @@ class Lifecycle:
             clusters=partial(self.runtime.clusters, target),
             command=partial(self.runtime.command, target),
             inspect=partial(self.runtime.inspect_node, target),
-        ).down(confirmation)
+        )
+        with target.mutation():
+            removal.down(confirmation)

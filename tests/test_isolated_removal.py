@@ -91,9 +91,9 @@ class RemovalTests(unittest.TestCase):
             patch.object(runtime, "node_identity", return_value=nodes(self.target)),
             patch.object(runtime, "kubectl"),
             patch.object(capacity, "configure"),
-            patch.object(lifecycle, "observe", return_value={"ready": True}),
+            patch.object(lifecycle, "observe", return_value={"ready": True, "incarnation": UID}),
         ):
-            self.assertEqual(lifecycle.ensure(self.target), {"ready": True})
+            self.assertEqual(lifecycle.ensure(self.target), {"ready": True, "incarnation": UID})
         fresh = state.load(self.target)
         self.assertNotEqual(fresh["nonce"], self.record["nonce"])
         self.assertEqual(fresh["phase"], "ready")

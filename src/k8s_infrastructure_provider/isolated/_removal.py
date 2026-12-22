@@ -62,6 +62,8 @@ class Removal:
                     raise ValueError("Removal journal node identity changed")
                 survivors.append(node_id)
         for node_id in survivors:
+            if self.load() != record:
+                raise ValueError("Removal ownership changed; inspect retained state")
             self._docker("rm", "--force", "--volumes", node_id)
 
     def _files(self) -> dict[str, tuple[int, int, int]]:
@@ -81,7 +83,8 @@ class Removal:
         if record["phase"] != "deleting":
             if not self.path("kubeconfig").exists():
                 raise ValueError("Missing consumer kubeconfig before deletion")
-            record = self.authorize()
+            if self.authorize() != record or self.load() != record:
+                raise ValueError("Ownership changed before removal; inspect retained state")
             record["phase"] = "deleting"
             self.save(record)
         elif self.endpoint() != record["endpoint"]:

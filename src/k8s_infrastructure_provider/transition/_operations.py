@@ -470,7 +470,10 @@ class Transition:
             return self._inspect(target, request)
         if action not in {"apply", "recover"}:
             raise ValueError("Unknown transition operation")
-        with self.store.locked(target, create=action == "apply", fresh=after_effect is not None):
+        with (
+            target.mutation(),
+            self.store.locked(target, create=action == "apply", fresh=after_effect is not None),
+        ):
             if action == "apply":
                 if self.store.exists(target.path("transition.json")):
                     raise ValueError("Existing transition journal; inspect and explicitly recover")

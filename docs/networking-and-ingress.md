@@ -90,7 +90,10 @@ deadline. Gateway and HTTPRoute qualification separately checks the
 current generation and every matching parent condition for routes.
 See the [offline comparison](evaluations/dependencies.md#readiness-waits).
 
-After an inspected partial creation with complete journaled node IDs/incarnation,
+Inspect the original [owner phase](isolated-local-consumers.md#failure-and-recovery).
+Only `provisioned` and `partial` with verified node IDs, incarnation and
+limits permit recovery. On a mismatch stop and preserve the original files.
+After confirming this identity and separately authorizing recovery,
 `network apply --execute` with identical target/port inputs explicitly resumes
 CNI bootstrap and the original base readiness checks. It does not adopt foreign
 controllers, force field conflicts, change selection or repair another profile.

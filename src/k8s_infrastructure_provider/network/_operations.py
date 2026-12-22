@@ -194,9 +194,13 @@ class Network:
                 )
         return found
 
-    def apply_objects(self, target: Target, documents: list[Document]) -> None:
+    def apply_objects(
+        self, target: Target, documents: list[Document], *, owner: Document | None = None
+    ) -> None:
         """Apply through the dedicated field manager without forcing conflicts."""
         if documents:
+            if owner is not None:
+                self.lifecycle.state.require_current(target, owner)
             self.kube(
                 target,
                 ["apply", "--server-side", f"--field-manager={MANAGER}", "-f", "-"],
@@ -207,11 +211,17 @@ class Network:
     def install(self, target: Target) -> None:
         """Only called after the exact new-profile node IDs and incarnation are journaled."""
         require_profile(target)
-        self.lifecycle.owned(target, require_ready=False)
+        self._install(target, self.lifecycle.creation_owner(target))
+
+    def _install(self, target: Target, record: Document) -> None:
         self.require_fresh_cni(target)
         shared, documents = self.assets.render(target, *self.assets.download())
-        self.install_apis(target, shared, documents)
-        self.apply_objects(target, [item for item in documents if item["kind"] != "Namespace"])
+        if self.lifecycle.creation_owner(target) != record:
+            raise ValueError("Network ownership changed; inspect retained state")
+        self.install_apis(target, shared, documents, owner=record)
+        self.apply_objects(
+            target, [item for item in documents if item["kind"] != "Namespace"], owner=record
+        )
         self.observe(target, shared, documents)
 
     def require_fresh_cni(self, target: Target) -> None:
@@ -230,6 +240,7 @@ class Network:
         documents: list[Document],
         *,
         fresh: bool = False,
+        owner: Document | None = None,
     ) -> None:
         """Use existing ownership and schema preflight before any network writes."""
         # GatewayClass cannot be queried before its API exists. Preflight every
@@ -252,12 +263,14 @@ class Network:
         sys.stdout.flush()
         for item in shared:
             if reference(item) not in found:
-                self.apply_objects(target, [item])
+                self.apply_objects(target, [item], owner=owner)
         schemas = [f"crd/{item['metadata']['name']}" for item in shared]
         self.kube(target, ["wait", "--for=condition=Established", *schemas, "--timeout=60s"])
         # Preflight the new API before creating any class, even on first install.
         self.inventory(target, classes)
-        self.apply_objects(target, [item for item in documents if item["kind"] == "Namespace"])
+        self.apply_objects(
+            target, [item for item in documents if item["kind"] == "Namespace"], owner=owner
+        )
 
     def observe(
         self,
@@ -329,12 +342,10 @@ class Network:
     def resume(self, target: Target) -> Document:
         """Explicit recovery of this exact partially provisioned CNI profile, never ensure repair."""
         require_profile(target)
-        record = self.lifecycle.owned(target, require_ready=False)
-        self.lifecycle.runtime.verify_nodes(
-            self.lifecycle.runtime.node_identity(target), profile=target.profile
-        )
-        self.install(target)
-        return self.lifecycle.finish_creation(target, record)
+        with target.mutation():
+            record = self.lifecycle.creation_owner(target)
+            self._install(target, record)
+            return self.lifecycle.finish_creation(target, record)
 
     def wait_controller(self, target: Target, item: Document) -> None:
         """Use the operation deadline for the native rollout."""
