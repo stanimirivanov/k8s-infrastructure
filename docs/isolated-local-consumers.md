@@ -262,6 +262,24 @@ is retained. This is not the cleanup path for retained application data.
 
 ## Failure and recovery
 
+Inspect the original private owner record before choosing a recovery action.
+Keep the same profile, context, state root and listener. Never edit the phase.
+
+| Recorded phase | Permitted next step |
+| --- | --- |
+| Absent | Create only when files and target are absent. A confirmed removal retry can check absence. |
+| `creating` | Preserve the reservation. Inspect the original endpoint and any nodes with Operations. |
+| `provisioned` or `partial` | With complete matching identity, inspect limits and [resume networking](networking-and-ingress.md#health-and-partial-recovery) on an eligible network profile, or separately confirm removal. Missing identity requires Operations review. |
+| `ready` | Use health, handoff or ensure for the same target. Destruction requires separate confirmation. |
+| `deleting` | Resume only the same confirmed removal using the original journal. |
+
+Creation, network recovery, removal, explicit capacity repair and retained
+transition writes take a nonblocking Linux lock on the existing state root.
+This also serializes different targets sharing that root. If busy, inspect
+the active operation and wait for it to exit. Then reload the original
+evidence. Leave lock files and the state directory intact. Older provider
+revisions may not participate, so never run them concurrently on this state.
+
 - Existing cluster or state: stop and select its original owner/state root.
   Creation will neither replace it nor regenerate access credentials.
 - Wrong endpoint, node IDs, incarnation or configuration: stop; investigate the

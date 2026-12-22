@@ -41,7 +41,8 @@ class Command:
             elif not args.execute:
                 result = self.repair.preview(target, args.action)
             elif args.action == "apply":
-                result = self.repair.configure(target)
+                with target.mutation():
+                    result = self.repair.configure(target)
             else:
                 self.repair.lifecycle.health(target)
                 result = self.repair.measure(target)

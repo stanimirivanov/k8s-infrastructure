@@ -33,7 +33,7 @@ class NetworkTests(unittest.TestCase):
         self.kube.return_value = "kindnet"
         with self.assertRaisesRegex(ValueError, "no in-place"):
             self.network.install(self.target)
-        self.lifecycle.owned.assert_called_once_with(self.target, require_ready=False)
+        self.lifecycle.creation_owner.assert_called_once_with(self.target)
         self.assets.download.assert_not_called()
         self.assertEqual(self.kube.call_count, 1)
 
