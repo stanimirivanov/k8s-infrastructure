@@ -31,13 +31,15 @@ def _open(self, fullurl, data=None, timeout=None):
     if timeout != 30:
         raise AssertionError("Unexpected socket timeout")
     mode = os.environ.get("ASSET_HTTP_MODE")
-    if mode:
+    if mode and mode != "count":
         (root / f"started-{os.getpid()}").touch()
     if mode == "timeout":
         raise TimeoutError("private upstream detail")
     if mode == "blocked":
         time.sleep(60)
     data = (root / hashlib.sha256(fullurl.encode()).hexdigest()).read_bytes()
+    if mode == "count":
+        (root / f"transfer-{os.getpid()}").write_text(str(len(data)))
     return SlowResponse(data) if mode == "slow" else FixtureResponse(data)
 
 

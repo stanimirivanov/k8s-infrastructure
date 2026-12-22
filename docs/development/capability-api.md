@@ -6,6 +6,18 @@
 - Run [capability checks](testing.md#capability-checks) with fixtures. Use [operator runbooks](../README.md#operator-runbooks) for live actions.
 - Keep the [caller inventory](scripts-refactor.md#retained-families-and-exit-checks) when changing compatibility names.
 
+## Disposable release inputs
+
+For [explicit staging](../isolated-local-consumers.md#stage-release-inputs),
+`isolated.stage_disposable` binds the selection and exact checkout declarations
+and holds the target lock. The CLI supplies `assets.stage_releases` to verify
+publisher evidence and publish one complete set via the existing bounded
+transport. `records.ReleaseStore` checks private custody, size and SHA-256
+on every read. Creation checks completeness before reservation. Network
+and database callers reuse only source bytes, then validate, render and
+observe the target afresh. An absent opt-in directory keeps online behavior.
+See the [transfer and refusal tests](../../tests/test_disposable_staging.py).
+
 ## Disposable selection
 
 The installed CLI calls `isolated.preview_disposable(path, capacity.policy)`

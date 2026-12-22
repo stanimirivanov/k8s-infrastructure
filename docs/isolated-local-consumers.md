@@ -38,9 +38,9 @@ Check `kind version`.
 
 Review the [network profile budget](node-capacity.md#reviewed-profile-budgets),
 free disk and concurrent demand before scheduling an idle window. Bootstrap
-can temporarily exceed the node caps. Live operations need access to pinned
-upstream charts, manifests and container images. Offline Python flags do
-not disable those downloads.
+can temporarily exceed the node caps. Without staging, installation and health
+fetch pinned charts and manifests. Offline Python flags do not disable
+those downloads or container image pulls.
 
 ### Check a new laptop target
 
@@ -82,6 +82,35 @@ Expect `execution: not-performed` on both previews. Review the cluster name,
 assets. Stop on any mismatch. No plan is saved. The
 [registered plan](registered-kind-targets.md#save-a-plan-for-review) instead
 reads live inputs and saves private evidence.
+
+### Stage release inputs
+
+Optional for `isolated-network-local`. To check upstream availability before
+creation, use the [installed command and selection](../README.md#preview-a-disposable-selection)
+with the matching checkout. After approving HTTPS downloads and private
+local writes, run
+`k8s-infrastructure disposable stage "$HOME/sandbox-kind-state/selection.toml" "$PWD" --execute`.
+This requires no Docker or cluster access. Stop on failure. Expect
+`releaseInputs: verified` and `clusterChanged: false`. Repeat to recheck the
+same files offline with zero transfers. Installation and health recheck
+digests and applicable publisher evidence and still check live identity
+and readiness. Stage the pinned kind node image separately. Controllers
+need registry connectivity or images available to the nodes.
+
+Inspect usage with `du -sh "$HOME/sandbox-kind-state/release-inputs"`.
+Allow up to 816 MiB of payload per set (24 network files up to 32 MiB each
+and three controller manifests up to 16 MiB each), plus filesystem overhead.
+The two batches each allow four concurrent transfers and 180 seconds.
+Files under `release-inputs/sha256` are named by digest. Missing, unsafe or
+corrupt entries block reuse without falling back to downloads.
+
+For eviction or repair, stop all users of the root. Confirm the private
+path and ownership, reject symlinks and preserve any failure evidence.
+Remove only the verified `release-inputs/sha256` directory and any confirmed
+abandoned `.pending-*` directories inside `release-inputs`. Keep the parent
+to retain offline enforcement. Leave identity and selection files alone.
+Repeat staging before reuse. An interrupted first stage with no published
+directory can be retried directly.
 
 ### Create and install
 
@@ -153,9 +182,9 @@ and checks Linux available memory separately. These estimates cannot reserve
 capacity or predict bootstrap peaks. Confirm an idle window and free space on
 both volumes. This profile has no measured installation disk minimum.
 
-The check validates local release declarations. Confirm upstream and registry
-access separately. An approved installation still downloads network and
-database assets and controller images. Both `up` and the creation branch of
+The check validates local declarations and reports `observed.releaseInputs`
+as `not-staged` or `digests-verified` on success. Confirm registry access
+and any unstaged upstream access separately. Both `up` and the creation branch of
 `ensure` check again under the state lock before reservation.
 
 ## Selection and ownership

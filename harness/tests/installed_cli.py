@@ -53,8 +53,7 @@ def check_cli(environment: Path, reviewed: Path, caller: Path) -> None:
         assert status == 2 and not output and b"error:" in error
 
 
-def check_disposable(command: Path, caller: Path) -> None:
-    """Use a fresh process, working directory and environment for each selection."""
+def _selection(caller: Path) -> tuple[Path, str]:
     root = caller / "private sandbox"
     root.mkdir(mode=0o700)
     selection = root / "selection.toml"
@@ -66,6 +65,13 @@ https_port = 18443
 """
     selection.write_text(content)
     selection.chmod(0o600)
+    return selection, content
+
+
+def check_disposable(command: Path, caller: Path) -> None:
+    """Use a fresh process, working directory and environment for each selection."""
+    selection, content = _selection(caller)
+    root = selection.parent
     traps = _native_traps(caller)
 
     def invoke(cwd: Path, *args: str | Path) -> subprocess.CompletedProcess[bytes]:
@@ -93,6 +99,9 @@ https_port = 18443
         assert refusal.returncode == 1 and not refusal.stdout and b"selection" in refusal.stderr
     assert not (caller / "native-called").exists()
     selection.write_text(content)
+    assert invoke(root, "stage", selection, caller).returncode == 2
+    assert invoke(root, "stage", selection, caller, "--execute").returncode == 1
+    assert not (caller / "native-called").exists()
     blocked = invoke(root, "preflight", selection, caller)
     assert blocked.returncode == 1 and not blocked.stderr
     report = json.loads(blocked.stdout)

@@ -15,6 +15,7 @@ from . import _rehearsal
 _GUIDE = """Choose the owner before operating a target:
   Disposable       disposable preview /absolute/path/selection.toml
                    disposable preflight SELECTION CHECKOUT reads the local host.
+                   disposable stage SELECTION CHECKOUT --execute downloads release inputs.
                    Installation needs the checkout.
   Rehearsal        preview describes historical OpenTofu targets only.
   Base             Local kind lifecycle (docs/local-kind.md).
@@ -32,6 +33,7 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     preflight: Callable[[Path, Path], dict[str, Any]] | None = None,
+    stage: Callable[[Path, Path], dict[str, Any]] | None = None,
 ) -> int:
     """List routes by default. Only an explicit registered operation enters the selected checkout."""
     parser = argparse.ArgumentParser(
@@ -62,9 +64,9 @@ def main(
             command.add_argument(field)
     disposable = commands.add_parser(
         "disposable",
-        help="preview or check an isolated-network-local sandbox",
+        help="preview, check or stage an isolated-network-local sandbox",
         allow_abbrev=False,
-        description="Preview offline. Preflight reads local tools and Docker with an explicit checkout. Neither grants approval.",
+        description="Preview offline. Preflight reads local tools and Docker. Stage writes verified release files and may download upstream bytes.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Use a dedicated mode-0700 state root and a mode-0600 selection.toml:
 version = 1
@@ -73,13 +75,16 @@ consumer = "sandbox"
 docker_context = "default"
 https_port = 18443
 
-Repeat the same command after reconnecting. No live execution.
+Repeat after reconnecting. Staging never creates a cluster.
 See README.md#preview-a-disposable-selection for ownership and recovery.""",
     )
-    disposable.add_argument("action", choices=["preview", "preflight"])
+    disposable.add_argument("action", choices=["preview", "preflight", "stage"])
+    disposable.add_argument(
+        "--execute", action="count", default=0, help="required once for stage only"
+    )
     disposable.add_argument("selection", type=Path, help="absolute path to selection.toml")
     disposable.add_argument(
-        "checkout", type=Path, nargs="?", help="absolute provider root for preflight only"
+        "checkout", type=Path, nargs="?", help="absolute provider root for stage or preflight"
     )
     preview = commands.add_parser(
         "preview", help="describe an offline kind rehearsal", allow_abbrev=False
@@ -91,7 +96,7 @@ See README.md#preview-a-disposable-selection for ownership and recovery.""",
         return 0
     args = parser.parse_args(arguments)
     if args.command == "disposable":
-        return _disposable(parser, args, preflight)
+        return _disposable(parser, args, stage if args.action == "stage" else preflight)
     if args.command in routes:
         launcher = args.provider.resolve() / "clusters/local-kind/registered-kind/run.sh"
         if not launcher.is_file():
@@ -111,13 +116,15 @@ See README.md#preview-a-disposable-selection for ownership and recovery.""",
 def _disposable(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
-    preflight: Callable[[Path, Path], dict[str, Any]] | None,
+    operation: Callable[[Path, Path], dict[str, Any]] | None,
 ) -> int:
     try:
-        if args.action == "preflight":
-            if preflight is None or args.checkout is None or not args.checkout.is_absolute():
-                parser.error("Use installed disposable preflight SELECTION /absolute/provider/root")
-            result = preflight(args.selection, args.checkout)
+        if args.execute != int(args.action == "stage"):
+            parser.error("Use --execute exactly once for stage and never for preview or preflight")
+        if args.action != "preview":
+            if operation is None or args.checkout is None or not args.checkout.is_absolute():
+                parser.error("Use the installed command with SELECTION and /absolute/provider/root")
+            result = operation(args.selection, args.checkout)
         else:
             if args.checkout is not None:
                 parser.error("Preview takes only the selection file")

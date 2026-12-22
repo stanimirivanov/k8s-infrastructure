@@ -3,7 +3,7 @@
 from . import _compat as compat
 from ._arguments import parse_target
 from ._cli import Provider
-from ._disposable import preflight_disposable, preview_disposable
+from ._disposable import preflight_disposable, preview_disposable, stage_disposable
 from ._lifecycle import Lifecycle
 from ._owner import OwnerFiles
 from ._profile import Profiles, RegisteredKindTarget, Target, validate_configuration
@@ -16,6 +16,7 @@ __all__ = [
     "parse_target",
     "preview_disposable",
     "preflight_disposable",
+    "stage_disposable",
     "Provider",
     "Lifecycle",
     "OwnerFiles",

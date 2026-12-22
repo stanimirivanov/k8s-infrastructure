@@ -11,11 +11,12 @@ from typing import Any, TypedDict
 
 import yaml
 
+from .. import records  # noqa: TID252  Use the private record reader.
 from ._publisher import verify_pin
 from ._transport import DownloadError, Failure, fetch_assets
 
-MANIFEST_MAX_BYTES = 16 * 1024 * 1024
-NETWORK_MAX_BYTES = 32 * 1024 * 1024
+MANIFEST_MAX_BYTES = records.ReleaseStore.manifest_limit
+NETWORK_MAX_BYTES = records.ReleaseStore.network_limit
 _SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 type Asset = Mapping[str, str]
@@ -80,7 +81,7 @@ def verify_network_asset(data: bytes, asset: Asset) -> bytes:
 
 
 def _publishers(pins: Sequence[Asset], *, quiet: bool = False) -> None:
-    # fetch_assets already checked the SHA-256 of every returned byte stream.
+    # Both sources check the SHA-256 of every returned byte stream.
     verified = [name for asset in pins if (name := verify_publisher_pin(asset))]
     if not quiet:
         sys.stdout.write(
@@ -131,8 +132,18 @@ def delegated_argo_assets(assets: Mapping[str, Asset]) -> dict[str, list[Manifes
     return {name: _delegated_documents(item) for name, item in zip(assets, data, strict=True)}
 
 
+def _inputs(pins: Sequence[Asset], limit: int, staged: records.ReleaseStore | None) -> list[bytes]:
+    if staged is None:
+        return fetch_assets(_sources(pins), limit=limit)
+    return [staged.read(pin["sha256"], limit) for pin in pins]
+
+
 def database_assets(
-    assets: Mapping[str, Asset], images: Mapping[str, str], *, quiet: bool = False
+    assets: Mapping[str, Asset],
+    images: Mapping[str, str],
+    *,
+    quiet: bool = False,
+    staged: records.ReleaseStore | None = None,
 ) -> dict[str, list[Manifest]]:
     """Stage and parse the database and Kind storage assets."""
     if not quiet:
@@ -142,7 +153,7 @@ def database_assets(
     documents = {}
     if "kind-storage" in remote:
         documents["kind-storage"] = _kind_storage(remote.pop("kind-storage"), images)
-    verified = fetch_assets(_sources(remote.values()), limit=MANIFEST_MAX_BYTES) if remote else []
+    verified = _inputs(list(remote.values()), MANIFEST_MAX_BYTES, staged) if remote else []
     _publishers(list(assets.values()), quiet=quiet)
     documents.update(
         (name, _database_documents(data)) for name, data in zip(remote, verified, strict=True)
@@ -236,15 +247,23 @@ def validate_network_pins(cilium: Asset, gateway: Asset, cilium_crds: Sequence[A
 
 
 def network_assets(
-    chart: Asset, gateway_api: Asset, cilium_crds: Sequence[Asset]
+    chart: Asset,
+    gateway_api: Asset,
+    cilium_crds: Sequence[Asset],
+    *,
+    staged: records.ReleaseStore | None = None,
+    quiet: bool = False,
 ) -> tuple[bytes, list[Manifest]]:
     """Fetch the reviewed chart and admit the expected Gateway and Cilium CRDs."""
     validate_network_pins(chart, gateway_api, cilium_crds)
-    sys.stdout.write("Verifying pinned Cilium chart, 22 Cilium CRDs and Gateway API bundle...\n")
-    sys.stdout.flush()
+    if not quiet:
+        sys.stdout.write(
+            "Verifying pinned Cilium chart, 22 Cilium CRDs and Gateway API bundle...\n"
+        )
+        sys.stdout.flush()
     assets = [chart, gateway_api, *cilium_crds]
-    data = fetch_assets(_sources(assets), limit=NETWORK_MAX_BYTES)
-    _publishers(assets)
+    data = _inputs(assets, NETWORK_MAX_BYTES, staged)
+    _publishers(assets, quiet=quiet)
     try:
         gateway = _load_documents(data[1])
         selected = [item for item in gateway if item["metadata"]["name"] in GATEWAY_CRDS]

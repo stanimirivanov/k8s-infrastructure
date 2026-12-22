@@ -14,6 +14,7 @@ from ._manifests import (
     verify_network_asset,
     verify_publisher_pin,
 )
+from ._staging import stage_releases
 from ._transport import DownloadError, Failure, failure_evidence, fetch_assets
 from ._workflows import download_manifest, validate_manifest, validate_selection
 
@@ -27,6 +28,7 @@ __all__ = [
     "download_manifest",
     "failure_evidence",
     "fetch_assets",
+    "stage_releases",
     "network_assets",
     "parse_database_asset",
     "parse_delegated_asset",
