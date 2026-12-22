@@ -11,6 +11,7 @@
 
 ## Contributor guides
 
+- [Product intent](../INTENT.md) and [disposable pilot measures](quality-requirements.md).
 - [Development map](development/README.md) for testing, capability APIs and CI recovery.
 - [Report a vulnerability privately](../SECURITY.md#reporting-a-vulnerability).
 - [Security and cost](development/engineering-standards.md#security-networking-and-cost),

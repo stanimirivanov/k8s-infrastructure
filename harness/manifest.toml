@@ -426,7 +426,7 @@ _kind = "operational"
 [inventory.runbook]
 "docs/development/dependency-policy.md" = "45cd9d77c4162a70f7c947295b9ba3c4c33d28e4e45f894a60bc78d28815966d"
 "CONTRIBUTING.md" = "ac9c9617f8b36b1ede45a913fcb32b382efa748246f2ec27a53061163e794f2a"
-"README.md" = "e3ab102ca37cb72e88910176073c3d99b51c971fc82cce595c376d160d96a712"
+"README.md" = "74cadc841998ab304f91c01d211faea6082c7d1057e7e0cc00391fd9e8519dca"
 "docs/capacity-qualification.md" = "af1416740ad99e092a6ce1139333fe2450aa87de5bf35c27f03110771e939cc6"
 "docs/database-and-storage.md" = "7d8dcb8fc4572a1223ff6df4937d1058f083dd9feb829b05f668962ca1fa5c36"
 "docs/delegated-argo.md" = "96173926ffe3d4755be8eee361f462f1d1b958c265d666e54284447a27b5336e"
