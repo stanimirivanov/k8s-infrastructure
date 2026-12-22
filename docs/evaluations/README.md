@@ -8,6 +8,7 @@
 
 | Evidence | Scope and current use |
 | --- | --- |
+| [Kubernetes candidates](kubernetes-candidates.md) | Offline patch and successor comparison. Both held for storage and runtime review. |
 | [Coverage profiles and timing](coverage.md) | Historical provider-only numbers cannot satisfy the [two-package gate](../development/testing.md#offline-package-gate). |
 | [Mutation comparisons](mutation.md) | Generated score, registered refusal checks and earlier trials. |
 | [Staged secrets comparison](staged-secrets.md) | Neither scanner qualified. Preserve the [original Git-mode failure](secrets.md) and review staged changes locally. |

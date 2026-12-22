@@ -7,6 +7,7 @@
   on **2026-12-28** and reaches end of life on **2027-02-28**.
 - Start with the table below. No cluster access is needed to choose a route.
   A consumer lock takes precedence over this checkout for that target.
+- [Candidate review](evaluations/kubernetes-candidates.md) holds both alternatives. Keep the original launcher.
 - [ADR 0017](decisions/0017-kubernetes-maintenance.md) proposes the schedule
   and replacement policy. No candidate, live operation or cutover is approved.
 
