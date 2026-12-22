@@ -29,29 +29,37 @@ Choose the owner before running a command. Start in the Linux checkout.
 
 ### Discover commands offline
 
-Follow [Linux setup](#local-setup-on-linux-amd64) and run `make doctor`
-first. `make bootstrap` prepares engineering dependencies. To install the
-operator command too, sync the locked project as below. The initial sync may
-need registry access. The remaining examples need no credentials or cluster.
+For a first cluster, go directly to the [disposable walkthrough](docs/isolated-local-consumers.md#first-disposable-installation).
+It uses the checkout. The optional command below lists routes and previews
+historical OpenTofu rehearsals. Its `preview preflight` describes
+`perfeng-iac-pilot-74` offline. It cannot assess your laptop or sandbox.
+
+For discovery, follow [Linux setup](#local-setup-on-linux-amd64) through
+`make doctor`. Run the following from the checkout root. The first sync
+may need downloads. Keep the environment override on that command alone.
+Repeating `make bootstrap` prepares the checkout's separate `.venv` for
+engineering and registered operations.
 
 ```sh
-uv sync --locked
-.venv/bin/k8s-infrastructure
-.venv/bin/k8s-infrastructure --help
-.venv/bin/k8s-infrastructure preview --help
-.venv/bin/k8s-infrastructure preview preflight
-.venv/bin/k8s-infrastructure preview plan-create --profile retained-434
+UV_PROJECT_ENVIRONMENT="$PWD/.local/operator" uv sync --locked --no-dev
+.local/operator/bin/k8s-infrastructure
+.local/operator/bin/k8s-infrastructure --help
+.local/operator/bin/k8s-infrastructure preview --help
+.local/operator/bin/k8s-infrastructure preview preflight
+.local/operator/bin/k8s-infrastructure preview plan-create --profile retained-434
 ```
 
-With no arguments the command lists routes. The offline preview shares
-the [rehearsal](docs/kind-iac-rehearsal.md) parser and output with
-`python -m scripts.iac_pilot` without `--execute`. It names the action
-and profile target. It never observes the host, reads stdin, creates a
-plan or runs tools. The default preview profile is `pilot`. A retained
-destroy preview is refused. The compatibility inputs `--plan-sha256`
-and `--expected-cluster-uid` have no effect in preview. The installed
-command rejects `--execute`. Use `python -m k8s_infrastructure_provider`
-in the installed environment for the same interface.
+If you previously used `.venv/bin/k8s-infrastructure`, run the sync above
+and use the new path. For examples using the bare command, add the
+absolute path to `.local/operator/bin` to PATH. Repeat the sync after
+switching provider revisions. Registered commands need their
+[prepared provider checkout](docs/registered-kind-targets.md#reserve-the-target).
+
+With no arguments the command lists routes. The offline preview shares the
+[rehearsal](docs/kind-iac-rehearsal.md) parser with `python -m scripts.iac_pilot`.
+It never observes the host, reads stdin, creates a plan or runs tools.
+It refuses `--execute` and retained destroy previews. Compatibility inputs
+`--plan-sha256` and `--expected-cluster-uid` have no effect in preview.
 
 For a retained profile change, follow the [reviewed transition](docs/retained-profile-transition.md).
 The [historical OpenTofu commands](docs/local-kind-opentofu.md) belong to

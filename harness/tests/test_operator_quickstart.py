@@ -21,15 +21,25 @@ def test_quickstart_and_inventory(capsys: pytest.CaptureFixture[str]) -> None:
     route = installed["k8s-infrastructure"]
     assert route["legacy"] == "scripts.iac_pilot"
     assert route["operations"] == ["preview"]
-    examples = [
-        shlex.split(line)[1:]
+    lines = [
+        line
         for fence in runbook_fences("README.md", (root / "README.md").read_text())
         if fence.role == ShellFenceRole.OPERATION
         for line in fence.text.splitlines()
-        if line.startswith(".venv/bin/k8s-infrastructure")
     ]
-    assert [] in examples and ["--help"] in examples and ["preview", "--help"] in examples
-    assert ["preview", "plan-create", "--profile", "retained-434"] in examples
+    assert 'UV_PROJECT_ENVIRONMENT="$PWD/.local/operator" uv sync --locked --no-dev' in lines
+    examples = [
+        shlex.split(line)[1:]
+        for line in lines
+        if line.startswith(".local/operator/bin/k8s-infrastructure")
+    ]
+    assert examples == [
+        [],
+        ["--help"],
+        ["preview", "--help"],
+        ["preview", "preflight"],
+        ["preview", "plan-create", "--profile", "retained-434"],
+    ]
     with patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected tool")):
         for args in examples:
             assert not args or args[0] in ("--help", "preview")
