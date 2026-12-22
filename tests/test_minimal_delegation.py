@@ -771,7 +771,13 @@ raise SystemExit(delegation.registered_main())
                         )
 
     def test_observer_scope_requires_typed_denial_for_the_exact_raw_request(self):
-        target = Target("qual-demo", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
+        target = Target(
+            "qual-demo",
+            "default",
+            Path(self.enterContext(tempfile.TemporaryDirectory())),
+            MINIMAL_PROFILE,
+            18443,
+        )
         operation = minimal_delegation.qualification_operation(
             target,
             "probe@sha256:" + "1" * 64,
@@ -812,7 +818,13 @@ raise SystemExit(delegation.registered_main())
         )
 
     def test_observer_revocation_checks_the_selector_scope_and_refuses_a_timed_out_watch(self):
-        target = Target("qual-demo", "default", Path("/tmp"), MINIMAL_PROFILE, 18443)
+        target = Target(
+            "qual-demo",
+            "default",
+            Path(self.enterContext(tempfile.TemporaryDirectory())),
+            MINIMAL_PROFILE,
+            18443,
+        )
         operation = minimal_delegation.qualification_operation(
             target,
             "probe@sha256:" + "1" * 64,
@@ -858,7 +870,7 @@ raise SystemExit(delegation.registered_main())
     def test_withdrawal_refuses_an_inflight_job_and_does_not_regrant_an_unused_attempt(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Target("qual-demo", "default", Path(directory), MINIMAL_PROFILE, 18443)
-            target.directory.mkdir()
+            target.directory.mkdir(mode=0o700)
             operation = minimal_delegation.qualification_operation(
                 target,
                 "probe@sha256:" + "1" * 64,

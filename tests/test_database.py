@@ -177,6 +177,7 @@ class DatabaseTests(unittest.TestCase):
     def test_install_refuses_mismatched_network_ownership_before_database_materialization(self):
         owner = self.target.path("owner.json")
         owner.parent.mkdir(mode=0o700)
+        owner.touch(mode=0o600)
         owner.write_bytes(b"{}")
 
         with (
