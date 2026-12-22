@@ -6,6 +6,23 @@
 - Run [capability checks](testing.md#capability-checks) with fixtures. Use [operator runbooks](../README.md#operator-runbooks) for live actions.
 - Keep the [caller inventory](scripts-refactor.md#retained-families-and-exit-checks) when changing compatibility names.
 
+## Disposable selection
+
+The installed CLI calls `isolated.preview_disposable(path, capacity.policy)`
+with the [version 1 input](../../README.md#preview-a-disposable-selection).
+It reads up to 4096 bytes through the private record reader and checks
+the local owner and kind configuration when present. It returns the checkout
+creation or health preview plus `localOwner`, or raises `ValueError` on
+invalid input or ambiguous state. No execution adapter is bound.
+
+The wheel carries the reviewed network image literal because it cannot
+import the compatibility launcher's pinned declaration. The [parity test](../../tests/test_disposable_preview.py)
+compares the complete preview with the checkout YAML and launcher. Review
+both pins together on replacement. [Installed replay](../../harness/tests/installed_cli.py)
+checks independent processes outside the checkout. The [inventory](../../harness/manifest.toml)
+separates in-package previews from registered operations forwarded to the
+explicit provider checkout.
+
 ## Controller and host interfaces
 
 ### Minimal-demo Argo

@@ -3,6 +3,7 @@
 from . import _compat as compat
 from ._arguments import parse_target
 from ._cli import Provider
+from ._disposable import preview_disposable
 from ._lifecycle import Lifecycle
 from ._owner import OwnerFiles
 from ._profile import Profiles, RegisteredKindTarget, Target, validate_configuration
@@ -13,6 +14,7 @@ from ._state import State
 __all__ = [
     "validate_configuration",
     "parse_target",
+    "preview_disposable",
     "Provider",
     "Lifecycle",
     "OwnerFiles",

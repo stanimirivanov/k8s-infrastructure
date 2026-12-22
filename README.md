@@ -23,6 +23,7 @@ For other capabilities, [compare profiles and rehearsal aliases](docs/profile-ch
 
 | Situation | Start here |
 | --- | --- |
+| Preview a disposable selection across shells | [Use the installed command](#preview-a-disposable-selection) with one private file. No cluster access. |
 | First disposable cluster | [Install networking and database controllers](docs/isolated-local-consumers.md#first-disposable-installation) with private state, offline previews and explicit cleanup. |
 | Registered target | [Use the shared launcher](docs/registered-kind-targets.md#use-just) directly, through the installed command or with optional Just. Planning touches the host. |
 | Retained nodes or an interrupted operation | Preserve identity and state. Follow [registered recovery](docs/registered-kind-targets.md#recover-a-stopped-operation) or [isolated recovery](docs/isolated-local-consumers.md#reuse-or-recovery) for the original owner. |
@@ -32,8 +33,8 @@ For other capabilities, [compare profiles and rehearsal aliases](docs/profile-ch
 ### Discover commands offline
 
 For a first cluster, go directly to the [disposable walkthrough](docs/isolated-local-consumers.md#first-disposable-installation).
-It uses the checkout. The optional command below lists routes and previews
-historical OpenTofu rehearsals. Its `preview preflight` describes
+It uses the checkout. The optional command below lists routes and supports
+[disposable preview](#preview-a-disposable-selection) and historical OpenTofu rehearsals. Its `preview preflight` describes
 `perfeng-iac-pilot-74` offline. It cannot assess your laptop or sandbox.
 
 For discovery, follow [Linux setup](#local-setup-on-linux-amd64) through
@@ -57,7 +58,7 @@ absolute path to `.local/operator/bin` to PATH. Repeat the sync after
 switching provider revisions. Registered commands need their
 [prepared provider checkout](docs/registered-kind-targets.md#reserve-the-target).
 
-With no arguments the command lists routes. The offline preview shares the
+With no arguments the command lists routes. The top-level `preview` shares the
 [rehearsal](docs/kind-iac-rehearsal.md) parser with `python -m scripts.iac_pilot`.
 It never observes the host, reads stdin, creates a plan or runs tools.
 It refuses `--execute` and retained destroy previews. Compatibility inputs
@@ -67,6 +68,41 @@ For a retained profile change, follow the [reviewed transition](docs/retained-pr
 The [historical OpenTofu commands](docs/local-kind-opentofu.md) belong to
 revision `86ddee734de4903136459f7c6369d3610c1f7242`. Never use those
 argument forms for a current registration.
+
+### Preview a disposable selection
+
+After [installing the command](#discover-commands-offline), choose an unused
+consumer name, local Docker context and loopback HTTPS port. Create a new
+private directory outside Git with `mkdir -m 0700 "$HOME/sandbox-kind-state"`.
+Stop if it exists. In that directory save this non-secret input as
+`selection.toml` with mode 0600. The containing directory is the state root.
+
+```toml
+version = 1
+profile = "isolated-network-local"
+consumer = "sandbox"
+docker_context = "default"
+https_port = 18443
+```
+
+From any shell with the command on PATH, run
+`k8s-infrastructure disposable preview "$HOME/sandbox-kind-state/selection.toml"`.
+Repeat that same command after reconnecting. No checkout or environment
+selection is needed. The preview reads local input and ownership metadata,
+never kubeconfig contents. It runs no tools and writes no state.
+
+Expect `execution: not-performed`. Check the cluster, context, listener
+and budgets. With `localOwner: absent` you see proposed creation. With
+`matching` you see a health preview. Neither proves live identity, free
+capacity or readiness. A selection grants no approval.
+
+Use only the five fields above, an absolute path without links and a
+dedicated directory. On refusal check file ownership, permissions and
+port (1024–65535). For conflicting or incomplete state, stop and use
+[recovery](docs/isolated-local-consumers.md#reuse-or-recovery).
+[Actual installation](docs/isolated-local-consumers.md#preview-the-target)
+still needs the reviewed checkout and both previews. Reuse this root,
+skip its creation and match the Bash inputs to the file before proceeding.
 
 ## Status
 

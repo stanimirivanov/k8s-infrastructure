@@ -1,6 +1,7 @@
 """Read the isolated kind ownership record and its companion configuration."""
 
 import json
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,3 +50,24 @@ class OwnerFiles:
         if yaml.safe_load(self.read(config, 65536)) != self.configuration:
             raise ValueError("Consumer configuration changed after reservation")
         return record
+
+
+def validate_incarnation(name: str, record: dict[str, Any]) -> None:
+    """Check the recorded UID and both immutable IDs without querying Docker."""
+    if not isinstance(record["incarnation"], str):
+        raise ValueError("Removal journal lacks a verified cluster incarnation")
+    try:
+        uuid.UUID(record["incarnation"])
+    except ValueError:
+        raise ValueError("Invalid removal journal incarnation") from None
+    nodes = record["nodeIds"]
+    if set(nodes) != {f"{name}-control-plane", f"{name}-worker"}:
+        raise ValueError("Removal journal lacks the complete verified node identity")
+    if (
+        any(
+            not isinstance(node, str) or not re.fullmatch("[a-f0-9]{64}", node)
+            for node in nodes.values()
+        )
+        or len(set(nodes.values())) != 2
+    ):
+        raise ValueError("Invalid immutable node identity in removal journal")

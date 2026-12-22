@@ -46,7 +46,10 @@ not disable those downloads.
 
 Choose an unused name and free loopback HTTPS port. Replace `default` with
 your local context if needed. Create the private directory once outside
-Git. Stop if it already exists. Keep this Bash session for the following steps.
+Git. Stop if it already exists unless you prepared that exact root for the
+[installed preview](../README.md#preview-a-disposable-selection). In that case
+skip `mkdir` and check every value against your selection. Keep this Bash
+session for the following checkout steps.
 
 ```bash
 mkdir -m 0700 "$HOME/sandbox-kind-state"
@@ -93,7 +96,9 @@ uv run --locked --offline --no-sync python -m scripts.database health "${sandbox
 ### Reuse or recovery
 
 Keep the nodes and all three [identity files](#selection-and-ownership) to
-reuse this installation. Restore the same Bash array and repeat only the
+reuse this installation. If you have a selection file, repeat the
+[installed preview](../README.md#preview-a-disposable-selection) to check
+the local binding first. Restore the same Bash array and repeat only the
 health commands with approval for that target. Check the original UID
 and node IDs. For a stopped node, preserve state and inspect the original
 Docker endpoint before any approved restart. Never recreate under a reused
