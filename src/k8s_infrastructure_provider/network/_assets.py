@@ -18,6 +18,7 @@ from typing import Any, TypedDict, Unpack
 
 import yaml
 
+from .. import records  # noqa: TID252  Use the private release store.
 from ..assets import (  # noqa: TID252  Use the selected archive.
     compat,
     network_assets,
@@ -130,12 +131,16 @@ class Assets(_Selection):
 
     envelopes: Callable[[Target], dict[str, dict[str, int]]]
 
-    def download(self, *, release: Document | None = None) -> tuple[bytes, list[Document]]:
+    def download(
+        self, *, release: Document | None = None, staged: records.ReleaseStore | None = None
+    ) -> tuple[bytes, list[Document]]:
         """Separate network gate: every archive/manifest is checked before parsing/execution."""
         release = (
             self.selection() if release is None else self.selection(json.dumps(release).encode())
         )
-        return network_assets(release["cilium"], release["gateway"], release["ciliumCRDs"])
+        return network_assets(
+            release["cilium"], release["gateway"], release["ciliumCRDs"], staged=staged
+        )
 
     def download_bounded(self, data: bytes, *, timeout: int) -> tuple[bytes, list[Document]]:
         """Put a wall-clock bound on the worker, including blocking HTTP reads."""

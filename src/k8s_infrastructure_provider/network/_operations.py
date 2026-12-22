@@ -213,9 +213,14 @@ class Network:
         require_profile(target)
         self._install(target, self.lifecycle.creation_owner(target))
 
+    def _render(self, target: Target) -> tuple[list[Document], list[Document]]:
+        cache = target.release_cache
+        inputs = self.assets.download(staged=cache) if cache else self.assets.download()
+        return self.assets.render(target, *inputs)
+
     def _install(self, target: Target, record: Document) -> None:
         self.require_fresh_cni(target)
-        shared, documents = self.assets.render(target, *self.assets.download())
+        shared, documents = self._render(target)
         if self.lifecycle.creation_owner(target) != record:
             raise ValueError("Network ownership changed; inspect retained state")
         self.install_apis(target, shared, documents, owner=record)
@@ -337,7 +342,7 @@ class Network:
         """Observe owned infrastructure independently of traffic qualification."""
         require_profile(target)
         self.lifecycle.health(target)
-        return self.observe(target, *self.assets.render(target, *self.assets.download()))
+        return self.observe(target, *self._render(target))
 
     def resume(self, target: Target) -> Document:
         """Explicit recovery of this exact partially provisioned CNI profile, never ensure repair."""

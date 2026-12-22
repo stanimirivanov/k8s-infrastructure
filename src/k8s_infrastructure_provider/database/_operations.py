@@ -301,7 +301,7 @@ class Database:
         """Render the selected operators and verify inherited kind storage."""
         require_profile(target)
         release = self.assets.selection()
-        assets = self.assets.download(release=release)
+        assets = self.assets.download(release=release, staged=target.release_cache)
         groups = self.assets.render(target, assets, release=release)
         documents = [item for docs in groups.values() for item in docs] + [
             self.assets.storage_class(target, release=release)

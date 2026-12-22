@@ -1,6 +1,5 @@
 """Read-only admission for a fresh isolated-network-local installation."""
 
-import hashlib
 import json
 import math
 import os
@@ -14,30 +13,10 @@ from typing import Any
 import yaml
 
 from ._profile import Target
+from ._releases import INPUTS, inspect_releases, reviewed
 from ._runtime import Runtime
-from ._state import read_bounded
 
 type Document = dict[str, Any]
-
-# Bind the installed decision to the exact reviewed checkout inputs, even offline.
-_INPUTS = {
-    "network": (
-        "releases.json",
-        "adc99e85431a74a89d6f3891691f87735a6aa18e4493fb8269acde7528ac65dc",
-    ),
-    "values": (
-        "cilium-values.yaml",
-        "86c8843744e42235a9e86238506292937c547ea3b15a17bd79faf72bd4100487",
-    ),
-    "database": (
-        "database/releases.json",
-        "6d6d31334298c3dc85c3f4137247b1c3925ef0db19cd67e7fdcb187da22b9846",
-    ),
-}
-
-
-def _matches(path: Path, digest: str) -> bool:
-    return hashlib.sha256(read_bounded(path).encode()).hexdigest() == digest
 
 
 def _available() -> int:
@@ -226,12 +205,17 @@ def assess_creation(
         lambda: profiles.load_profile(name=target.profile),
     )
     root = profiles.root / "clusters/local-kind" / target.profile
-    for key, (name, digest) in _INPUTS.items():
+    for key, (name, digest) in INPUTS.items():
         report.check(
             key,
             f"Restore {name} from the matching provider revision.",
-            partial(_matches, root / name, digest),
+            partial(reviewed, root / name, digest),
         )
+    report.check(
+        "releaseInputs",
+        "Inspect release-inputs and repeat explicit staging before creation.",
+        partial(inspect_releases, target, root, report.observed),
+    )
     _tools(report, run, profile["kindVersion"])
 
     report.check(
@@ -292,7 +276,7 @@ def assess_creation(
         "blockers": report.blockers,
         "observed": report.observed,
         "unknowns": {
-            "upstream": "Cilium chart and CRDs, Gateway API, database manifests and workload image reachability not probed. Review access before installation.",
+            "upstream": "Check registry access for controller images. Unstaged release files require upstream access.",
             "disk": "No measured installation disk minimum. Check both volumes and free inodes.",
             "peak": "Docker stats estimate current usage only. Confirm an idle window for host CPU and bootstrap peaks.",
         },

@@ -20,6 +20,7 @@ from ._profile import (
     kind_configuration,
     reviewed_profile,
 )
+from ._releases import release_declarations
 from ._runtime import Runtime
 
 _PROFILE = "isolated-network-local"
@@ -67,6 +68,26 @@ def _owner(target: Target, profile: dict[str, Any], configuration: dict[str, Any
     ):
         raise ValueError("Inspect the original lifecycle before continuing.")
     return "matching"
+
+
+def stage_disposable(
+    path: Path, root: Path, stage: Callable[[Path, dict[str, Any], dict[str, Any]], dict[str, Any]]
+) -> dict[str, Any]:
+    """Stage only the matching checkout declarations under the selection lock."""
+    try:
+        target = _selection(path)
+        network, database = release_declarations(root / "clusters/local-kind" / target.profile)
+    except (OSError, ValueError, RecursionError):
+        raise ValueError(
+            "Check the private selection and matching provider release files."
+        ) from None
+    try:
+        with target.mutation():
+            return stage(target.state_root / "release-inputs", network, database) | {
+                "cluster": target.name
+            }
+    except (OSError, RuntimeError):
+        raise ValueError("Inspect the private selection and staging directory.") from None
 
 
 def preflight_disposable(

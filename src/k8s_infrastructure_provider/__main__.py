@@ -35,9 +35,16 @@ def _preflight(selection: Path, root: Path) -> dict[str, Any]:
     return preflight_disposable(selection, root, policy, _command, listener_available)
 
 
+def _stage(selection: Path, root: Path) -> dict[str, Any]:
+    from .assets import stage_releases
+    from .isolated import stage_disposable
+
+    return stage_disposable(selection, root, stage_releases)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the same command through the console script or python -m."""
-    return cli.main(argv, preflight=_preflight)
+    return cli.main(argv, preflight=_preflight, stage=_stage)
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ if __name__ == "__main__":
     # Require a reviewed decision for each export, including temporary checkout adapters.
     operations = {
         "fetch_assets",
+        "stage_releases",
         "validate_network_pins",
         "verify_network_asset",
         "verify_publisher_pin",
@@ -267,6 +268,7 @@ if __name__ == "__main__":
             "parse_target",
             "preview_disposable",
             "preflight_disposable",
+            "stage_disposable",
             "OwnerFiles",
             "Removal",
             "Provider",
@@ -542,7 +544,15 @@ if __name__ == "__main__":
     assert vars(provider)["records"] is runtime.records
     check_exports(
         runtime.records,
-        {"create_private", "private", "read_private", "digest", "encoded", "sync_directory"},
+        {
+            "ReleaseStore",
+            "create_private",
+            "private",
+            "read_private",
+            "digest",
+            "encoded",
+            "sync_directory",
+        },
     )
     check_exports(
         runtime,

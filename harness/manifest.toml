@@ -135,7 +135,7 @@ commands = ["python -m scripts.repository_policy", "python -m scripts.repository
 
 [inventory.installed.k8s-infrastructure]
 entry = "k8s_infrastructure_provider.__main__:main"
-operations = ["preview", "disposable preview", "disposable preflight"]
+operations = ["preview", "disposable preview", "disposable preflight", "disposable stage"]
 legacy = "scripts.iac_pilot"
 forwarded = ["register", "bootstrap", "plan", "apply", "plan-destroy", "destroy", "verify"]
 launcher = "clusters/local-kind/registered-kind/run.sh"
@@ -428,7 +428,7 @@ _kind = "operational"
 [inventory.runbook]
 "docs/development/dependency-policy.md" = "45cd9d77c4162a70f7c947295b9ba3c4c33d28e4e45f894a60bc78d28815966d"
 "CONTRIBUTING.md" = "ac9c9617f8b36b1ede45a913fcb32b382efa748246f2ec27a53061163e794f2a"
-"README.md" = "74cadc841998ab304f91c01d211faea6082c7d1057e7e0cc00391fd9e8519dca"
+"README.md" = "8b97babcb710789c16a24001f23d7aa783781f5f873a7bbd182a5bfa31e1af29"
 "docs/capacity-qualification.md" = "af1416740ad99e092a6ce1139333fe2450aa87de5bf35c27f03110771e939cc6"
 "docs/database-and-storage.md" = "7d8dcb8fc4572a1223ff6df4937d1058f083dd9feb829b05f668962ca1fa5c36"
 "docs/delegated-argo.md" = "96173926ffe3d4755be8eee361f462f1d1b958c265d666e54284447a27b5336e"

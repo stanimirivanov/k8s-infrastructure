@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from .. import records  # noqa: TID252  Use the private release store.
 from ..assets import (  # noqa: TID252  Use the selected archive.
     DatabaseRelease,
     compat,
@@ -54,13 +55,17 @@ class Assets:
         )
 
     def download(
-        self, *, release: Document | None = None, quiet: bool = False
+        self,
+        *,
+        release: Document | None = None,
+        quiet: bool = False,
+        staged: records.ReleaseStore | None = None,
     ) -> dict[str, list[Document]]:
         """Download and verify each asset in the reviewed release."""
         release = (
             self.selection() if release is None else self.selection(json.dumps(release).encode())
         )
-        return database_assets(release["assets"], release["images"], quiet=quiet)
+        return database_assets(release["assets"], release["images"], quiet=quiet, staged=staged)
 
     def download_bounded(self, data: bytes, *, timeout: int) -> dict[str, list[Document]]:
         """Verify release assets in a subprocess bounded by `timeout`."""

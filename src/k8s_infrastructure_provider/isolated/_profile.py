@@ -110,6 +110,13 @@ class Target:
     def directory(self) -> Path:
         return self.state_root / ".local"
 
+    @property
+    def release_cache(self) -> records.ReleaseStore | None:
+        """Limit staged input selection to the disposable pilot."""
+        if self.profile != "isolated-network-local":
+            return None
+        return records.ReleaseStore.selected(self.state_root)
+
     def path(self, suffix: str) -> Path:
         """Resolve a known private file without following redirects."""
         if suffix not in _STATE_FILES:

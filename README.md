@@ -44,7 +44,7 @@ Repeating `make bootstrap` prepares the checkout's separate `.venv` for
 engineering and registered operations.
 
 ```sh
-UV_PROJECT_ENVIRONMENT="$PWD/.local/operator" uv sync --locked --no-dev
+UV_PROJECT_ENVIRONMENT="$PWD/.local/operator" uv sync --locked --no-dev --extra tls
 .local/operator/bin/k8s-infrastructure
 .local/operator/bin/k8s-infrastructure --help
 .local/operator/bin/k8s-infrastructure preview --help
@@ -107,6 +107,8 @@ skip its creation and match the Bash inputs to the file before proceeding.
 To check a fresh target against the laptop, run the
 [read-only preflight](docs/isolated-local-consumers.md#check-a-new-laptop-target)
 from the matching checkout. It explicitly accesses local Docker.
+Optionally [stage release inputs](docs/isolated-local-consumers.md#stage-release-inputs)
+before creation to reuse verified files during installation and health checks.
 
 ## Status
 

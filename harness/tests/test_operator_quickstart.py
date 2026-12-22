@@ -22,7 +22,12 @@ def test_quickstart_and_inventory(capsys: pytest.CaptureFixture[str]) -> None:
     assert project["scripts"] == {name: data["entry"] for name, data in installed.items()}
     route = installed["k8s-infrastructure"]
     assert route["legacy"] == "scripts.iac_pilot"
-    assert route["operations"] == ["preview", "disposable preview", "disposable preflight"]
+    assert route["operations"] == [
+        "preview",
+        "disposable preview",
+        "disposable preflight",
+        "disposable stage",
+    ]
     assert set(route["forwarded"]) == {
         "register",
         "bootstrap",
@@ -43,7 +48,10 @@ def test_quickstart_and_inventory(capsys: pytest.CaptureFixture[str]) -> None:
         if fence.role == ShellFenceRole.OPERATION
         for line in fence.text.splitlines()
     ]
-    assert 'UV_PROJECT_ENVIRONMENT="$PWD/.local/operator" uv sync --locked --no-dev' in lines
+    assert (
+        'UV_PROJECT_ENVIRONMENT="$PWD/.local/operator" uv sync --locked --no-dev --extra tls'
+        in lines
+    )
     examples = [
         shlex.split(line)[1:]
         for line in lines

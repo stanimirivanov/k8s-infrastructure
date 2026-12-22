@@ -48,7 +48,7 @@ def test_disposable_setup_survives_repeat_bootstrap(tmp_path: Path) -> None:
 
     run(project, "make", "bootstrap")
     operator = project / ".local/operator"
-    run(project, "uv", "sync", "--locked", "--no-dev", install=operator)
+    run(project, "uv", "sync", "--locked", "--no-dev", "--extra", "tls", install=operator)
     command = str(operator / "bin/k8s-infrastructure")
     before = run(caller, command, "preview", "preflight")
     assert "perfeng-iac-pilot-74" in before
