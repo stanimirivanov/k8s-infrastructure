@@ -53,3 +53,71 @@ def test_public_behavior(tmp_path: Path) -> None:
             write_diagnostics(result.stderr, sys.stderr)
         result.check_returncode()
     check_score(json.loads((tmp_path / "mutants/mutmut-cicd-stats.json").read_bytes()))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("case", "module", "guard", "replacement"),
+    [
+        (
+            "wrong_owner",
+            "_registry",
+            '\n        or row["target"] != target',
+            "",
+        ),
+        ("blank_approver", "_plans", "name.strip() and not re.search", "name and not re.search"),
+        ("noncanonical_time", "_plans", '.isoformat() + "Z" == time', ".isoformat()"),
+        ("blank_receipt", "_files", "if not data.strip():", "if not data:"),
+        ("shared_receipt", "_files", "metadata.st_nlink != 1", "False"),
+        ("wrong_plan", "_plans", 'file == str(folder / "saved.tfplan")', "True"),
+    ],
+)
+def test_registered_guard(
+    tmp_path: Path, case: str, module: str, guard: str, replacement: str
+) -> None:
+    """Require the named public regression to pass before and fail after one guard changes."""
+    package = Path("src/k8s_infrastructure_provider")
+    shutil.copytree(
+        ROOT / package, tmp_path / package, ignore=shutil.ignore_patterns("__pycache__")
+    )
+    suite = "test_registered_refusals.py"
+    shutil.copyfile(ROOT / "tests" / suite, tmp_path / suite)
+    source = tmp_path / package / "registered" / f"{module}.py"
+    original = source.read_text()
+    assert original.count(guard) == 1, f"Review mutation site for {case}"
+    node = f"{suite}::test_{case}"
+    for mutated in (False, True):
+        if mutated:
+            source.write_text(original.replace(guard, replacement))
+        result = run_tool(
+            [
+                sys.executable,
+                "-IB",
+                "-m",
+                "pytest",
+                "-o",
+                "pythonpath=.",
+                "-p",
+                "pytest_socket",
+                "--disable-socket",
+                "--tb=short",
+                "-q",
+                node,
+            ],
+            tmp_path,
+            env={"PATH": os.defpath, "HOME": str(tmp_path), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+            timeout=30,
+        )
+        if mutated:
+            assert (
+                result.returncode == pytest.ExitCode.TESTS_FAILED
+                and f"FAILED {node}".encode() in result.stdout
+                and (
+                    b"Regex pattern did not match" in result.stdout
+                    or b"DID NOT RAISE" in result.stdout
+                )
+                and b"1 failed in " in result.stdout
+            ), result
+        else:
+            result.check_returncode()
+            assert b"1 passed" in result.stdout, result

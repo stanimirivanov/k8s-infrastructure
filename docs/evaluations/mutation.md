@@ -6,6 +6,50 @@
 - The two-module result was recorded on 2026-12-17 in `7f23bc8`.
 - The earlier function trial was recorded on 2026-11-30 in `3825dee`. Its recommendation applies only to that trial.
 
+## Registered refusal evaluation for #408
+
+On Linux with Python 3.12 and Mutmut 3.10.0, the
+[offline replay](../development/mutation-testing.md#local-replay) against
+provider code at `b05a2d5` took 9.34 seconds. All seven pytest cases passed.
+There were no skips, untested mutations, crashes or timeouts.
+
+- Mutmut killed 204/216 (94.44%). Inspection of all 12 surviving diffs
+  found six Job message decorations that preserved the required diagnostic,
+  three runtime-neutral casts and three changes to strict zip after equal
+  lengths were established. None changed the selected decisions.
+- The [registered replay](../../harness/tests/mutation.py) killed 6/6
+  deliberate changes. These have a separate all-pass requirement so the
+  larger generated set cannot conceal a missed refusal. A targeted change
+  isolates one decision without mutating unrelated native operations.
+
+In a weak trial, removing the exact filename comparison still passed
+`test_wrong_plan` with only `pytest.raises(registered.Refusal)`. The invalid
+revision caused a later refusal. The replay rejected the survivor (0/1
+targeted, one failed pytest case, no skips, 5.81 seconds including the
+unchanged 204/216 run). Requiring the saved-path diagnostic killed it.
+
+The [registered launcher](../../clusters/local-kind/registered-kind/run.sh)
+forwards destroy to the [provider](../../src/k8s_infrastructure_provider/registered/__init__.py).
+The [regressions](../../tests/test_registered_refusals.py) follow these contracts
+through that public package even if the launcher is retired.
+
+| Legacy risk | Surviving contract | Change detected |
+| --- | --- | --- |
+| Adopt another owner's record | `destroy` checks the registered target | Omit target equality |
+| Substitute a sibling plan | `destroy` requires the exact saved filename | Accept another filename |
+| Infer or misrecord approval | `destroy` requires a named reviewer and canonical UTC | Accept whitespace or a non-padded month |
+| Lose attempted-destroy evidence | `write_receipt` preserves prior bytes and links on refusal | Accept blank bytes or replace a shared file |
+
+Branch inspection of the package report identified the parseable but
+noncanonical UTC fallthrough in `registered/_plans.py`, now exercised.
+The `registered/_files.py` read-time inode race and over-64-MiB refusal
+remain outside these fixtures. The `registered/_registry.py` missing
+registration and redirected environment paths are distinct from an owner
+mismatch. This sample does not qualify checksum replay, live identity,
+durability after a crash or successful retirement. The independent 90%
+statement and branch gates apply to each package. Legacy scripts have no
+percentage floor.
+
 ## Qualification for #269
 
 On Linux AMD64, Python 3.12.14 and Mutmut 3.10.0, a weak fixture killed
