@@ -5,7 +5,8 @@
 - Start with [the harness](development/harness.md) for setup and verification.
 - Use [engineering standards](development/engineering-standards.md) for Python,
   infrastructure, state, security, and cost rules.
-- Read the relevant operating guide before selecting an infrastructure target.
+- [Choose a profile](profile-chooser.md) by owner and capability. Check
+  [status](../README.md#status) and [project shorthand](../GLOSSARY.md).
 - Read [the capability contract](architecture/substrate-capability.md) when
   changing the boundary with a consumer.
 

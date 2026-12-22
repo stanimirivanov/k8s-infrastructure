@@ -86,6 +86,10 @@ kubeconfig contents, state, saved plans and raw audit logs out of the handoff.
 
 ## Qualification evidence and limits
 
+The [later cold bootstrap](minimal-bootstrap.md#qualification-boundary)
+used a different provider revision and target. Keep its result separate
+from both selections above.
+
 - The direct profile's [cold-bootstrap PR][cold-pr] and
   [Argo lifecycle PR][argo-pr] recorded offline fixture evidence and left live
   qualification to separately authorized runs. At the direct pin, the fixtures

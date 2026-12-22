@@ -1,7 +1,7 @@
 # Delegated Argo capabilities for isolated consumers
 
 - Status: [Implemented](../README.md#status). Qualify execution and denial on the selected revision.
-- Profile: `local-kind/isolated-argo-local` (explicit 4-CPU/8-GiB selection)
+- Profile: `local-kind/isolated-argo-local` ([node caps and engine minimum](node-capacity.md#reviewed-profile-budgets))
 
 ## TL;DR
 
@@ -260,7 +260,7 @@ request. Do not force-remove workflow finalizers to work around a policy defect.
   A timed-out request may already have created an API; retry verifies its owner
   and complete schema before reuse rather than assuming the write rolled back.
   Use the explicitly selected `isolated-argo-local` base profile (4 CPUs/8 GiB
-  total) for Argo qualification. The smaller I01 base profile is retained, but
+  combined node caps) for Argo qualification. The smaller I01 base profile is retained, but
   native schema discovery exceeded its control-plane envelope. Never raise live
   limits implicitly or rewrite an existing owner record to change profiles.
 - **Lost controller:** preserve consumer records, restore exact resources and
