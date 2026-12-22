@@ -83,11 +83,13 @@ Compare frozen paths with the PR base and inspect staged changes. Adding
 an inventory entry cannot approve them. A new declarative format needs
 focused acceptance and refusal fixtures in `harness/tests/test_cluster_tree.py`.
 
-For legacy Python growth, follow the [migration rules](../docs/development/engineering-standards.md#python-migration).
-Move remaining behavior into the appropriate package and remove its previous
-implementation. Adding a manifest entry cannot approve implementation growth.
-Use the [base comparison](../docs/development/testing.md#verify-a-python-migration)
-to confirm the result against the same reviewed revision.
+For a frozen [Python adapter](../docs/development/testing.md#python-adapter-contracts),
+compare both `git diff` and `git diff --cached` with the reviewed base.
+Move policy into the installed package. Preserve existing dispatch and
+forwarding dependencies. A manifest edit cannot approve a new legacy module
+or reclassify a base worker. For a required boundary change, record caller
+and removal evidence under the [migration rules](../docs/development/engineering-standards.md#python-migration)
+and replay the affected route against the same base.
 
 Use the reported path and entry name to review the executable surface. Register
 each approved entry individually in `harness/manifest.toml`. Python commands

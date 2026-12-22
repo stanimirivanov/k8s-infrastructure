@@ -43,32 +43,6 @@ class ManualHarnessTests(HarnessCheckout):
         result = self.harness("check", "script-sprawl")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_refactor_compares_non_runnable_legacy_logic_to_the_base(self) -> None:
-        legacy = self.checkout / "scripts/library.py"
-        legacy.write_text("def existing():\n    return 1\n")
-        tests = self.checkout / "tests"
-        tests.mkdir()
-        self.commit_fixture()
-        extra = self.checkout / "scripts/transport.py"
-        extra.write_text("def fetch(): pass\n")
-        legacy.write_text("def existing(): return 1\ndef probe(): pass\n")
-        result = self.harness("check", "script-sprawl")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("library.py: legacy Python growth (probe)", result.stderr)
-        self.assertIn("transport.py: legacy Python growth", result.stderr)
-
-        legacy.write_text("def existing():\n    check()\n    return 1\n")
-        result = self.harness("check", "script-sprawl")
-        self.assertIn("2 to 3 statements", result.stderr)
-        extra.rename(self.checkout / "tests/test_transport.py")
-        legacy.write_text("from k8s_infrastructure_provider import existing\n")
-        result = self.harness("check", "script-sprawl")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        missing = self.harness(
-            "check", "script-sprawl", env={**environ, "REFACTOR_BASE": "missing"}
-        )
-        self.assertEqual(missing.returncode, 2, missing.stderr)
-
     def test_sprawl_identifies_conventional_unguarded_cli_dispatch(self) -> None:
         scripts = self.checkout / "scripts"
         for name, dispatch in (

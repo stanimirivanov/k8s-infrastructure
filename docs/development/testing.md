@@ -166,17 +166,32 @@ without interpreting HCL. Review embedded commands, generated inputs and
 the meaning of each change. Keep native format, validation, plan and
 profile tests. The guard never executes the files it inspects.
 
-In Git checkouts, `make verify` runs the sprawl check. It includes untracked, staged and committed changes. It rejects
-new Python files, new function or class names and per-file executable statement
-growth under `scripts/` and `clusters/`. Imports and docstrings are excluded
-from the statement count. Review tests and helpers by [behavior and
-ownership](engineering-standards.md#test-design). The comparison defaults to
-the local `origin/main`. A missing or invalid base returns incomplete verification.
-For a single-branch clone, set `REFACTOR_BASE` to an available reviewed
-commit before running the check or `make verify`. The PR workflow supplies
-the base SHA. Check the actual diff for policy
-hidden in existing functions, renamed code and duplicated behavior. These
-structural checks cannot prove semantic reduction.
+### Python adapter contracts
+
+The [sprawl check](../../harness/sprawl.py) compares committed, staged and
+unignored working changes with the reviewed Git revision. It reads staged
+Python blobs separately, even if the working copy was restored. The default
+base is `origin/main`. A missing base gives incomplete verification. Set
+`REFACTOR_BASE` to an available reviewed commit in a single-branch clone.
+The PR workflow supplies the base SHA.
+
+| Boundary under `scripts/` | Reviewed contract |
+| --- | --- |
+| Commands and workers | The base [manifest](../../harness/manifest.toml) identifies operational and verification commands, workers and the two harness compatibility commands. Preserve their dispatch, arguments, dependencies and interpreter. Editing the candidate manifest cannot unfreeze them. |
+| Import-only routes | Preserve the base import targets, aliases, order, module identity and exports. Direct imports from the same module may be split or joined without changing bindings. |
+| Migration-only implementation | Existing definitions are frozen until extraction. An unregistered implementation may become a file containing only same-name imports of its public definitions from public provider or qualification packages, with or without the checkout `src.` prefix. Put new helpers and decomposition in the package. |
+| New module or reverse dependency | New legacy Python files fail even when import-only. The checkout Import Linter contract forbids dependencies from `src` to `scripts`, including indirect imports. |
+
+The check compares syntax trees, ignoring formatting, comments and module
+docstrings. It never imports the candidate. A matching import spelling
+does not establish that the symbol exists, that its behavior is equivalent
+or that removal is safe. Run the [caller report](scripts-refactor.md#generate-caller-evidence),
+package tests and pinned archive replays. Review dynamic references manually.
+For changes outside these shapes, keep the boundary frozen until an explicit
+contract revision identifies the caller, owner, replacement, removal
+condition and rollback, with positive and refusal fixtures. Do not refresh
+the comparison base to approve a change. See the
+[disposable comparisons](../../harness/tests/test_adapter_contracts.py).
 
 The package gate stages the source and competing checkout packages, plants
 excluded fixture modules, checks the wheel allowlist and runs Import Linter
