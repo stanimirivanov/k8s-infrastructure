@@ -38,6 +38,7 @@ and limited in scope. After end of life, expect no upstream fixes.
 | [1.35](https://kubernetes.io/releases/1.35/) | 1.35.12 | 2026-12-28 | 2027-02-28 |
 | [1.36](https://kubernetes.io/releases/1.36/) | 1.36.8 | 2027-04-28 | 2027-06-28 |
 | [1.37](https://kubernetes.io/releases/1.37/) | 1.37.4 | 2027-08-28 | 2027-10-28 |
+| [1.38](https://kubernetes.io/releases/1.38/) | 1.38.0 | 2027-12-28 | 2028-02-28 |
 
 Under the proposed schedule the 1.35 review start was **2026-11-30**.
 The successor decision is outstanding. Infrastructure should record a
@@ -65,7 +66,7 @@ The first row pairs kind with its [published node image](https://github.com/kube
 The last row pairs kubectl with embedded Kustomize. Upstream allows
 [kubectl within one minor of the API server](https://kubernetes.io/releases/version-skew-policy/#kubectl).
 That window is not a list of tested renderers or maintained client releases.
-For example, kubectl v1.35.0 is outside the window for a 1.37 server.
+For example, kubectl v1.35.0 is outside the window for 1.37 and 1.38 servers.
 
 ### Review together before changing a pin
 
