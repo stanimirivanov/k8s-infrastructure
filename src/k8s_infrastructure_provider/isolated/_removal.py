@@ -2,11 +2,12 @@
 
 import re
 import stat
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from ._owner import validate_incarnation
 
 type _Record = dict[str, Any]
 
@@ -89,23 +90,7 @@ class Removal:
             self.save(record)
         elif self.endpoint() != record["endpoint"]:
             raise ValueError("Docker endpoint changed during removal recovery")
-        if not isinstance(record["incarnation"], str):
-            raise ValueError("Removal journal lacks a verified cluster incarnation")
-        try:
-            uuid.UUID(record["incarnation"])
-        except ValueError:
-            raise ValueError("Invalid removal journal incarnation") from None
-        nodes = record["nodeIds"]
-        if set(nodes) != {f"{self.name}-control-plane", f"{self.name}-worker"}:
-            raise ValueError("Removal journal lacks the complete verified node identity")
-        if (
-            any(
-                not isinstance(node, str) or not re.fullmatch("[a-f0-9]{64}", node)
-                for node in nodes.values()
-            )
-            or len(set(nodes.values())) != 2
-        ):
-            raise ValueError("Invalid immutable node identity in removal journal")
+        validate_incarnation(self.name, record)
         return record
 
     def _docker(self, *args: str) -> str:

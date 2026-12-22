@@ -99,6 +99,7 @@ WHEEL_MEMBERS = {
     "k8s_infrastructure_provider/isolated/__init__.py",
     "k8s_infrastructure_provider/isolated/_arguments.py",
     "k8s_infrastructure_provider/isolated/_cli.py",
+    "k8s_infrastructure_provider/isolated/_disposable.py",
     "k8s_infrastructure_provider/isolated/_compat.py",
     "k8s_infrastructure_provider/isolated/_lifecycle.py",
     "k8s_infrastructure_provider/isolated/_profile.py",

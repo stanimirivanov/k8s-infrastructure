@@ -1,14 +1,20 @@
 """Installed command discovery. Live execution stays in the reviewed checkout."""
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ..capacity import policy  # noqa: TID252  Compose installed profile policy.
+from ..isolated import preview_disposable  # noqa: TID252  Use the public operation.
 from . import _rehearsal
 
 _GUIDE = """Choose the owner before operating a target:
+  Disposable       disposable preview /absolute/path/selection.toml
+                   Installed offline preview only. Installation needs the checkout.
+  Rehearsal        preview describes historical OpenTofu targets only.
   Base             Local kind lifecycle (docs/local-kind.md).
   Registered       bash clusters/local-kind/registered-kind/run.sh --help
                    Optional: just --list kind (docs/registered-kind-targets.md).
@@ -48,6 +54,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         for field in positionals:
             command.add_argument(field)
+    disposable = commands.add_parser(
+        "disposable",
+        help="preview an isolated-network-local sandbox",
+        allow_abbrev=False,
+        description="Read a private selection offline. No checkout, host discovery or approval.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Use a dedicated mode-0700 state root and a mode-0600 selection.toml:
+version = 1
+profile = "isolated-network-local"
+consumer = "sandbox"
+docker_context = "default"
+https_port = 18443
+
+Repeat the same command after reconnecting. No live execution.
+See README.md#preview-a-disposable-selection for ownership and recovery.""",
+    )
+    disposable.add_argument("action", choices=["preview"])
+    disposable.add_argument("selection", type=Path, help="absolute path to selection.toml")
     preview = commands.add_parser(
         "preview", help="describe an offline kind rehearsal", allow_abbrev=False
     )
@@ -57,6 +81,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     args = parser.parse_args(arguments)
+    if args.command == "disposable":
+        try:
+            result = preview_disposable(args.selection, policy)
+        except ValueError as error:
+            sys.stderr.write(f"{error}\n")
+            return 1
+        sys.stdout.write(json.dumps(result, indent=2) + "\n")
+        return 0
     if args.command in routes:
         launcher = args.provider.resolve() / "clusters/local-kind/registered-kind/run.sh"
         if not launcher.is_file():

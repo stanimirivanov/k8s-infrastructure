@@ -1,5 +1,6 @@
 """Exercise the installed console script and module outside the checkout."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -35,6 +36,7 @@ def check_cli(environment: Path, reviewed: Path, caller: Path) -> None:
         return result.returncode, result.stdout, result.stderr
 
     discovery = run(command)
+    check_disposable(command, caller)
     assert discovery == run(*module, "--help") == run(command, "-h")
     assert discovery[0] == 0 and b"preview" in discovery[1] and not discovery[2]
     for args in (
@@ -49,3 +51,50 @@ def check_cli(environment: Path, reviewed: Path, caller: Path) -> None:
     for args in ([], ["observe", "--execute"], ["prefligt"], ["observe", "--profile"]):
         status, output, error = run(command, "preview", *args)
         assert status == 2 and not output and b"error:" in error
+
+
+def check_disposable(command: Path, caller: Path) -> None:
+    """Use a fresh process, working directory and environment for each selection."""
+    root = caller / "private sandbox"
+    root.mkdir(mode=0o700)
+    selection = root / "selection.toml"
+    content = """version = 1
+profile = "isolated-network-local"
+consumer = "sandbox"
+docker_context = "default"
+https_port = 18443
+"""
+    selection.write_text(content)
+    selection.chmod(0o600)
+    traps = caller / "native"
+    traps.mkdir()
+    for tool in ("docker", "kind", "kubectl", "helm", "git", "tofu"):
+        trap = traps / tool
+        trap.write_text('#!/bin/sh\n: > "$HOME/native-called"\nexit 99\n')
+        trap.chmod(0o700)
+
+    def invoke(cwd: Path, *args: str | Path) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [command, "disposable", *args],
+            cwd=cwd,
+            env={"HOME": str(caller), "PATH": str(traps), "PYTHONDONTWRITEBYTECODE": "1"},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+
+    assert b"selection" in invoke(caller, "--help").stdout
+    first = invoke(caller, "preview", selection)
+    second = invoke(root, "preview", selection)
+    assert first.returncode == second.returncode == 0
+    assert first.stdout == second.stdout and not first.stderr and not second.stderr
+    result = json.loads(first.stdout)
+    assert result["cluster"] == "sandbox-local" and result["execution"] == "not-performed"
+    assert invoke(caller, "preview", selection, "--execute").returncode == 2
+    for invalid in (content.replace("version = 1", "version = 0"), content + 'consumer = "other"'):
+        selection.write_text(invalid)
+        refusal = invoke(root, "preview", selection)
+        assert refusal.returncode == 1 and not refusal.stdout and b"selection" in refusal.stderr
+    assert not (caller / "native-called").exists()
+    assert list(root.iterdir()) == [selection]

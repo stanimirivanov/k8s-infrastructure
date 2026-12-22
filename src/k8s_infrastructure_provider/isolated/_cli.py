@@ -11,7 +11,7 @@ import yaml
 
 from ._arguments import parse_target
 from ._lifecycle import Lifecycle
-from ._profile import MINIMAL_PROFILE, TRANSITION_TEST_PROFILE, Target
+from ._profile import MINIMAL_PROFILE, TRANSITION_TEST_PROFILE, Capacity, Target
 
 _DESCRIPTION = "Preview or explicitly operate the reviewed isolated-local consumer profile."
 
@@ -32,42 +32,9 @@ class Provider:
             raise ValueError(
                 "minimal-demo requires scripts.minimal_bootstrap preview and explicit qualification"
             )
-        return {
-            "action": action,
-            "consumer": target.consumer,
-            "cluster": target.name,
-            "context": target.context,
-            "dockerContext": target.docker_context,
-            "kubeconfigReference": str(target.path("kubeconfig")),
-            "kindConfiguration": profiles.render(target, profile),
-            "resourceBudgets": profile,
-            "capacityPolicy": profiles.capacity.POLICY,
-            "schedulerEnvelopes": {
-                role: profiles.capacity.envelope(budget)
-                for role, budget in profile["nodes"].items()
-            },
-            "mutations": {
-                "up": "Create only the absent named cluster and reserve private identity files; bound owned nodes; inspect/backup/update private kubelet configs and restart kubelets to correct allocatable before readiness",
-                "ensure": "Create only when cluster and state are absent, including explicit kubelet capacity configuration; otherwise only verify exact healthy ownership",
-                "health": "Observe owned cluster identity, readiness and capacity; no desired-state mutation",
-                "handoff": "Observe public capability metadata after exact ownership/readiness checks",
-                "down": "Permanently delete only the confirmed owned cluster and its dedicated state files",
-            }[action],
-            "execution": "not-performed",
-            **(
-                {
-                    "testOnly": True,
-                    "qualificationScope": "disposable memory-transition protocol only",
-                }
-                if target.profile == TRANSITION_TEST_PROFILE
-                else {}
-            ),
-            **(
-                {"fullInstallationQualification": "pending; separate live acceptance required"}
-                if target.profile == "isolated-network-full-local"
-                else {}
-            ),
-        }
+        return describe(
+            action, target, profile, profiles.render(target, profile), profiles.capacity
+        )
 
     def main(self, argv: list[str] | None = None) -> int:
         """Run the consumer command and return its exit status."""
@@ -98,3 +65,48 @@ class Provider:
             sys.stdout.write(f"Consumer lifecycle: {error}\n")
             return 1
         return 0
+
+
+def describe(
+    action: str,
+    target: Target,
+    profile: dict[str, Any],
+    configuration: dict[str, Any],
+    capacity: Capacity,
+) -> dict[str, Any]:
+    """Describe isolated effects without constructing a live lifecycle."""
+    return {
+        "action": action,
+        "consumer": target.consumer,
+        "cluster": target.name,
+        "context": target.context,
+        "dockerContext": target.docker_context,
+        "kubeconfigReference": str(target.path("kubeconfig")),
+        "kindConfiguration": configuration,
+        "resourceBudgets": profile,
+        "capacityPolicy": capacity.POLICY,
+        "schedulerEnvelopes": {
+            role: capacity.envelope(budget) for role, budget in profile["nodes"].items()
+        },
+        "mutations": {
+            "up": "Create only the absent named cluster and reserve private identity files; bound owned nodes; inspect/backup/update private kubelet configs and restart kubelets to correct allocatable before readiness",
+            "ensure": "Create only when cluster and state are absent, including explicit kubelet capacity configuration; otherwise only verify exact healthy ownership",
+            "health": "Observe owned cluster identity, readiness and capacity; no desired-state mutation",
+            "handoff": "Observe public capability metadata after exact ownership/readiness checks",
+            "down": "Permanently delete only the confirmed owned cluster and its dedicated state files",
+        }[action],
+        "execution": "not-performed",
+        **(
+            {
+                "testOnly": True,
+                "qualificationScope": "disposable memory-transition protocol only",
+            }
+            if target.profile == TRANSITION_TEST_PROFILE
+            else {}
+        ),
+        **(
+            {"fullInstallationQualification": "pending; separate live acceptance required"}
+            if target.profile == "isolated-network-full-local"
+            else {}
+        ),
+    }

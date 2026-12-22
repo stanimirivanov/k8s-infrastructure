@@ -214,15 +214,7 @@ class _Selection:
             raise ValueError("Unknown reviewed isolated consumer profile")
         selected = path or self.root / "clusters/local-kind" / name / "profile.yaml"
         value = yaml.safe_load(selected.read_text(encoding="utf-8"))
-        engine, control, worker = _BUDGETS[name]
-        expected = {
-            "version": 1,
-            "profile": name,
-            "kindVersion": "v0.31.0",
-            "nodeImage": self.image,
-            "minimumEngine": _resources(engine),
-            "nodes": {"control-plane": _resources(control), "worker": _resources(worker)},
-        }
+        expected = reviewed_profile(name, self.image)
         try:
             matches = json.dumps(value, sort_keys=True, allow_nan=False) == json.dumps(
                 expected, sort_keys=True
@@ -259,37 +251,9 @@ class Profiles(_Selection):
 
     def render(self, target: Target, profile: dict[str, Any]) -> dict[str, Any]:
         """Render the already validated profile for an offline preview."""
-        result: dict[str, Any] = {
-            "kind": "Cluster",
-            "apiVersion": "kind.x-k8s.io/v1alpha4",
-            "name": target.name,
-            "networking": {"apiServerAddress": "127.0.0.1"},
-            "nodes": [
-                {
-                    "role": role,
-                    "image": profile["nodeImage"],
-                    "labels": {LABEL: target.consumer, "k8s-infrastructure.io/role": role},
-                }
-                for role in profile["nodes"]
-            ],
-        }
-        if target.profile in NETWORK_PROFILES or target.profile == MINIMAL_PROFILE:
-            result["networking"] = {
-                **result["networking"],
-                "disableDefaultCNI": True,
-                "kubeProxyMode": "none",
-            }
-        if target.https_port is not None:
-            result["nodes"][1]["extraPortMappings"] = [
-                {
-                    "containerPort": 8443,
-                    "hostPort": target.https_port,
-                    "listenAddress": "127.0.0.1",
-                    "protocol": "TCP",
-                }
-            ]
-            if target.profile == MINIMAL_PROFILE:
-                result["nodes"][0]["kubeadmConfigPatches"] = [self.kubeadm()]
+        result = kind_configuration(target, profile)
+        if target.https_port is not None and target.profile == MINIMAL_PROFILE:
+            result["nodes"][0]["kubeadmConfigPatches"] = [self.kubeadm()]
         return result
 
     def identity(self, target: DelegationTarget) -> dict[str, str]:
@@ -309,18 +273,68 @@ class Profiles(_Selection):
             if target.registration is not None:
                 result["target"] = target.registration
             return result
-        encoded = json.dumps(
-            self.load_profile(name=target.profile), sort_keys=True, separators=(",", ":")
-        ).encode()
-        result = {
-            "format": "isolated-local-owner.v1",
-            "consumer": target.consumer,
-            "name": target.name,
-            "context": target.context,
-            "dockerContext": target.docker_context,
-            "profile": target.profile,
-            "profileDigest": f"sha256:{hashlib.sha256(encoded).hexdigest()}",
+        return isolated_identity(target, self.load_profile(name=target.profile))
+
+
+def reviewed_profile(name: str, image: str) -> dict[str, Any]:
+    """Build the expected topology for both checkout validation and wheel preview."""
+    engine, control, worker = _BUDGETS[name]
+    return {
+        "version": 1,
+        "profile": name,
+        "kindVersion": "v0.31.0",
+        "nodeImage": image,
+        "minimumEngine": _resources(engine),
+        "nodes": {"control-plane": _resources(control), "worker": _resources(worker)},
+    }
+
+
+def kind_configuration(target: Target, profile: dict[str, Any]) -> dict[str, Any]:
+    """Render common kind inputs before any minimal-demo kubeadm patches."""
+    result: dict[str, Any] = {
+        "kind": "Cluster",
+        "apiVersion": "kind.x-k8s.io/v1alpha4",
+        "name": target.name,
+        "networking": {"apiServerAddress": "127.0.0.1"},
+        "nodes": [
+            {
+                "role": role,
+                "image": profile["nodeImage"],
+                "labels": {LABEL: target.consumer, "k8s-infrastructure.io/role": role},
+            }
+            for role in profile["nodes"]
+        ],
+    }
+    if target.profile in NETWORK_PROFILES or target.profile == MINIMAL_PROFILE:
+        result["networking"] = {
+            **result["networking"],
+            "disableDefaultCNI": True,
+            "kubeProxyMode": "none",
         }
-        if target.https_port is not None:
-            result["httpsPort"] = str(target.https_port)
-        return result
+    if target.https_port is not None:
+        result["nodes"][1]["extraPortMappings"] = [
+            {
+                "containerPort": 8443,
+                "hostPort": target.https_port,
+                "listenAddress": "127.0.0.1",
+                "protocol": "TCP",
+            }
+        ]
+    return result
+
+
+def isolated_identity(target: Target, profile: dict[str, Any]) -> dict[str, str]:
+    """Bind the owner to the reviewed profile and explicit local inputs."""
+    encoded = json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()
+    result = {
+        "format": "isolated-local-owner.v1",
+        "consumer": target.consumer,
+        "name": target.name,
+        "context": target.context,
+        "dockerContext": target.docker_context,
+        "profile": target.profile,
+        "profileDigest": f"sha256:{hashlib.sha256(encoded).hexdigest()}",
+    }
+    if target.https_port is not None:
+        result["httpsPort"] = str(target.https_port)
+    return result
