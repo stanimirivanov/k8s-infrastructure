@@ -153,6 +153,8 @@ class Lifecycle:
         """Create only an absent target and preserve partial evidence."""
         require_legacy_lifecycle(target)
         with target.mutation():
+            if target.path("owner.json").exists():
+                raise ValueError("Consumer state exists; inspect the original private owner")
             return self._create(target)
 
     def _admit(self, target: Target) -> str:
@@ -244,14 +246,11 @@ class Lifecycle:
     def ensure(self, target: Target) -> dict[str, Any]:
         """Reuse a healthy owned target or create an absent one."""
         require_legacy_lifecycle(target)
-        target.check_state()
-        self.runtime.prerequisites(target)
-        existing = target.name in self.runtime.clusters(target)
-        has_state = target.path("owner.json").exists()
-        if existing and has_state:
+        if target.path("owner.json").exists():
             return self.health(target)
-        if existing or any(
-            target.path(suffix).exists() for suffix in ("owner.json", "kubeconfig", "kind.yaml")
+        self.runtime.prerequisites(target)
+        if target.name in self.runtime.clusters(target) or any(
+            target.path(suffix).exists() for suffix in ("kubeconfig", "kind.yaml")
         ):
             raise ValueError("Incomplete or foreign consumer identity; refusing adoption/repair")
         return self.create(target)

@@ -13,7 +13,7 @@ from dataclasses import replace as evolve
 from pathlib import Path
 
 from .. import records  # noqa: TID252  Preserve v1 journal bytes.
-from ..isolated import Target, compat  # noqa: TID252  Use the selected archive.
+from ..isolated import OwnerFiles, Target, compat  # noqa: TID252  Use the selected archive.
 from ._review import FORMAT, PHASES, PREDECESSOR, ROLES, STAGES, Document, Review, digest, encoded
 
 read = records.read_private
@@ -94,7 +94,7 @@ class Journal:
         """Derive the same owner for lifecycle checks, finalization and recovery."""
         successor = self.review.request_successor(target, journal["request"])
         return {
-            **json.loads(journal["predecessorOwner"]),
+            **OwnerFiles.decode(journal["predecessorOwner"]),
             **self.review.profiles.identity(successor),
         }
 
@@ -121,7 +121,7 @@ class Journal:
                 "Completed transition journal is malformed; inspect private state"
             ) from None
         expected = self.successor_owner(predecessor, journal)
-        current = json.loads(self.read(target.path("owner.json")))
+        current = OwnerFiles.decode(self.read(target.path("owner.json"), OwnerFiles.maximum))
         # Permit the phase change from ordinary deletion while matching
         # the original successor owner against retained history.
         current["phase"] = expected["phase"]

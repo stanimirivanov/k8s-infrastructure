@@ -529,6 +529,41 @@ class TransitionTests(TransitionFixture):
                     store.reject_pending(self.successor)
                 self.assertEqual(self.events, before)
 
+    def test_ambiguous_owner_prevents_transition_discovery_and_lock_creation(self):
+        path = self.target.path("owner.json")
+        data = self.original_owner.replace(b'"phase"', b'"phase":"partial","phase"')
+        path.write_bytes(data)
+        with patch.object(native, "prerequisites", side_effect=AssertionError("discovery")):
+            for action in ("inspect", "apply"):
+                with self.subTest(action=action), self.assertRaisesRegex(ValueError, "inspect"):
+                    self.run_transition(action)
+        self.assertEqual(path.read_bytes(), data)
+        self.assertFalse(self.target.path("transition.lock").exists())
+        self.assertFalse(self.target.path("transition.json").exists())
+
+    def test_completed_transition_requires_unambiguous_original_and_current_owners(self):
+        self.run_transition()
+        path = self.target.path("transition.json")
+        current = self.target.path("owner.json")
+        journal = json.loads(path.read_bytes())
+        successor = current.read_bytes()
+        current.write_bytes(successor.replace(b'"phase"', b'"phase":"partial","phase"'))
+        with self.assertRaisesRegex(ValueError, "inspect"):
+            store.reject_pending(self.successor)
+        current.write_bytes(successor)
+        original = self.original_owner.replace(b'"phase"', b'"phase":"partial","phase"')
+        journal.update(
+            predecessorOwner=original.decode(), predecessorOwnerHash=model.digest(original)
+        )
+        path.write_bytes(model.encoded(journal))
+        with self.assertRaisesRegex(ValueError, "inspect"):
+            store.reject_pending(self.successor)
+        with patch.object(native, "prerequisites", side_effect=AssertionError("discovery")):
+            with self.assertRaisesRegex(ValueError, "inspect"):
+                self.run_transition("recover")
+        self.assertEqual(current.read_bytes(), successor)
+        self.assertEqual(path.read_bytes(), model.encoded(journal))
+
     def test_completed_transition_refuses_reverted_owner(self):
         self.run_transition()
         before = list(self.events)

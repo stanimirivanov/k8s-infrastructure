@@ -107,6 +107,16 @@ def test_reconnect_checks_owner_without_reading_credentials(selection, capsys):
     assert result["localOwner"] == "matching" and result["action"] == "health"
     assert "private-marker" not in streams.out + streams.err
     before = owner_path.read_bytes()
+    ambiguous = before.replace(
+        b'"sandbox-local-worker"',
+        rb'"sandbox-local-\u0077orker":"private-marker","sandbox-local-worker"',
+    )
+    owner_path.write_bytes(ambiguous)
+    assert preview(selection) == 1
+    streams = capsys.readouterr()
+    assert not streams.out and "inspect" in streams.err and "private-marker" not in streams.err
+    assert owner_path.read_bytes() == ambiguous
+    owner_path.write_bytes(before)
     for old, new in (("default", "other"), ("18443", "19443"), ("sandbox", "another")):
         selection.write_text(SELECTION.replace(old, new))
         assert preview(selection) == 1
