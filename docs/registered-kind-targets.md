@@ -800,6 +800,10 @@ Use `just kind COMMAND` with the same arguments as Bash. Rows marked Yes
 also support `just COMMAND` and the [installed CLI](../README.md#discover-commands-offline)
 as `k8s-infrastructure COMMAND --provider CHECKOUT` followed by those arguments.
 Choose one interface for each operation. None adds a preview step.
+For the installed route, pass exactly one non-empty `--provider CHECKOUT`
+or `--provider=CHECKOUT` after the command and before any `--` separator.
+If a wrapper supplies the checkout, omit the second option. Repeating it
+now exits 2 before looking up either path.
 
 | Command | Root alias and installed route | Effect |
 | --- | --- | --- |

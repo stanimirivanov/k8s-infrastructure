@@ -4,6 +4,8 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from ._options import Once
+
 __all__ = ["ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"]
 
 ACTIONS = (
@@ -35,12 +37,18 @@ RETAINED_ACTIONS = {
 def add_arguments(parser: argparse.ArgumentParser, *, legacy: bool = False) -> None:
     """Use the same action and profile choices for both routes."""
     parser.add_argument("action", choices=ACTIONS)
-    parser.add_argument("--profile", choices=PROFILES, default="pilot")
+    action = "store" if legacy else Once
+    parser.add_argument(
+        "--profile", choices=PROFILES, action=action, default="pilot" if legacy else None
+    )
     if legacy:
         parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--plan-sha256", help=None if legacy else "apply input, ignored in preview")
+    parser.add_argument(
+        "--plan-sha256", action=action, help=None if legacy else "apply input, ignored in preview"
+    )
     parser.add_argument(
         "--expected-cluster-uid",
+        action=action,
         help="Recorded kube-system UID for bootstrap"
         if legacy
         else "bootstrap input, ignored in preview",
@@ -56,7 +64,7 @@ def preview(args: argparse.Namespace) -> int:
     if _retirement_refused(args):
         sys.stdout.write("Retirement of this retained profile requires a separate workflow.\n")
         return 1
-    name, _ = PROFILES[args.profile]
+    name, _ = PROFILES[args.profile or "pilot"]
     sys.stdout.write(
         f"Offline preview {args.action} on {name} using the laptop's default Docker daemon.\n"
     )
