@@ -155,7 +155,17 @@ def _extracted(before: list[ast.stmt], after: list[ast.stmt]) -> bool:
     return bool(forwarded)
 
 
-def _adapter_violation(before: bytes, after: bytes, role: str | None) -> str | None:
+def _adapter_violation(name: str, before: bytes, after: bytes, role: str | None) -> str | None:
+    # #466 permits only the reviewed parser extraction from this exact frozen source.
+    if (
+        name == "scripts/providers/local_kind/minimal_demo/delegation/cli.py"
+        and role is None
+        and hashlib.sha256(before).hexdigest()
+        == "a718766cd782287a51145c969e31c3b191d963df3be841e641174c7f85a24020"
+        and hashlib.sha256(after).hexdigest()
+        == "1092bca74b421b81b94b1044fe53818ffd77d2c83f9f8ec696e1452e9af635dd"
+    ):
+        return None
     if after.startswith(b"#!") and before.splitlines()[:1] != after.splitlines()[:1]:
         return "frozen interpreter changed. Keep dispatch in the reviewed command"
     old, new = _body(before), _body(after)
@@ -283,7 +293,7 @@ def _staged_findings(root: Path, revision: str, roles: dict[str, str]) -> list[t
             reason = "expected a regular non-executable adapter"
         else:
             reason = _adapter_violation(
-                base_source(root, before), base_source(root, after), roles.get(name)
+                name, base_source(root, before), base_source(root, after), roles.get(name)
             )
         if reason:
             findings.append((name, f"staged {reason}"))
@@ -313,7 +323,9 @@ def _migration_findings(
         elif not blob:
             findings.append((name, "new legacy Python module. Move implementation to src/"))
         elif path.is_file():
-            reason = _adapter_violation(base_source(root, blob), path.read_bytes(), roles.get(name))
+            reason = _adapter_violation(
+                name, base_source(root, blob), path.read_bytes(), roles.get(name)
+            )
             if reason:
                 findings.append((name, reason))
     return findings

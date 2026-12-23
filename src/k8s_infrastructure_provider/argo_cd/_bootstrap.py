@@ -1,6 +1,5 @@
 """Install and verify Argo CD on the reviewed local substrate."""
 
-import argparse
 import json
 import sys
 from collections.abc import Callable
@@ -10,6 +9,7 @@ from uuid import UUID
 
 import yaml
 
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..perfeng import compat as local_kind  # noqa: TID252  Use the reviewed state-root checks.
 from ._controllers import Controllers
 from ._selection import Selection
@@ -115,7 +115,7 @@ class Bootstrap(Selection):
 
     def main(self, argv: list[str] | None = None, *, actions: tuple[str, ...]) -> int:
         """Require explicit execution for cluster access."""
-        parser = argparse.ArgumentParser(description=__doc__)
+        parser = CheckoutParser(description=__doc__)
         parser.add_argument("action", choices=actions)
         parser.add_argument("--execute", action="store_true")
         parser.add_argument("--state-root", type=Path, default=self.provider)

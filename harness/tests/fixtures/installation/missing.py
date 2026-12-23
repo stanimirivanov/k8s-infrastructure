@@ -89,6 +89,9 @@ if __name__ == "__main__":
         modules = ("scripts.argocd", "scripts.argocd_status")
     if ".perfeng." in sys.argv[2] or sys.argv[2].endswith("._runner"):
         modules = ("scripts.providers.local_kind.perfeng",)
+    if ".cli._options" in sys.argv[2]:
+        import_module("k8s_infrastructure_provider.cli")
+        modules = ("scripts.minimal_delegation", "scripts.host_admission_cli", "scripts.iac_pilot")
     if ".host_admission." in sys.argv[2]:
         modules = (
             "scripts.host_admission",

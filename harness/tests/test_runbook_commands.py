@@ -4,7 +4,6 @@ import argparse
 import json
 import shlex
 import subprocess
-import sys
 import tomllib
 from collections.abc import Iterator
 from copy import deepcopy
@@ -15,16 +14,12 @@ from unittest.mock import patch
 import pytest
 
 from harness.check_docs import ShellFenceRole, inline_code, runbook_fences, table_rows
+from harness.tests.operator_parsers import MODULES, parser_for
 from src.k8s_infrastructure_provider.cli import main
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = tomllib.loads((ROOT / "harness/manifest.toml").read_text())
 INVENTORY = MANIFEST["inventory"]
-MODULES = {
-    path.removesuffix(".py").replace("/", ".")
-    for path, role in INVENTORY["python"].items()
-    if role == "operational" and path.startswith("scripts/")
-}
 
 
 def commands() -> Iterator[tuple[str, list[str]]]:
@@ -53,22 +48,6 @@ def commands() -> Iterator[tuple[str, list[str]]]:
                     words = words[:-2]
                 args = [value for word in words for value in arrays.get(word, [word])]
                 yield f"{name}:{fence.start_line}", args
-
-
-def parser_for(module: str) -> argparse.ArgumentParser:
-    """Capture the real parser with a fixed help request, never passing docs to main."""
-    assert module in MODULES or module == "harness"
-    entry = import_module("harness.__main__" if module == "harness" else module).main
-    with patch.object(
-        argparse.ArgumentParser, "parse_args", autospec=True, side_effect=SystemExit(0)
-    ) as parse:
-        with pytest.raises(SystemExit):
-            if module == "harness":
-                with patch.object(sys, "argv", ["harness", "--help"]):
-                    entry()
-            else:
-                entry(["--help"])
-    return parse.call_args.args[0]
 
 
 def check_spelling(parser: argparse.ArgumentParser, args: list[str]) -> None:

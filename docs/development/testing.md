@@ -182,6 +182,16 @@ The PR workflow supplies the base SHA.
 | Migration-only implementation | Existing definitions are frozen until extraction. An unregistered implementation may become a file containing only same-name imports of its public definitions from public provider or qualification packages, with or without the checkout `src.` prefix. Put new helpers and decomposition in the package. |
 | New module or reverse dependency | New legacy Python files fail even when import-only. The checkout Import Linter contract forbids dependencies from `src` to `scripts`, including indirect imports. |
 
+For [#466](https://github.com/stanimirivanov/k8s-infrastructure/issues/466)
+the owner approved only the parser extraction in the
+[minimal delegation caller](../../scripts/providers/local_kind/minimal_demo/delegation/cli.py).
+Infrastructure owns the [argument contract](scripts-refactor.md#checkout-command-arguments).
+The exact old and new file hashes admit the switch to
+`cli.delegation_parser` in both staged and working comparisons.
+All other edits stay frozen. Retire this transition after the baseline
+advances and FleetIQ archive replay passes. Roll back the parser and
+caller together and rerun the adapter and delegation tests.
+
 The check compares syntax trees, ignoring formatting, comments and module
 docstrings. It never imports the candidate. A matching import spelling
 does not establish that the symbol exists, that its behavior is equivalent

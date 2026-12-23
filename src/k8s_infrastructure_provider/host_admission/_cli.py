@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from . import _observation as host_observation
 from . import _policy as model
 
@@ -48,7 +49,7 @@ def _report(text: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the historical CLI and withhold private host diagnostics."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CheckoutParser(description=__doc__)
     parser.add_argument("action", choices=("preview", "observe", "host-id"))
     parser.add_argument("--request", type=Path)
     parser.add_argument("--observation", type=Path)

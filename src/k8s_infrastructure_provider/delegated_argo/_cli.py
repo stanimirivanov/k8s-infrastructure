@@ -13,6 +13,7 @@ from urllib.error import URLError
 
 import yaml
 
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..isolated import Target, compat  # noqa: TID252  Use the selected archive.
 from ._delegation import Delegation, load_delegation
 from ._operations import Authority
@@ -25,7 +26,7 @@ def _emit(message: str) -> None:
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CheckoutParser(description=__doc__)
     parser.add_argument(
         "action", choices=("asset-check", "apply", "health", "handoff", "remove", "qualify")
     )
@@ -36,7 +37,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--https-port", type=int)
     parser.add_argument("--delegation", type=Path)
     parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--confirm-remove")
+    parser.add_confirmation("--confirm-remove", "remove")
     return parser.parse_args(argv)
 
 

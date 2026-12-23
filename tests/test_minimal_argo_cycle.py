@@ -63,10 +63,15 @@ class MeasuredArgoCycleTests(unittest.TestCase):
         self.addCleanup(staged.doCleanups)
         staged.setUp()
         args, original = staged.cycle_args()
+        with self.assertRaises(SystemExit) as duplicate, contextlib.redirect_stderr(io.StringIO()):
+            staged.invoke_cycle([*args, "--https-port", "18444"])
+        self.assertEqual(duplicate.exception.code, 2)
+        changed_port = args.copy()
+        changed_port[args.index("--https-port") + 1] = "18444"
         for changed in (
             args[:-2],
             args + ["--approval-seconds", "1"],
-            args + ["--https-port", "18444"],
+            changed_port,
             args[:-1] + [str(self.root / "wrong.json")],
         ):
             self.assertEqual(staged.invoke_cycle(changed)[0], 1)

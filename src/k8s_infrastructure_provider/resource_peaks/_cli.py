@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from .. import runtime as failure  # noqa: TID252  Use the selected archive.
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..host_admission import compat as admission  # noqa: TID252  Use the selected archive.
 from ..isolated import Target  # noqa: TID252  Use the selected archive.
 from ..isolated import compat as isolated  # noqa: TID252  Use the selected archive.
@@ -91,7 +92,7 @@ def preparation_account(  # noqa: PLR0913  Argo reserves extra bytes against thi
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CheckoutParser(description=__doc__)
     parser.add_argument("action", choices=("collect",))
     parser.add_argument("--consumer", required=True)
     parser.add_argument("--docker-context", required=True)

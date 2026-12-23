@@ -49,7 +49,8 @@ def check_cli(environment: Path, reviewed: Path, caller: Path) -> None:
         assert expected[0] == int(args[0] == "plan-destroy"), expected
         assert run(command, "preview", *args) == run(*module, "preview", *args) == expected
     repeated = ["observe", "--profile=retained-434", "--profile", "pilot"]
-    assert run(*legacy, *repeated) == run(*legacy, "observe")
+    status, output, error = run(*legacy, *repeated)
+    assert status == 2 and not output and b"only once" in error
     for args in (
         ["preview", *repeated],
         ["plan", "--provider=one", "fixture/sandbox", "env", "--provider", "two"],

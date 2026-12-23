@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..isolated import Target  # noqa: TID252  Use the selected archive.
 from ._operations import Transition
 from ._review import PREDECESSOR, SUCCESSOR, SUCCESSORS
@@ -22,6 +23,7 @@ class Command:
     """Parse the original command and bind the selected transition."""
 
     transition: Transition
+    parser = CheckoutParser
     SUCCESSORS = SUCCESSORS
     SUCCESSOR = SUCCESSOR
 
@@ -42,13 +44,13 @@ class Command:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Preview or run one explicitly selected retained transition."""
-        parser = argparse.ArgumentParser(description=_DESCRIPTION)
+        parser = CheckoutParser(description=_DESCRIPTION)
         parser.add_argument("action", choices=("preview", "inspect", "apply", "recover"))
         parser.add_argument("--successor-profile", choices=SUCCESSORS, default=SUCCESSOR)
         self.add_target(parser)
         parser.add_argument("--request", type=Path)
         parser.add_argument("--execute", action="store_true")
-        parser.add_argument("--confirm-quiesced")
+        parser.add_confirmation("--confirm-quiesced", "apply", "recover")
         args = parser.parse_args(argv)
         try:
             target = self.target(args)

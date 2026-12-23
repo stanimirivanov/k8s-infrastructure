@@ -4,7 +4,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from ._options import Once
+from ._options import CheckoutParser, Once
 
 __all__ = ["ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"]
 
@@ -37,18 +37,17 @@ RETAINED_ACTIONS = {
 def add_arguments(parser: argparse.ArgumentParser, *, legacy: bool = False) -> None:
     """Use the same action and profile choices for both routes."""
     parser.add_argument("action", choices=ACTIONS)
-    action = "store" if legacy else Once
     parser.add_argument(
-        "--profile", choices=PROFILES, action=action, default="pilot" if legacy else None
+        "--profile", choices=PROFILES, action=Once, default="pilot" if legacy else None
     )
     if legacy:
         parser.add_argument("--execute", action="store_true")
     parser.add_argument(
-        "--plan-sha256", action=action, help=None if legacy else "apply input, ignored in preview"
+        "--plan-sha256", action=Once, help=None if legacy else "apply input, ignored in preview"
     )
     parser.add_argument(
         "--expected-cluster-uid",
-        action=action,
+        action=Once,
         help="Recorded kube-system UID for bootstrap"
         if legacy
         else "bootstrap input, ignored in preview",
@@ -73,7 +72,7 @@ def preview(args: argparse.Namespace) -> int:
 
 def parse_legacy(argv: Sequence[str] | None) -> argparse.Namespace | int:
     """Return a completed status or the explicit request for checkout execution."""
-    parser = argparse.ArgumentParser(
+    parser = CheckoutParser(
         description="Plan and provision registered local kind targets on the laptop's Docker daemon."
     )
     add_arguments(parser, legacy=True)

@@ -1,6 +1,5 @@
 """Operate the reviewed local-kind substrate profile."""
 
-import argparse
 import json
 import sys
 from collections.abc import Callable
@@ -11,6 +10,7 @@ from typing import Any
 import yaml
 
 from .. import LocalKind  # noqa: TID252  Use the selected archive's own provider.
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ._policy import check_nodes, kubeconfig, load_profile, normalize_state_root
 
 
@@ -175,10 +175,10 @@ class Lifecycle(_Selection):
 
     def main(self, argv: list[str] | None = None, *, actions: tuple[str, ...]) -> int:
         """Preview or execute the requested lifecycle action."""
-        parser = argparse.ArgumentParser(description=__doc__)
+        parser = CheckoutParser(description=__doc__)
         parser.add_argument("action", choices=actions)
         parser.add_argument("--execute", action="store_true")
-        parser.add_argument("--confirm-delete")
+        parser.add_confirmation("--confirm-delete", "down")
         parser.add_argument("--state-root", type=Path, default=self.provider)
         args = parser.parse_args(argv)
         try:

@@ -1,6 +1,5 @@
 """Explicit, ownership-checked allocatable reconciliation for isolated kind nodes."""
 
-import argparse
 import json
 import sys
 from collections.abc import Callable
@@ -9,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..isolated import Target, compat  # noqa: TID252  Use the selected archive.
 from ._repair import Document, Repair
 
@@ -23,7 +23,7 @@ class Command:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Preview capacity actions unless execution is explicit."""
-        parser = argparse.ArgumentParser(description=__doc__)
+        parser = CheckoutParser(description=__doc__)
         parser.add_argument("action", choices=("apply", "health", "qualify"))
         parser.add_argument("--consumer", required=True)
         parser.add_argument("--profile", required=True, choices=compat.PROFILES)

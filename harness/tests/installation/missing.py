@@ -124,6 +124,7 @@ MISSING_SOURCES = (
     "src/k8s_infrastructure_provider/host_admission/_request.py",
     "src/k8s_infrastructure_provider/host_admission/_observation.py",
     "src/k8s_infrastructure_provider/host_admission/_cli.py",
+    "src/k8s_infrastructure_provider/cli/_options.py",
     "src/k8s_infrastructure_provider/host_admission/_compat.py",
     "src/k8s_infrastructure_provider/argo_workflows/_namespace.py",
     "src/k8s_infrastructure_provider/argo_workflows/_operator.py",
