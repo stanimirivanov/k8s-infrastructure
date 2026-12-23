@@ -181,7 +181,33 @@ class ProviderTests(unittest.TestCase):
                     self.assertEqual(provider.main([action, *args]), 1)
                     self.assertEqual(
                         output.getvalue(),
-                        "Consumer lifecycle refused or incomplete; inspect selected target and retained private state.\n",
+                        "Consumer lifecycle: Invalid ownership JSON; inspect the original private owner and configuration\n",
                     )
                     self.assertEqual(owner.read_text(), "invalid private fixture")
             external.assert_not_called()
+
+
+class OwnerTests(unittest.TestCase):
+    def test_only_unambiguous_owner_bytes_reach_configuration(self):
+        raw = (
+            b'{"profile":"fixture","nonce":"00000000-0000-4000-8000-000000000001",'
+            b'"endpoint":"fixture","phase":"ready","nodeIds":{"node":"a"},"incarnation":null}'
+        )
+        read = Mock()
+        files = isolated.OwnerFiles(Path, read, {"profile": "fixture"}, {"kind": "fixture"})
+        read.side_effect = [raw, b"kind: fixture"]
+        self.assertEqual(files.load()["phase"], "ready")
+        for data in (
+            raw.replace(b'"phase"', b'"phase":"partial","phase"'),
+            raw.replace(b'"phase"', b'"phase":"ready","phase"'),
+            raw.replace(b'"node"', rb'"\u006eode":"b","node"'),
+            raw.replace(b'"incarnation"', b'"incarnation":"private-marker","incarnation"'),
+            b'{"private-marker":',
+            b"\xff",
+            b"[" * 2000 + b"]" * 2000,
+        ):
+            read.reset_mock()
+            read.side_effect = [data, b"kind: fixture"]
+            with self.assertRaisesRegex(ValueError, "inspect the original private owner"):
+                files.load()
+            read.assert_called_once_with(Path("owner.json"), 16384)

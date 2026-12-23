@@ -183,3 +183,18 @@ def test_resume_checks_owner_after_inventory_before_first_apply(target: Target, 
         network.resume(target)
     assert all("get" in call.args[1] for call in network.kube.call_args_list)
     assert state.load(target) == record
+
+
+def test_resume_refuses_ambiguous_owner_on_reread(target: Target, network) -> None:
+    path = target.path("owner.json")
+    data = path.read_bytes().replace(b'"phase"', b'"phase":"deleting","phase"')
+
+    def change_owner():
+        path.write_bytes(data)
+        return ()
+
+    network.assets.download.side_effect = change_owner
+    with pytest.raises(ValueError, match="inspect"):
+        network.resume(target)
+    assert all("get" in call.args[1] for call in network.kube.call_args_list)
+    assert path.read_bytes() == data

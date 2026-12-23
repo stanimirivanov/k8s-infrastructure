@@ -115,6 +115,26 @@ class RemovalTests(unittest.TestCase):
         self.assertFalse(any("rm" in c.args[1] for c in self.command.call_args_list))
         self.incarnation.assert_not_called()
 
+    def test_ambiguous_deletion_cannot_resume_at_any_cleanup_boundary(self):
+        valid = self.owner.read_bytes()
+        for suffix in (None, "kubeconfig", "kind.yaml"):
+            if suffix:
+                self.interrupt(suffix)
+            self.endpoint.reset_mock()
+            self.clusters.reset_mock()
+            self.owner.write_bytes(valid.replace(b'"phase"', b'"phase":"ready","phase"'))
+            before = {p: (p.stat().st_mode, p.read_bytes()) for p in self.owner.parent.iterdir()}
+            code, output = self.cli()
+            self.assertEqual(code, 1)
+            self.assertIn("inspect", output)
+            self.assertEqual(
+                {p: (p.stat().st_mode, p.read_bytes()) for p in self.owner.parent.iterdir()}, before
+            )
+            self.endpoint.assert_not_called()
+            self.command.assert_not_called()
+            self.clusters.assert_not_called()
+            self.owner.write_bytes(valid)
+
     def test_only_confirmed_deleting_owner_can_finish_without_configuration(self):
         self.interrupt("kind.yaml")
         with self.assertRaises(FileNotFoundError):

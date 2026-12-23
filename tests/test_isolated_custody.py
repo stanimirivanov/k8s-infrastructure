@@ -161,3 +161,23 @@ def test_self_referencing_link_gets_safe_repair_hint(tmp_path):
     lock.symlink_to(lock)
     with pytest.raises(ValueError, match="0600"):
         state.load(target)
+
+
+@pytest.mark.parametrize(("suffix", "limit"), [("owner.json", 16384), ("kind.yaml", 65536)])
+def test_legacy_bytes_remain_readable_only_within_private_limits(tmp_path, suffix, limit):
+    target = Target("sandbox", "default", tmp_path)
+    expected = state.reserve(target, ENDPOINT)
+    path = target.path(suffix)
+    original = path.read_bytes()
+    if suffix == "owner.json":
+        path.write_bytes(original.decode().encode("utf-16"))
+        assert state.load(target) == expected
+    for size in (limit - 1, limit, limit + 1):
+        data = original.ljust(size, b" ")
+        path.write_bytes(data)
+        if size > limit:
+            with pytest.raises(ValueError, match="bounded"):
+                state.load(target)
+        else:
+            assert state.load(target) == expected
+        assert path.read_bytes() == data

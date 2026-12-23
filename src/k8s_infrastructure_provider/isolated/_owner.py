@@ -1,6 +1,5 @@
 """Read the isolated kind ownership record and its companion configuration."""
 
-import json
 import re
 import uuid
 from collections.abc import Callable
@@ -9,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from .. import records  # noqa: TID252  Use the selected archive decoder.
 
 
 @dataclass(frozen=True)
@@ -23,12 +24,26 @@ class OwnerFiles:
     fields = frozenset({"nonce", "endpoint", "phase", "nodeIds", "incarnation"})
     phases = frozenset({"creating", "provisioned", "ready", "partial", "deleting"})
 
+    maximum = 16384
+
+    @staticmethod
+    def decode(source: bytes | str) -> dict[str, Any]:
+        """Require one unambiguous owner object before interpreting lifecycle or transition data."""
+        try:
+            record = records.decode_json(source)
+        except (ValueError, RecursionError):
+            raise ValueError(
+                "Invalid ownership JSON; inspect the original private owner and configuration"
+            ) from None
+        if not isinstance(record, dict):
+            raise ValueError("Expected ownership object; inspect the original private owner")
+        return record
+
     def load(self, *, final_cleanup: bool = False) -> dict[str, Any]:
         """Only a deleting owner can outlive both credentials and configuration."""
-        record = json.loads(self.read(self.path("owner.json"), 16384))
+        record = self.decode(self.read(self.path("owner.json"), self.maximum))
         if (
-            not isinstance(record, dict)
-            or set(record) != set(self.identity) | self.fields
+            set(record) != set(self.identity) | self.fields
             or any(record.get(key) != value for key, value in self.identity.items())
             or not isinstance(record.get("phase"), str)
             or record["phase"] not in self.phases

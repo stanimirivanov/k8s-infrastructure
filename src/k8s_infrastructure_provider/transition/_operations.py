@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..capacity import Repair, policy  # noqa: TID252  Use the selected archive.
-from ..isolated import Runtime, Target  # noqa: TID252  Use the selected archive.
+from ..isolated import OwnerFiles, Runtime, Target  # noqa: TID252  Use the selected archive.
 from ._files import NodeFiles
 from ._journal import Journal
 from ._review import (
@@ -173,6 +173,8 @@ class Transition:
     ) -> tuple[bytes, Document, Document]:
         """Verify the exact reviewed identities for transition recovery."""
         successor = self.review.request_successor(target, request)
+        current = self.store.read(target.path("owner.json"), OwnerFiles.maximum)
+        record = self._owner(target, current, journal)
         self.runtime.prerequisites(successor, creating=True)
         source = self.capacity.lifecycle.source_identity(target)
         if (
@@ -180,8 +182,6 @@ class Transition:
             or source.get("providerDirty") is not False
         ):
             raise ValueError("Transition requires the exact reviewed clean provider Git revision")
-        current = self.store.read(target.path("owner.json"), 16384)
-        record = self._owner(target, current, journal)
         if (
             self.runtime.engine(target) != record["endpoint"]
             or target.name not in self.runtime.clusters(target)
@@ -470,6 +470,9 @@ class Transition:
             return self._inspect(target, request)
         if action not in {"apply", "recover"}:
             raise ValueError("Unknown transition operation")
+        if action == "apply" and not self.store.exists(target.path("transition.json")):
+            # Refuse invalid evidence before creating the durable lock. Bind again under lock.
+            self.capacity.lifecycle.state.load(target)
         with (
             target.mutation(),
             self.store.locked(target, create=action == "apply", fresh=after_effect is not None),
@@ -490,9 +493,10 @@ class Transition:
             )
 
     def _owner(self, target: Target, current: bytes, journal: Document | None) -> Document:
+        result = OwnerFiles.decode(current)
         if journal is None:
             record = self.capacity.lifecycle.state.load(target)
-            if json.loads(current) != record or record["phase"] != "ready":
+            if result != record or record["phase"] != "ready":
                 raise ValueError("Transition requires the retained ready predecessor owner")
             return record
         allowed = set()
@@ -507,7 +511,6 @@ class Transition:
             or digest(self.store.read(target.path("kubeconfig"))) != journal["kubeconfigHash"]
         ):
             raise ValueError("Retained configuration/access bytes changed")
-        result: Document = json.loads(current)
         return result
 
     def _enlarge(

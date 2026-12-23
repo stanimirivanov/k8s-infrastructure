@@ -7,7 +7,7 @@ import os
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -524,6 +524,53 @@ class ConsumerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lifecycle.health(self.target)
         mocks["command"].assert_not_called()
+
+    def test_bad_owner_stops_execution_before_discovery_or_reservation(self):
+        self.reserve_ready()
+        path = self.target.path("owner.json")
+        valid = path.read_bytes()
+        args = [
+            "--profile",
+            self.target.profile,
+            "--consumer",
+            self.target.consumer,
+            "--docker-context",
+            self.target.docker_context,
+            "--state-root",
+            str(self.root),
+            "--execute",
+        ]
+
+        def snapshot():
+            return {
+                p: (p.stat().st_mode, p.stat().st_ino, p.read_bytes() if p.is_file() else None)
+                for p in self.root.rglob("*")
+            }
+
+        for data in (
+            valid.replace(b'"phase"', b'"phase":"private-marker","phase"'),
+            b'{"private-marker":',
+            b"\xff",
+            b"[" * 2000 + b"]" * 2000,
+        ):
+            path.write_bytes(data)
+            before = snapshot()
+            for action in ("ensure", "up", "health", "handoff"):
+                with (
+                    self.subTest(action=action),
+                    patch.object(runtime, "prerequisites", side_effect=AssertionError("discovery")),
+                    patch.object(runtime, "command", side_effect=AssertionError("command")),
+                    patch.object(state, "reserve", side_effect=AssertionError("reservation")),
+                    redirect_stdout(io.StringIO()) as out,
+                    redirect_stderr(io.StringIO()) as err,
+                ):
+                    self.assertEqual(main([action, *args]), 1)
+                    self.assertEqual(err.getvalue(), "")
+                    self.assertIn("inspect", out.getvalue())
+                    self.assertLess(len(out.getvalue()), 160)
+                    self.assertNotIn("private-marker", out.getvalue())
+                    self.assertNotIn(str(self.root), out.getvalue())
+                    self.assertEqual(snapshot(), before)
 
     def test_ensure_reuses_only_a_complete_healthy_identity(self):
         self.reserve_ready()

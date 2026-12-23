@@ -346,6 +346,10 @@ is retained. This is not the cleanup path for retained application data.
 
 Inspect the original private owner record before choosing a recovery action.
 Keep the same profile, context, state root and listener. Never edit the phase.
+If the JSON is malformed or repeats a field, stop even if the values agree.
+Preserve all remaining files and their permissions. Inspect the original
+private identity and kind configuration with Operations before retrying.
+Never rewrite the record, pick a value or recreate the target to clear a refusal.
 
 | Recorded phase | Permitted next step |
 | --- | --- |
