@@ -99,3 +99,29 @@ def test_shared_receipt(tmp_path: Path) -> None:
         registered.write_receipt(receipt, b"{}")
     assert receipt.samefile(alias)
     assert receipt.read_bytes() == prior
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"privateName":"hidden","privateName":"hidden"}',
+        b'{"owner":{"id":1,"id":2}}',
+        rb'{"rows":[{"id":1,"\u0069d":2}]}',
+        b'{"privateName":"hidden"',
+        b"[]",
+    ],
+)
+def test_invalid_receipt_stays_private_and_unchanged(tmp_path: Path, raw: bytes) -> None:
+    receipt = tmp_path / "receipt.json"
+    registered.write_receipt(receipt, raw)
+    with pytest.raises(registered.Refusal, match=r"^Expected one JSON object with unique names\.$"):
+        registered.read_receipt(receipt)
+    assert receipt.read_bytes() == raw
+
+
+def test_receipt_names_are_local_to_each_object(tmp_path: Path) -> None:
+    receipt = tmp_path / "receipt.json"
+    raw = b'\xef\xbb\xbf {"rows":[{"id":1},{"id":2}]}\n'
+    registered.write_receipt(receipt, raw)
+    assert registered.read_receipt(receipt) == {"rows": [{"id": 1}, {"id": 2}]}
+    assert receipt.read_bytes() == raw

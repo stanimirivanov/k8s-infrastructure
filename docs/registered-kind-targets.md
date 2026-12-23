@@ -1041,6 +1041,13 @@ remain separate.
 
 ## Recover a stopped operation
 
+Each JSON object in a declaration or private receipt must have unique
+field names. Repeating a name even with the same value or a different
+JSON escape spelling makes the input ambiguous. If an older input fails
+this check, stop. Preserve the original bytes privately and inspect them
+against the approved source and revision with the owner before any further
+operation. Do not edit, normalize, regenerate or delete the evidence.
+
 - For a busy lock, wait for the holder to exit. Inspect the running operation
   before retrying. The lock files persist between operations.
 - For a dirty environment checkout or unavailable pin, restore the reviewed

@@ -118,3 +118,5 @@ def invalid_declarations(examples):
     yield "[ ]", "$"
     yield "", "$"
     yield '{"not-closed":', "$"
+    yield '{"profile":"other",' + json.dumps(baseline)[1:], "$"
+    yield json.dumps(recovery).replace('"audit": {', r'"audit": {"\u006eamespace":"other",'), "$"

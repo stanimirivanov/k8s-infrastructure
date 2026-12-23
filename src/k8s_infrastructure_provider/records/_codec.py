@@ -4,6 +4,19 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import Any
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Repeated JSON object name.")
+    return result
+
+
+def decode_json(source: str | bytes) -> Any:
+    """Decode JSON, raising ValueError for repeated names in any object."""
+    return json.loads(source, object_pairs_hook=_unique)
 
 
 def encoded(value: object) -> bytes:

@@ -52,7 +52,13 @@ def read_receipt(path: Path) -> dict[str, Any]:
         data = stream.read(limit + 1)
         if len(data) > limit:
             raise Refusal("Private record exceeds 64 MiB.")
-        return mapping(data)
+    try:
+        value = records.decode_json(data)
+    except (ValueError, RecursionError):
+        value = None
+    if not isinstance(value, dict):
+        raise Refusal("Expected one JSON object with unique names.")
+    return value
 
 
 def sync_directory(path: Path) -> None:

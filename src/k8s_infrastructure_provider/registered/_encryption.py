@@ -1,11 +1,11 @@
 """Supply native OpenTofu encryption by reference and qualify only the outer envelope."""
 
 import base64
-import json
 import re
 import secrets
 from pathlib import Path
 
+from .. import records  # noqa: TID252  Use the selected provider archive.
 from ._files import Refusal, occupied, private, write_receipt
 from ._plan_policy import require
 from ._plans import Selection
@@ -36,18 +36,11 @@ def encryption(selection: Selection, *, create: bool = False) -> str:
     )
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError
-    return result
-
-
 def envelope(file: Path) -> None:
     """Reject plaintext and unqualified v0 fields before native decryption."""
     private(file)
     try:
-        data = json.loads(file.read_bytes(), object_pairs_hook=_unique)
+        data = records.decode_json(file.read_bytes())
         key = "key_provider.pbkdf2.destroy"
         if (
             isinstance(data, dict)
