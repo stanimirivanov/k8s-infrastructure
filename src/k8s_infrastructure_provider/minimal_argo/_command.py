@@ -14,6 +14,7 @@ from typing import Any
 import yaml
 
 from .. import resource_peaks, runtime  # noqa: TID252  Use the selected archive.
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..delegated_argo import load_delegation  # noqa: TID252  Use the selected archive.
 from ..isolated import Target  # noqa: TID252  Use the selected archive.
 from ..isolated import compat as isolated  # noqa: TID252  Use the selected archive.
@@ -58,7 +59,7 @@ class Command:
         return 1
 
     def _parse(self, argv: list[str] | None) -> argparse.Namespace:
-        parser = argparse.ArgumentParser(description=__doc__)
+        parser = CheckoutParser(description=__doc__)
         parser.add_argument("action", choices=ACTIONS)
         parser.add_argument("--consumer", required=True)
         parser.add_argument("--docker-context", required=True)

@@ -463,6 +463,7 @@ time.time = lambda: 1001
         for folder in (
             Path("scripts"),
             package / "host_admission",
+            package / "cli",
             package / "runtime",
             package / "records",
         ):

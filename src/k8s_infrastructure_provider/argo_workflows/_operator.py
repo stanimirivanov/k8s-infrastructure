@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from dataclasses import dataclass
@@ -12,6 +11,7 @@ from typing import Any, Protocol
 import yaml
 
 from .. import assets  # noqa: TID252  Use the selected provider's shared transport.
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ._namespace import ADDON, NAMESPACE, declared, namespace_command, validate_live_namespace
 from ._plan import Plan, plan
 
@@ -112,7 +112,7 @@ class Workflows:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Validate, verify the upstream asset, preview or explicitly execute."""
-        parser = argparse.ArgumentParser(description=__doc__)
+        parser = CheckoutParser(description=__doc__)
         parser.add_argument("action", choices=("validate", "asset-check", "bootstrap", "health"))
         parser.add_argument("--execute", action="store_true")
         parser.add_argument("--state-root", type=Path, default=self.provider)

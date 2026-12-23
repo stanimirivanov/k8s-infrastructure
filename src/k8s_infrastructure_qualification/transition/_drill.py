@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from dataclasses import dataclass
@@ -110,7 +109,7 @@ class Drill:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Preview or stop one explicitly selected disposable transition."""
-        parser = argparse.ArgumentParser(description=_DESCRIPTION)
+        parser = self.command.parser(description=_DESCRIPTION)
         parser.add_argument("action", choices=("preview", "interrupt"))
         self.command.add_target(parser)
         parser.add_argument(
@@ -118,7 +117,7 @@ class Drill:
         )
         parser.add_argument("--checkpoint", choices=CHECKPOINTS, required=True)
         parser.add_argument("--request", type=Path)
-        parser.add_argument("--confirm-quiesced")
+        parser.add_confirmation("--confirm-quiesced", "interrupt")
         parser.add_argument("--execute", action="store_true")
         args = parser.parse_args(argv)
         try:

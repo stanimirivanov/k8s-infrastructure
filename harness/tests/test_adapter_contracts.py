@@ -7,6 +7,19 @@ from harness.tests.checkout import HarnessCheckout
 
 
 class AdapterContractTests(HarnessCheckout):
+    def test_delegation_extraction_does_not_unfreeze_the_caller(self) -> None:
+        path = self.checkout / "scripts/providers/local_kind/minimal_demo/delegation/cli.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("def main(argv): return operate(argv)\n")
+        self.commit_fixture()
+        path.write_text("def main(argv): return retry(argv)\n")
+        subprocess.run(["git", "add", str(path)], cwd=self.checkout, check=True, timeout=5)
+        path.write_text("def main(argv): return other(argv)\n")
+        result = self.harness("check", "script-sprawl")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("cli.py: staged frozen migration implementation", result.stderr)
+        self.assertIn("cli.py: frozen migration implementation", result.stderr)
+
     def test_adapter_refuses_policy_hidden_inside_a_reviewed_function(self) -> None:
         legacy = self.checkout / "scripts/library.py"
         legacy.write_text("def existing(value): return value\n")

@@ -69,7 +69,8 @@ Use `--execute` exactly once for disposable staging and nowhere else.
 The top-level `preview` shares the action and profile choices of the
 [rehearsal](docs/kind-iac-rehearsal.md) parser with `python -m scripts.iac_pilot`.
 It never observes the host, reads stdin, creates a plan or runs tools.
-It refuses `--execute` and retained destroy previews. Compatibility inputs
+For checkout scripts, use [full option names once](docs/development/scripts-refactor.md#checkout-command-arguments).
+Installed preview refuses `--execute` and retained destroy previews. Compatibility inputs
 `--plan-sha256` and `--expected-cluster-uid` have no effect in preview.
 
 For a retained profile change, follow the [reviewed transition](docs/retained-profile-transition.md).

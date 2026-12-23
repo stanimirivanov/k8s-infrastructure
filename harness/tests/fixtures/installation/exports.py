@@ -366,7 +366,7 @@ if __name__ == "__main__":
         path = Path(directory) / "receipt.json"
         registered.write_receipt(path, b'{"approved":false}\n')
         assert registered.read_receipt(path) == {"approved": False}
-    check_exports(cli, {"main", "rehearsal"})
+    check_exports(cli, {"CheckoutParser", "delegation_parser", "main", "rehearsal"})
     check_exports(cli.rehearsal, {"ACTIONS", "PROFILES", "RETAINED_ACTIONS", "parse_legacy"})
     check_exports(
         provider,

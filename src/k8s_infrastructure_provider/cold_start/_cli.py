@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .. import runtime as failure  # noqa: TID252  Use the selected archive.
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..isolated import Target  # noqa: TID252  Use the selected archive.
 from ..isolated import compat as isolated  # noqa: TID252  Use the selected archive.
 from ._bootstrap import Bootstrap
@@ -120,7 +121,7 @@ class Command:
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CheckoutParser(description=__doc__)
     parser.add_argument(
         "action",
         choices=("create", "qualify", "down", "source-digest", "prepare", "stage-images"),
@@ -131,7 +132,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--https-port", type=int)
     parser.add_argument("--request", type=Path)
     parser.add_argument("--host-id")
-    parser.add_argument("--confirm-delete")
+    parser.add_confirmation("--confirm-delete", "down")
     parser.add_argument("--selection", type=Path, action="append")
     parser.add_argument("--provider-checkout", type=Path, action="append")
     parser.add_argument("--phase", choices=("network", "database", "delegation", "argo"))

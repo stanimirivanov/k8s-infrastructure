@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -15,6 +14,8 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from threading import Event
+
+from src.k8s_infrastructure_provider.cli import delegation_parser
 
 from ..... import bootstrap_failure as failure
 from .....capabilities.database import assets as database_assets
@@ -1824,18 +1825,7 @@ def registered_main() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("configure", "health", "qualify", "job", "withdraw"))
-    parser.add_argument("--consumer", required=True)
-    parser.add_argument("--docker-context")
-    parser.add_argument("--state-root", type=Path)
-    parser.add_argument("--https-port", type=int)
-    parser.add_argument("--registered-cluster", help="render for the exact kind-baseline name")
-    parser.add_argument("--operation", type=Path)
-    parser.add_argument("--request", type=Path)
-    parser.add_argument("--host-id")
-    parser.add_argument("--confirm-target")
-    parser.add_argument("--execute", action="store_true")
+    parser = delegation_parser(__doc__)
     args = parser.parse_args(argv)
     try:
         target: DelegationTarget

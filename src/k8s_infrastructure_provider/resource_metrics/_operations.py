@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 from collections.abc import Callable
@@ -14,6 +13,7 @@ from uuid import UUID
 
 import yaml
 
+from ..cli import CheckoutParser  # noqa: TID252  Use the selected checkout.
 from ..perfeng import compat as local_kind  # noqa: TID252  Selected profile checks.
 from . import _certificates as metrics_certificates
 from ._serving import Kind, Serving, report
@@ -306,7 +306,7 @@ class Metrics:
 
     def main(self, argv: list[str] | None = None) -> int:
         """Preview offline or execute the explicitly selected operation."""
-        parser = argparse.ArgumentParser(description=_DESCRIPTION)
+        parser = CheckoutParser(description=_DESCRIPTION)
         parser.add_argument(
             "action", choices=["enable-serving", "inspect", "approve", "serving-tls", "health"]
         )
@@ -314,7 +314,7 @@ class Metrics:
         parser.add_argument("--namespace", default="monitoring")
         parser.add_argument("--request")
         parser.add_argument("--node")
-        parser.add_argument("--confirm")
+        parser.add_confirmation("--confirm", "enable-serving", "approve", "serving-tls")
         parser.add_argument("--execute", action="store_true")
         args = parser.parse_args(argv)
         if not args.execute:

@@ -22,6 +22,53 @@ replay and `sh example` only for inert illustrations. Review active and
 archived blocks in order, including language and role. Prose edits leave
 their digest unchanged.
 
+### Checkout command arguments
+
+Use the full option name, once, as `--name VALUE` or `--name=VALUE`.
+Supply non-empty values. Each route below takes one action and at most
+one bare `--execute`. It grants no confirmation by itself. A confirmation
+for another action, an abbreviated name or a repeated singleton now
+exits 2 before dispatch, even if both values match. Remove duplicated
+wrapper arguments and check the target before retrying. Keep the existing
+action-specific checks for required inputs, matching identities and receipts.
+Asset checks may transfer bytes even without execution. See each runbook
+before invoking a command.
+
+Each row names a `scripts.` module. **Target** expands to `--consumer`,
+`--docker-context`, `--state-root` and `--https-port`. The table lists
+accepted names across actions, not a set of required inputs. There are no
+long-option aliases. Only `-h` and `--help` are equivalent.
+
+| Module | Value options besides confirmation | Additional confirmation on execution |
+| --- | --- | --- |
+| `argocd` | `--state-root`, `--expected-cluster-uid` | No confirmation flag. Bootstrap checks the approved UID when supplied. |
+| `consumer_capacity` | Target, `--profile` | None |
+| `consumer_transition` | Target, `--successor-profile`, `--request` | apply and recover require `--confirm-quiesced` with the cluster name |
+| `consumer_transition_drill` | Target, `--successor-profile`, `--checkpoint`, `--request` | interrupt requires `--confirm-quiesced` with the cluster name |
+| `delegated_argo` | Target, `--profile`, `--delegation` | remove requires `--confirm-remove <cluster>/argo` |
+| `host_admission_cli` | `--request`, `--observation`, `--host-id` | None |
+| `iac_pilot` | `--profile`, `--plan-sha256`, `--expected-cluster-uid` | Preserve saved plan and UID checks. The default profile remains pilot. |
+| `local_kind` | `--state-root` | down requires `--confirm-delete perfeng-local` |
+| `minimal_argo` | Target, `--delegation`, `--timeout-seconds`, `--request`, `--host-id`, `--peak-receipt`, `--staging-receipt`, `--cycle-digest`, `--duration-seconds`, `--interval-seconds`, `--approval-seconds` | All live actions require `--confirm-target` with the cluster name |
+| `minimal_bootstrap` | Target, `--request`, `--host-id`, `--selection`, `--provider-checkout`, `--phase`, `--inventory`, `--inventory-digest` | down requires `--confirm-delete` with the cluster name |
+| `minimal_delegation` | Target, `--registered-cluster`, `--operation`, `--request`, `--host-id` | configure, health, qualify and withdraw on owned targets require `--confirm-target` with the cluster name. Job rendering stays offline. |
+| `resource_metrics` | `--state-root`, `--namespace`, `--request`, `--node` | enable-serving, approve and serving-tls require `--confirm perfeng-local` |
+| `resource_peaks` | Target, `--request`, `--host-id`, `--duration-seconds`, `--interval-seconds`, `--receipt` | collect requires `--confirm-target` with the cluster name |
+| `workflows` | `--state-root` | None |
+
+Only the two preparation inputs `--selection` and `--provider-checkout`
+accumulate in order. Preparation still requires exactly one of each and
+returns its existing configuration refusal for duplicates. The historical
+rehearsal keeps its execution Namespace. Its parser now refuses repeated
+profiles just as installed preview does. [Fixed fixtures](../../harness/tests/test_checkout_arguments.py)
+exercise the production parsers independently of Markdown.
+
+Before updating a wrapper, check [pinned callers](../../harness/manifest.toml).
+Perfeng at provider `59b1754` uses local kind, Argo CD and metrics.
+FleetIQ uses delegated Argo at `41c558a` and minimal delegation at
+`db9f01b`. Keep those archives intact. Apply the spelling changes only
+when adopting a newer provider and replay the selected archive first.
+
 ### Generate caller evidence
 
 Run `uv run --locked --offline --no-sync python -m harness adapters` in a

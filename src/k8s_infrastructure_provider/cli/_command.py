@@ -8,8 +8,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from ..capacity import policy  # noqa: TID252  Compose installed profile policy.
-from ..isolated import preview_disposable  # noqa: TID252  Use the public operation.
 from . import _rehearsal
 from ._options import Once
 
@@ -129,6 +127,9 @@ def _disposable(
         else:
             if args.checkout is not None:
                 parser.error("Preview takes only the selection file")
+            from ..capacity import policy  # noqa: TID252  Compose installed profile policy.
+            from ..isolated import preview_disposable  # noqa: TID252  Use the public operation.
+
             result = preview_disposable(args.selection, policy)
     except ValueError as error:
         sys.stderr.write(f"{error}\n")
