@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
+from .. import records  # noqa: TID252  Use the selected provider archive.
+
 if TYPE_CHECKING:
     from jsonschema.exceptions import ValidationError
 
@@ -90,9 +92,9 @@ def validate_declaration(source: bytes, *, schema: Path) -> bytes:
         ) from None
 
     try:
-        declaration = json.loads(source.decode("utf-8-sig"))
+        declaration = records.decode_json(source.decode("utf-8-sig"))
     except (ValueError, RecursionError):
-        raise _invalid("$", "expected exactly one JSON declaration") from None
+        raise _invalid("$", "expected exactly one JSON declaration with unique names") from None
     try:
         validator = Draft202012Validator(json.loads(schema.read_bytes()), registry=Registry())
         error = next(validator.iter_errors(declaration), None)

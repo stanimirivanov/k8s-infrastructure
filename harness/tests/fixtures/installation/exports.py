@@ -547,6 +547,7 @@ if __name__ == "__main__":
         {
             "ReleaseStore",
             "create_private",
+            "decode_json",
             "private",
             "read_private",
             "digest",

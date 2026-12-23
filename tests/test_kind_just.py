@@ -4085,6 +4085,7 @@ printf 'invoked\n' >> "$0.called"
             (json.dumps(value | {"profile": "unknown"}).encode(), "profile"),
             (json.dumps(reserved).encode(), "consumer"),
             (json.dumps(invalid_audit).encode(), "clusterName"),
+            (b'{"profile":"other",' + json.dumps(value).encode()[1:], "$"),
             (json.dumps(value).encode() + b"\x00", "$"),
         ):
             with self.subTest(field=field):
