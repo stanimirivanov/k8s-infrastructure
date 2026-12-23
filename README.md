@@ -58,7 +58,15 @@ absolute path to `.local/operator/bin` to PATH. Repeat the sync after
 switching provider revisions. Registered commands need their
 [prepared provider checkout](docs/registered-kind-targets.md#reserve-the-target).
 
-With no arguments the command lists routes. The top-level `preview` shares the
+With no arguments the command lists routes. Use full option names with
+a non-empty value as `--name VALUE` or `--name=VALUE`. Registered routes
+require exactly one `--provider`. Top-level `preview` accepts `--profile`
+(default `pilot`), `--plan-sha256` and `--expected-cluster-uid` at most
+once each. The installed command now exits 2 on empty or repeated values,
+even identical ones. Remove duplicate options from wrappers before retrying.
+Use `--execute` exactly once for disposable staging and nowhere else.
+
+The top-level `preview` shares the action and profile choices of the
 [rehearsal](docs/kind-iac-rehearsal.md) parser with `python -m scripts.iac_pilot`.
 It never observes the host, reads stdin, creates a plan or runs tools.
 It refuses `--execute` and retained destroy previews. Compatibility inputs

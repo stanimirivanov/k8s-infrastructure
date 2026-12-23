@@ -5,6 +5,7 @@ WHEEL_MEMBERS = {
     "k8s_infrastructure_provider/__main__.py",
     "k8s_infrastructure_provider/cli/__init__.py",
     "k8s_infrastructure_provider/cli/_command.py",
+    "k8s_infrastructure_provider/cli/_options.py",
     "k8s_infrastructure_provider/cli/_rehearsal.py",
     "k8s_infrastructure_provider/assets/__init__.py",
     "k8s_infrastructure_provider/assets/_compat.py",

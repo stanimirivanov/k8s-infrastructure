@@ -11,6 +11,7 @@ from typing import Any
 from ..capacity import policy  # noqa: TID252  Compose installed profile policy.
 from ..isolated import preview_disposable  # noqa: TID252  Use the public operation.
 from . import _rehearsal
+from ._options import Once
 
 _GUIDE = """Choose the owner before operating a target:
   Disposable       disposable preview /absolute/path/selection.toml
@@ -58,7 +59,7 @@ def main(
             name, help=f"{name} a registered kind target", allow_abbrev=False
         )
         command.add_argument(
-            "--provider", required=True, type=Path, help="reviewed provider checkout"
+            "--provider", required=True, action=Once, help="reviewed provider checkout (once)"
         )
         for field in positionals:
             command.add_argument(field)
@@ -98,7 +99,7 @@ See README.md#preview-a-disposable-selection for ownership and recovery.""",
     if args.command == "disposable":
         return _disposable(parser, args, stage if args.action == "stage" else preflight)
     if args.command in routes:
-        launcher = args.provider.resolve() / "clusters/local-kind/registered-kind/run.sh"
+        launcher = Path(args.provider).resolve() / "clusters/local-kind/registered-kind/run.sh"
         if not launcher.is_file():
             parser.error("Select the provider checkout root.")
         os.execv(  # noqa: S606  Fixed interpreter and an explicit checkout, without shell expansion.

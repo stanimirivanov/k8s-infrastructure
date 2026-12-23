@@ -255,12 +255,18 @@ def check_installed_routes(guide: str, aliases: dict[str, str], native: list[lis
     assert cases.keys() == aliases.keys()
     for route, fields in cases.items():
         target = ["fixture/sandbox", *fields]
-        with patch("os.execv", side_effect=SystemExit(0)) as launch, pytest.raises(SystemExit):
-            main([route, "--provider", str(ROOT), *target])
-        launch.assert_called_once_with(
-            "/bin/bash",
-            ["bash", str(ROOT / "clusters/local-kind/registered-kind/run.sh"), route, *target],
-        )
+        for argv in (
+            ["--provider", str(ROOT), *target],
+            [target[0], f"--provider={ROOT}", *fields],
+            [*target, "--provider", str(ROOT)],
+            [f"--provider={ROOT}", "--", *target],
+        ):
+            with patch("os.execv", side_effect=SystemExit(0)) as launch, pytest.raises(SystemExit):
+                main([route, *argv])
+            launch.assert_called_once_with(
+                "/bin/bash",
+                ["bash", str(ROOT / "clusters/local-kind/registered-kind/run.sh"), route, *target],
+            )
 
 
 def test_documentation_spelling_is_stricter_than_an_abbreviating_parser() -> None:
@@ -275,3 +281,46 @@ def test_documentation_spelling_is_stricter_than_an_abbreviating_parser() -> Non
 @pytest.mark.parametrize("module", ["scripts.consumer_kind", "scripts.network", "scripts.database"])
 def test_disposable_parsers_are_strict_before_documentation_checks(module: str) -> None:
     assert not parser_for(module).allow_abbrev
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--provider", "first", "--provider=second"],
+        ["--provider=first", "--provider", "first"],
+        ["--provider="],
+        ["--provider", ""],
+        ["--provider"],
+        ["--prov", "first"],
+        ["--", "--provider=first"],
+    ],
+)
+def test_invalid_checkout_stops_before_lookup(options: list[str], capsys) -> None:
+    with (
+        patch.object(Path, "resolve", side_effect=AssertionError("checkout lookup")),
+        patch("os.execv", side_effect=AssertionError("handoff")),
+        pytest.raises(SystemExit) as refusal,
+    ):
+        main(["plan", "fixture/sandbox", "environment", *options])
+    assert refusal.value.code == 2
+    output = capsys.readouterr()
+    assert not output.out and "error:" in output.err
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--profile", "pilot", "--profile=retained-434"],
+        ["--profile=pilot", "--profile", "pilot"],
+        ["--plan-sha256=a", "--plan-sha256", "b"],
+        ["--expected-cluster-uid", "saved", "--expected-cluster-uid=saved"],
+        ["--plan-sha256="],
+        ["--expected-cluster-uid", ""],
+    ],
+)
+def test_invalid_rehearsal_options_refuse_preview(options: list[str], capsys) -> None:
+    with pytest.raises(SystemExit) as refusal:
+        main(["preview", "observe", *options])
+    assert refusal.value.code == 2
+    output = capsys.readouterr()
+    assert not output.out and "error:" in output.err
