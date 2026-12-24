@@ -279,6 +279,19 @@ with their digest. `verify_capture` projects a bounded JSONL slice against
 that scope and a live Job UID without calling Kubernetes. Invalid stages,
 identities or windows raise `ValueError` without including event bodies.
 
+Every [audit event](https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/)
+must have a known [stage](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)
+and a stage time at or after request receipt, even outside the windows.
+`RequestReceived` carries no response status. Require an object with an
+integer `responseStatus.code` for `ResponseStarted` (long-running requests),
+`ResponseComplete` and `Panic`. Reject repeated stages for the same audit ID.
+
+Count independent owner and controller IDs once by request receipt time,
+including either window boundary. A slice can contain only the start or
+end of such a request. Its outcome need not match a witness code.
+Only a matching `RequestReceived` and `ResponseComplete` pair proves
+the Job create (201), each denied control (403) or each read (200).
+
 Under the registered lock, `NativeSource` uses the caller's bounded Docker
 and Kubernetes operations and private writer. `Witness.qualify` returns the
 redacted receipt after UID-bound cleanup. `collect` checks the retained

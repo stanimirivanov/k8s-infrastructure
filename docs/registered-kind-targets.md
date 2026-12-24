@@ -673,6 +673,12 @@ non-dry-run Job CREATE using its completed HTTP 201 event and assigned UID.
 Keep the raw interval in private custody and use the independent Kubernetes
 audit evidence in the environment's correlation.
 
+If [stage or response validation](development/capability-api.md#registered-native-audit)
+fails during capture or collection, leave the interval unqualified.
+Collection checks the events even when the size and digest match.
+Preserve the original private evidence. Check the original target identity
+and surviving fixtures before separately authorized recovery.
+
 If bootstrap stops, see the private `qualification.log` in the attempt and
 the `substrate-qualification.json` in the qualification evidence directory.
 Retry `bootstrap` with the same registration, live UID, provider pin and audit

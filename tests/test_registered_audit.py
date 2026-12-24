@@ -29,12 +29,10 @@ START = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
 
 
 def native_capture(kind: str = "complete") -> bytes:
-    """Use native Kubernetes field and stage names with harmless body content."""
-    job = {
-        "kind": "Job",
-        "apiVersion": "batch/v1",
-        "metadata": {"name": "neutral-audit-job", "namespace": NAMESPACE},
-    }
+    return encode_rows(native_rows(kind))
+
+
+def native_calls(kind: str) -> list[tuple[str, str, str, int]]:
     base_job = f"/apis/batch/v1/namespaces/{NAMESPACE}/jobs"
     configmaps = f"/api/v1/namespaces/{NAMESPACE}/configmaps"
     denied = "/api/v1/namespaces/default/configmaps"
@@ -61,6 +59,17 @@ def native_capture(kind: str = "complete") -> bytes:
         calls.insert(6, (READER, "create", denied + "?dryRun=All", 403))
     if kind == "independent owner":
         calls.insert(6, ("reviewed-owner", "create", denied + "?dryRun=All", 403))
+    return calls
+
+
+def native_rows(kind: str = "complete") -> list[dict]:
+    """Use native Kubernetes field and stage names with harmless body content."""
+    calls = native_calls(kind)
+    job = {
+        "kind": "Job",
+        "apiVersion": "batch/v1",
+        "metadata": {"name": "neutral-audit-job", "namespace": NAMESPACE},
+    }
     rows = []
     for index, (user, verb, uri, code) in enumerate(calls, start=1):
         event = {
@@ -93,26 +102,152 @@ def native_capture(kind: str = "complete") -> bytes:
             completed["responseObject"] = {"sensitive": "body-must-stay-private"}
         if kind != "missing completion" or index != 5:
             rows.append(completed)
-    return "".join(json.dumps(row) + "\n" for row in rows).encode()
+    return rows
+
+
+def encode_rows(rows: list[dict]) -> bytes:
+    return b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+
+
+def expected_projection(normal: dict, recovery: dict) -> dict:
+    def audit_id(index: int) -> str:
+        return str(UUID(int=index))
+
+    return {
+        "jobCreate": {"auditId": audit_id(1), "jobUid": UID, "successfulCreates": 1},
+        "negativeControls": {"deniedWrite": 403, "deniedDryRunWrite": 403},
+        "negativeControlAuditIds": {"deniedWrite": audit_id(2), "deniedDryRunWrite": audit_id(3)},
+        "refreshWindows": {
+            "normal": {
+                "startUtc": "2026-12-01T00:00:04+00:00",
+                "endUtc": "2026-12-01T00:00:08.020000+00:00",
+                "expectedReads": 2,
+                "unexpectedMutationAttempts": 0,
+                "readAuditIds": [audit_id(5), audit_id(6)],
+                "boundaryAuditIds": [audit_id(4), audit_id(8)],
+                "otherReviewedActors": normal,
+            },
+            "recovery": {
+                "startUtc": "2026-12-01T00:00:09+00:00",
+                "endUtc": "2026-12-01T00:00:12.020000+00:00",
+                "expectedReads": 2,
+                "unexpectedMutationAttempts": 0,
+                "readAuditIds": [audit_id(10), audit_id(11)],
+                "boundaryAuditIds": [audit_id(9), audit_id(12)],
+                "otherReviewedActors": recovery,
+            },
+        },
+    }
 
 
 class NativeAuditEvidenceTest(unittest.TestCase):
-    def test_exact_job_uid_and_both_refresh_windows(self):
-        verified = verify_capture(native_capture("independent owner"), SCOPE, UID)
-        self.assertEqual(verified["jobCreate"]["jobUid"], UID)
-        self.assertEqual(verified["jobCreate"]["successfulCreates"], 1)
-        self.assertEqual(
-            verified["negativeControls"], {"deniedWrite": 403, "deniedDryRunWrite": 403}
-        )
-        self.assertEqual(set(verified["refreshWindows"]), {"normal", "recovery"})
-        self.assertEqual(verified["refreshWindows"]["normal"]["expectedReads"], 2)
-        self.assertEqual(verified["refreshWindows"]["normal"]["unexpectedMutationAttempts"], 0)
-        self.assertEqual(verified["refreshWindows"]["normal"]["otherReviewedActors"], {"owner": 1})
-        self.assertNotIn("requestObject", json.dumps(verified))
-        self.assertNotIn("responseObject", json.dumps(verified))
+    def test_unknown_owner_stage_is_refused_before_attribution(self):
+        rows = native_rows("independent owner")
+        rows[12]["stage"] = "private-stage"
+        with self.assertRaisesRegex(ValueError, "schema validation"):
+            verify_capture(encode_rows(rows), SCOPE, UID)
+
+    def test_malformed_response_is_a_safe_refusal_for_each_actor(self):
+        rows = native_rows("independent owner")
+        for index in (1, 3, 5, 9, 13):
+            original = rows[index]
+            for status in (
+                None,
+                [],
+                "private-status",
+                {},
+                {"code": True},
+                {"code": "201"},
+                {"code": float(original["responseStatus"]["code"])},
+            ):
+                rows[index] = original | {"responseStatus": status}
+                with self.subTest(index=index, status=status):
+                    with self.assertRaisesRegex(ValueError, "schema validation") as failure:
+                        verify_capture(encode_rows(rows), SCOPE, UID)
+                    self.assertNotIn("private", str(failure.exception))
+            rows[index] = {key: value for key, value in original.items() if key != "responseStatus"}
+            with self.assertRaisesRegex(ValueError, "schema validation"):
+                verify_capture(encode_rows(rows), SCOPE, UID)
+            rows[index] = original
+
+    def test_exact_projection_across_independent_slice_edges(self):
+        rows = native_rows("independent owner")
+        start, end = rows[12:14]
+        witness = rows[:12] + rows[14:]
+        controller = {"username": "system:kube-scheduler"}
+        scope = replace(SCOPE, users=SCOPE.users | {controller["username"]})
+        for actor, user in (("owner", start["user"]), ("controller", controller)):
+            request = start | {"user": user}
+            response = end | {"user": user, "responseStatus": {"code": 404}}
+            watch = response | {
+                "stage": "ResponseStarted",
+                "verb": "watch",
+                "requestURI": "/api/v1/pods?watch=true",
+                "responseStatus": {"code": 200},
+            }
+            panic = response | {"stage": "Panic", "responseStatus": {"code": 500}}
+            for fragment in ([request, response], [request], [response], [watch], [panic]):
+                with self.subTest(actor=actor, stages=[row["stage"] for row in fragment]):
+                    self.assertEqual(
+                        verify_capture(encode_rows(witness + fragment), scope, UID),
+                        expected_projection({actor: 1}, {}),
+                    )
+
+    def test_receipt_time_determines_inclusive_window_even_for_late_completion(self):
+        rows = native_rows("independent owner")
+        end = rows.pop(13)
+        rows.pop(12)
+        for received, normal, recovery in (
+            ("03.999999", {}, {}),
+            ("04", {"owner": 1}, {}),
+            ("08.020000", {"owner": 1}, {}),
+            ("08.020001", {}, {}),
+            ("09", {}, {"owner": 1}),
+            ("12.020001", {}, {}),
+        ):
+            end["requestReceivedTimestamp"] = f"2026-12-01T00:00:{received}+00:00"
+            end["stageTimestamp"] = "2026-12-01T00:00:13+00:00"
+            with self.subTest(received=received):
+                self.assertEqual(
+                    verify_capture(encode_rows(rows + [end]), SCOPE, UID),
+                    expected_projection(normal, recovery),
+                )
+
+    def test_invalid_independent_evidence_outside_windows(self):
+        rows = native_rows("independent owner")
+        end = rows.pop(13)
+        rows.pop(12)
+        end["requestReceivedTimestamp"] = START.isoformat()
+        for change in (
+            {"stage": None},
+            {"stage": "Unknown"},
+            {"responseStatus": None},
+            {"stage": "RequestReceived"},
+            {"stageTimestamp": "private"},
+            {"stageTimestamp": (START - timedelta(seconds=1)).isoformat()},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "schema validation"),
+            ):
+                verify_capture(encode_rows(rows + [end | change]), SCOPE, UID)
+        with self.assertRaisesRegex(ValueError, "schema validation"):
+            verify_capture(encode_rows(rows + [end, end]), SCOPE, UID)
+
+    def test_native_fragments_cannot_replace_witness_success(self):
+        for index in (1, 3, 5, 9, 19):
+            for change in (
+                {"stage": "Panic"},
+                {"stage": "ResponseStarted"},
+                {"responseStatus": {"code": 500}},
+            ):
+                rows = native_rows()
+                rows[index].update(change)
+                with self.subTest(index=index, change=change), self.assertRaises(ValueError):
+                    verify_capture(encode_rows(rows), SCOPE, UID)
 
     def test_kubectl_transport_timeout_preserves_semantic_audit_matching(self):
-        rows = [json.loads(row) for row in native_capture().splitlines()]
+        rows = native_rows()
         for row in rows:
             uri = row["requestURI"]
             row["requestURI"] += ("&" if "?" in uri else "?") + "timeout=5s"
@@ -146,7 +281,7 @@ class NativeAuditEvidenceTest(unittest.TestCase):
             self.assertNotIn("private-", str(error.exception))
 
     def test_read_must_finish_inside_its_window(self):
-        rows = [json.loads(row) for row in native_capture().splitlines()]
+        rows = native_rows()
         rows[9]["stageTimestamp"] = rows[-1]["stageTimestamp"]
         with self.assertRaises(ValueError):
             verify_capture(b"".join(json.dumps(row).encode() + b"\n" for row in rows), SCOPE, UID)
@@ -160,7 +295,7 @@ class NativeAuditEvidenceTest(unittest.TestCase):
             verify_capture(native_capture(), SCOPE, "0d160890-4b54-4fdc-b989-221ae0594d18")
 
 
-def policy_file(directory: Path) -> Path:
+def policy_file(directory: Path, users: tuple[str, ...] = (READER,)) -> Path:
     policy_path = directory / "policy.json"
     policy = json.dumps(
         {
@@ -168,7 +303,7 @@ def policy_file(directory: Path) -> Path:
             "kind": "Policy",
             "omitManagedFields": True,
             "rules": [
-                {"level": "Metadata", "users": [READER]},
+                {"level": "Metadata", "users": list(users)},
                 {
                     "level": "RequestResponse",
                     "verbs": ["create"],
@@ -258,6 +393,21 @@ class RegisteredAuditTest(unittest.TestCase):
             else "",
         )
 
+    def check_collection_replay(self, target, policy, destination, receipt, data):
+        source = target.directory / "native-audit.jsonl"
+        receipt_path = target.directory / "substrate-qualification.json"
+        malformed = data.replace(b'"code": 201', b'"code": "private-status"')
+        for sample, exit_code in ((malformed, 1), (data, 0)):
+            source.write_bytes(sample)
+            receipt["capabilities"]["audit"]["nativeLog"].update(
+                endByte=7 + len(sample), sliceSha256=hashlib.sha256(sample).hexdigest()
+            )
+            receipt_path.write_text(json.dumps(receipt))
+            self.run_collection(target, policy, destination, exit_code)
+            if exit_code:
+                self.assertEqual(list(destination.iterdir()), [])
+        self.assertEqual((destination / "audit-collection.json").stat().st_mode & 0o777, 0o600)
+
     def test_collection_writes_exact_private_snapshot_and_refuses_tampering(self):
         with TemporaryDirectory() as path:
             target = self.target(path)
@@ -265,8 +415,7 @@ class RegisteredAuditTest(unittest.TestCase):
             policy = policy_path.read_bytes()
             data = native_capture()
             source = target.directory / "native-audit.jsonl"
-            source.write_bytes(data)
-            source.chmod(0o600)
+            source.touch(mode=0o600)
             receipt: dict = {
                 **qualification.target_identity(target),
                 "approvedAuditPolicySha256": hashlib.sha256(policy).hexdigest(),
@@ -301,8 +450,7 @@ class RegisteredAuditTest(unittest.TestCase):
                 },
             }
             receipt_path = target.directory / "substrate-qualification.json"
-            receipt_path.write_text(json.dumps(receipt))
-            receipt_path.chmod(0o600)
+            receipt_path.touch(mode=0o600)
             destination = target.directory / "collection"
             destination.mkdir(0o700)
             with (
@@ -312,7 +460,7 @@ class RegisteredAuditTest(unittest.TestCase):
                 patch.object(NativeSource, "control_plane", return_value="a" * 64),
                 patch.object(NativeSource, "check_apiserver", return_value=UID),
             ):
-                self.run_collection(target, policy_path, destination, 0)
+                self.check_collection_replay(target, policy_path, destination, receipt, data)
                 result = json.loads((destination / "audit-collection.json").read_bytes())
                 self.assertEqual((destination / "native-audit.jsonl").read_bytes(), data)
                 self.assertEqual((destination / "native-audit.jsonl").stat().st_mode & 0o777, 0o600)

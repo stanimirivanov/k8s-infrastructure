@@ -153,6 +153,74 @@ class WitnessTest(unittest.TestCase):
         ):
             self.api.collect(self.source, self.target, self.policy, proof, destination)
 
+    def assert_single_attempt(self):
+        self.assertEqual(len(self.calls), 11)
+        self.assertEqual(
+            self.calls[:3],
+            [
+                fixture.SCOPE.jobs,
+                "/api/v1/namespaces/default/configmaps",
+                "/api/v1/namespaces/default/configmaps?dryRun=All",
+            ],
+        )
+        self.delete.assert_called_once()
+        target, namespace = self.delete.call_args.args
+        self.assertEqual(target, self.target)
+        self.assertEqual(namespace["metadata"]["uid"], fixture.UID)
+        self.assertEqual(namespace["metadata"]["name"], fixture.NAMESPACE)
+
+    def fake_clock(self, appended=b""):
+        sleeps = []
+
+        def advance(seconds):
+            self.assertEqual(seconds, 0.1)
+            sleeps.append(seconds)
+            self.assertLessEqual(len(sleeps), 50)
+            if len(sleeps) == 1:
+                self.log += appended
+
+        self.enterContext(patch.object(self.runtime, "deadline", return_value=nullcontext()))
+        self.enterContext(patch("time.monotonic", side_effect=lambda: len(sleeps) / 10))
+        self.enterContext(patch("time.sleep", side_effect=advance))
+        return sleeps
+
+    def test_delayed_completion_retries_only_the_slice(self):
+        self.policy = fixture.policy_file(self.target.directory, tuple(sorted(fixture.SCOPE.users)))
+        rows = fixture.native_rows("independent owner")
+        self.data = fixture.encode_rows(rows[:-1])
+        sleeps = self.fake_clock(fixture.encode_rows(rows[-1:]))
+        proof = self.qualify()
+        self.assertEqual(sleeps, [0.1])
+        self.assert_single_attempt()
+        self.assertEqual(self.capture.read_bytes(), fixture.encode_rows(rows))
+        expected = fixture.expected_projection({"owner": 1}, {})
+        self.assertEqual({key: proof[key] for key in expected}, expected)
+        self.assertNotIn(str(self.target.directory), json.dumps(proof))
+
+    def test_malformed_status_expires_without_publishing(self):
+        self.data = self.data.replace(b'"code": 201', b'"code": "private-status"')
+        sleeps = self.fake_clock()
+        with self.assertRaisesRegex(ValueError, "schema validation") as failure:
+            self.qualify()
+        self.assertNotIn("private-status", str(failure.exception))
+        self.assertEqual(len(sleeps), 50)
+        self.assert_single_attempt()
+        self.assertFalse(self.capture.exists())
+        self.assertFalse((self.target.directory / "substrate-qualification.json").exists())
+
+    def test_replay_valid_digest_cannot_authorize_malformed_content(self):
+        proof = self.qualify()
+        malformed = self.data.replace(b'"code": 201', b'"code": 201.0')
+        self.capture.write_bytes(malformed)
+        proof["nativeLog"].update(
+            endByte=7 + len(malformed), sliceSha256=hashlib.sha256(malformed).hexdigest()
+        )
+        destination = Path(self.enterContext(TemporaryDirectory()))
+        with self.assertRaisesRegex(ValueError, "schema validation"):
+            self.api.collect(self.source, self.target, self.policy, proof, destination)
+        self.assertEqual(list(destination.iterdir()), [])
+        self.assertEqual(self.capture.read_bytes(), malformed)
+
     def test_rotation_during_capture(self):
         snapshots = iter(("1:123", "1:124"))
 
