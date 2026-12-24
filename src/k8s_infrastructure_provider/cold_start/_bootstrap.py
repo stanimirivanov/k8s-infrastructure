@@ -291,9 +291,11 @@ class Bootstrap:
             receipt.update(phase="pre-cilium-allocatable", coldBootstrapQualified=qualification)
             return receipt
         except BaseException as error:  # noqa: BLE001  Keep private provider output out of failure receipts.
-            record["phase"] = "partial"
-            self.lifecycle.state.save(target, record)
             safe_failure = failure.evidence(error, "adapter-prepare", "missing-prerequisite")
+            # A failed publication may already be visible. Never overwrite that evidence.
+            if safe_failure["phase"] != "ownership-publication":
+                record["phase"] = "partial"
+                self.lifecycle.state.save(target, record)
             receipt.update(phase="partial", failure=safe_failure)
             raise failure.Failure(safe_failure) from None
         finally:
@@ -675,7 +677,8 @@ class Bootstrap:
             incarnation=self.lifecycle.runtime.incarnation(target),
             phase="provisioned",
         )
-        self.lifecycle.state.save(target, record)
+        with failure.phase("ownership-publication", "dependency-failure"):
+            self.lifecycle.state.save(target, record)
         receipt["lastCompletedPhase"] = "node-identity-verified"
         return journals
 

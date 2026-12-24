@@ -344,6 +344,20 @@ is retained. This is not the cleanup path for retained application data.
 
 ## Failure and recovery
 
+**Stop on a storage error or an unconfirmed owner update.** Preserve
+the original private directory, files and permissions. Inspect them
+with Operations before using the phase table below. A visible phase
+alone cannot confirm that a write completed. Do not retry a mutation,
+resume removal, restore old bytes or recreate a target to test it.
+
+Reservation syncs the state root and each new private file and its
+directory before cluster creation. Owner updates sync a temporary file,
+replace the checked owner and sync the directory before reporting
+success. A failure before replacement leaves the prior owner. After
+replacement the new bytes may be visible even when the directory sync
+failed. These local filesystem checks cannot establish survival after
+power loss, live cluster health or recovery readiness.
+
 Inspect the original private owner record before choosing a recovery action.
 Keep the same profile, context, state root and listener. Never edit the phase.
 If the JSON is malformed or repeats a field, stop even if the values agree.

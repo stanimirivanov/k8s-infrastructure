@@ -7,6 +7,7 @@ import os
 import tempfile
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,8 @@ class State:
         if any(path.exists() for path in paths):
             raise ValueError("Consumer state exists; refusing replacement or implicit adoption")
         target.directory.mkdir(mode=0o700, exist_ok=True)
+        # An empty directory may be left by an interrupted parent sync.
+        records.sync_directory(target.state_root)
         record: dict[str, Any] = {
             **self.profiles.identity(target),
             "nonce": str(uuid.uuid4()),
@@ -59,6 +62,7 @@ class State:
             (paths[2], ""),
         ]:
             records.create_private(path, text.encode())
+            records.sync_directory(path.parent)
         return record
 
     def load(self, target: Target, *, final_cleanup: bool = False) -> dict[str, Any]:
@@ -86,13 +90,19 @@ class State:
             raise ValueError("Consumer creation identity changed")
         descriptor, temporary = tempfile.mkstemp(prefix=f"{target.name}.", dir=target.directory)
         pending = Path(temporary)
+        created = os.fstat(descriptor)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 json.dump(record, handle, sort_keys=True)
                 handle.flush()
                 os.fsync(handle.fileno())
             self.require_current(target, current if expected is None else expected)
-            records.private(pending)
+            if not os.path.samestat(created, records.private(pending)):
+                raise ValueError("Temporary owner changed; inspect retained state")
             os.replace(pending, path)
-        finally:
-            pending.unlink(missing_ok=True)
+        except BaseException:
+            with suppress(FileNotFoundError):
+                if os.path.samestat(created, pending.lstat()):
+                    pending.unlink()
+            raise
+        records.sync_directory(path.parent)
