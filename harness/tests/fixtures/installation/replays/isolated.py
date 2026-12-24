@@ -4,6 +4,7 @@ if __name__ == "__main__":
     from unittest.mock import patch
 
     from k8s_infrastructure_provider import isolated as installed
+    from k8s_infrastructure_provider.runtime import CommandFailure, CommandRunner
 
     sys.path.insert(0, sys.argv.pop(1))
     from scripts import (
@@ -45,7 +46,8 @@ if __name__ == "__main__":
     profiles = installed.Profiles(source.root, source.image, source.capacity, source.kubeadm)
     runner = consumer_runtime.commands
     assert type(runner) is selected.Commands is not installed.Commands
-    commands = installed.Commands(runner.run, runner.failure, runner.timeout)
+    run = CommandRunner(runner.timeout)
+    commands = installed.Commands(run, CommandFailure, runner.timeout)
     runtime = installed.Runtime(profiles, commands.command)
     state = installed.State(profiles, old.state.reject_pending)
     lifecycle = installed.Lifecycle(
@@ -57,6 +59,8 @@ if __name__ == "__main__":
         patch.multiple(
             consumer,
             **shared,
+            run=run,
+            CommandFailure=CommandFailure,
             main=provider.main,
             load_profile=profiles.load_profile,
             identity=profiles.identity,

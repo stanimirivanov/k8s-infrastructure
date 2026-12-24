@@ -238,8 +238,30 @@ and the selected checkout, including DNS failure and refused deletion.
 
 `runtime.CommandRunner(COMMAND_TIMEOUT)` owns private stdin, environment
 selection, progress and watchdog cancellation for the launcher and its
-bootstrap callers. It bounds elapsed time and buffers output in memory.
-Use `checked_output` for byte-limited reads. `runtime.kubectl_denial`
+bootstrap callers. It drains both pipes while writing private input. Each
+command may emit **16 MiB stdout** and **256 KiB stderr**, inclusive.
+There are no caller exceptions. These byte limits precede UTF-8 decoding
+and exclude stdin, temporary copies and parsed objects. They do not bound
+total memory. Use `checked_output` for a single caller-budgeted stream
+with file input or private tracing.
+
+[Offline probes for #470](https://github.com/stanimirivanov/k8s-infrastructure/issues/470#issuecomment-8023358915)
+measured 1,154 bytes for two nodes, up to 327 for inspect and 6,391 for a
+synthetic kubeconfig. A separate local Kustomize comparison emitted
+2,102,194 bytes for 64 ConfigMaps, leaving almost eightfold stdout
+headroom. The largest synthetic denial was 173 bytes. The stderr allowance
+leaves room for over 1,500 such warnings without matching the data budget.
+Live sizes can differ. Independent asset and harness readers retain their
+own limits.
+
+Cancellation and the monotonic deadline are checked between pipe turns
+and through final wait. A detected excess stops the owned group before
+exit or denial classification, even for valid JSON followed by extra bytes.
+It raises `CommandFailure` without exit code, denial, payload or completion.
+Within budget, watchdog timeouts precede ordinary exit classification.
+Only successful stdout is decoded. See [recovery](../isolated-local-consumers.md#failure-and-recovery).
+
+`runtime.kubectl_denial`
 preserves the classified denial import used by minimal delegation.
 `perfeng.compat` retains state and node checks for `scripts/local_kind.py`.
 `scripts/runtime/`,

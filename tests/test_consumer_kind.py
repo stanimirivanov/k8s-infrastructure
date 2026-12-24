@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -15,7 +16,7 @@ from unittest.mock import patch
 
 import yaml
 
-from scripts.local_kind import run
+from scripts.local_kind import CommandFailure, run
 from scripts.providers.local_kind.capacity import cli as capacity
 from scripts.providers.local_kind.cli import main
 from scripts.providers.local_kind.lifecycle import operations as lifecycle
@@ -753,17 +754,30 @@ class ConsumerTests(unittest.TestCase):
                     "KUBECONFIG": "private",
                 },
             ),
-            patch("scripts.local_kind.subprocess.Popen") as popen,
             redirect_stdout(io.StringIO()),
         ):
-            process = popen.return_value.__enter__.return_value
-            process.returncode = 0
-            process.communicate.return_value = (b"ok", b"")
-            self.assertEqual(run(["kind", "version"], docker_context="local-engine"), "ok")
-            environment = popen.call_args.kwargs["env"]
-            self.assertEqual(environment["DOCKER_CONTEXT"], "local-engine")
-            self.assertNotIn("DOCKER_HOST", environment)
-            self.assertNotIn("KUBECONFIG", environment)
+            code = (
+                "import os; assert os.environ['DOCKER_CONTEXT']=='local-engine'; "
+                "assert 'DOCKER_HOST' not in os.environ and 'KUBECONFIG' not in os.environ; print('ok')"
+            )
+            self.assertEqual(
+                run([sys.executable, "-I", "-c", code], docker_context="local-engine"), "ok\n"
+            )
+
+    def test_readiness_requires_complete_command_output(self):
+        tool = self.root / "kubectl"
+        fixture = self.root / "nodes"
+        data = json.dumps(ready(self.target))
+        tool.write_text(
+            f"#!{sys.executable} -I\nimport sys\nsys.stdout.buffer.write(open({str(fixture)!r}, 'rb').read())\n"
+        )
+        tool.chmod(0o700)
+        with patch.dict(os.environ, {"PATH": str(self.root)}, clear=True):
+            fixture.write_text(data)
+            self.assertEqual(len(runtime.read_readiness(self.target)), 2)
+            fixture.write_text(data.ljust(16 * 1024**2) + "X")
+            with self.assertRaisesRegex(CommandFailure, "stdout.*inspect"):
+                runtime.read_readiness(self.target, wait=True)
 
     def test_semantic_profile_identity_is_stable(self):
         self.assertEqual(
