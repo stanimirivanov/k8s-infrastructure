@@ -35,7 +35,7 @@ class ProcessTreeTests(unittest.TestCase):
 
     def test_cleanup_targets_only_the_owned_group_and_bounds_output_drain(self):
         self.assertIs(process_tree, processes)
-        process = Mock(spec=subprocess.Popen, pid=42)
+        process = Mock(spec=subprocess.Popen, pid=42, stdout=Mock(), stderr=Mock(), stdin=Mock())
         process.poll.return_value = -signal.SIGKILL
         process.wait.side_effect = subprocess.TimeoutExpired(
             ["command", "private-argument"], 5, output=b"private-output", stderr=b"private-error"
@@ -52,6 +52,8 @@ class ProcessTreeTests(unittest.TestCase):
         kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
         process.wait.assert_called_once_with(timeout=5)
         process.communicate.assert_not_called()
+        for pipe in (process.stdout, process.stderr, process.stdin):
+            pipe.close.assert_called_once_with()
 
 
 def test_output_budgets_are_independent_and_inclusive(capsys):
@@ -134,3 +136,19 @@ def _cancel_after_lock_transfer(result, marker, owner, contender, stop):
         except BlockingIOError:
             assert time.monotonic() < until
             time.sleep(0.01)
+
+
+def test_termination_closes_pipes_before_context_exit():
+    with subprocess.Popen(
+        [sys.executable, "-I", "-c", "import time; time.sleep(5)"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={},
+        start_new_session=True,
+    ) as process:
+        processes.terminate(process)
+        assert all(
+            pipe is not None and pipe.closed
+            for pipe in (process.stdin, process.stdout, process.stderr)
+        )

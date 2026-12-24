@@ -114,20 +114,30 @@ def terminate(process: subprocess.Popen[bytes]) -> None:
     deadline = monotonic() + 5
     try:
         process.wait(timeout=5)
-        # Descendants can outlive the leader. Discard late bytes without
-        # resuming private input or accumulating another result in cleanup.
-        with selectors.DefaultSelector() as selector:
-            for pipe in (process.stdout, process.stderr):
-                if pipe is not None and not pipe.closed:
-                    selector.register(pipe, selectors.EVENT_READ)
-            while selector.get_map():
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise TimeoutError
-                for key, _ in selector.select(remaining):
-                    if not os.read(key.fd, 65536):
-                        selector.unregister(key.fd)
+        _discard(process, deadline)
     except (subprocess.TimeoutExpired, TimeoutError):
         raise ValueError(
             "Owned subprocess output drain timed out; inspect retained child state"
         ) from None
+    finally:
+        # The scoped watch calls terminate without a Popen context manager.
+        for pipe in (process.stdout, process.stderr, process.stdin):
+            if pipe is not None:
+                with suppress(BrokenPipeError):
+                    pipe.close()
+
+
+def _discard(process: subprocess.Popen[bytes], deadline: float) -> None:
+    # Descendants can outlive the leader. Discard late bytes without
+    # resuming private input or accumulating another result in cleanup.
+    with selectors.DefaultSelector() as selector:
+        for pipe in (process.stdout, process.stderr):
+            if pipe is not None and not pipe.closed:
+                selector.register(pipe, selectors.EVENT_READ)
+        while selector.get_map():
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            for key, _ in selector.select(remaining):
+                if not os.read(key.fd, 65536):
+                    selector.unregister(key.fd)
