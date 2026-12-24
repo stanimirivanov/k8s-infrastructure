@@ -556,9 +556,10 @@ class CreationTests(unittest.TestCase):
         from scripts.providers.local_kind import state as consumer_state
         from scripts.providers.local_kind.profile import Target
 
-        for foreign, stuck_sampler in ((False, False), (True, False), (False, True)):
+        for scenario in ("success", "foreign", "sampler", "publication"):
+            foreign = scenario == "foreign"
             with (
-                self.subTest(foreign=foreign, stuck_sampler=stuck_sampler),
+                self.subTest(scenario=scenario),
                 TemporaryDirectory() as root,
                 ExitStack() as stack,
             ):
@@ -642,26 +643,60 @@ class CreationTests(unittest.TestCase):
                 stack.enter_context(
                     patch.object(bootstrap.compat.bootstrap, "run_kind", side_effect=run_kind)
                 )
-                if stuck_sampler:
-                    sampler = stack.enter_context(patch.object(bootstrap.threading, "Thread"))
-                    sampler.return_value.is_alive.return_value = True
-                    with self.assertRaisesRegex(ValueError, "timeout"):
-                        bootstrap.qualify(target, value, observed["hostId"])
-                    receipt = json.loads(
-                        bootstrap.artifact_path(target, "bootstrap.json").read_text()
-                    )
-                    self.assertFalse(receipt["coldBootstrapQualified"])
-                    self.assertEqual(receipt["failure"]["category"], "timeout")
-                elif foreign:
-                    with self.assertRaisesRegex(ValueError, "identity-mismatch"):
-                        bootstrap.qualify(target, value, observed["hostId"])
-                    self.assertEqual(consumer_state.load(target)["phase"], "partial")
-                else:
-                    result = bootstrap.qualify(target, value, observed["hostId"])
-                    self.assertTrue(result["coldBootstrapQualified"])
-                    self.assertFalse(result["installedAcceptance"])
-                    self.assertEqual(result["phase"], "pre-cilium-allocatable")
-                    self.assertEqual(consumer_state.load(target)["phase"], "provisioned")
+                self._check_creation(scenario, target, value, observed["hostId"], stack)
+
+    def _check_interrupted_publication(self, target, value, host_id):
+        import json
+        import os
+        from unittest.mock import patch
+
+        from scripts.providers.local_kind import state as consumer_state
+
+        replace = os.replace
+        attempts = []
+
+        def interrupt(source, destination):
+            if destination == target.path("owner.json"):
+                attempts.append(destination)
+                if len(attempts) == 1:
+                    raise OSError("interrupted")
+            replace(source, destination)
+
+        with patch("os.replace", interrupt), self.assertRaises(ValueError):
+            bootstrap.qualify(target, value, host_id)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(consumer_state.load(target)["phase"], "creating")
+        with bootstrap.artifact_path(target, "bootstrap.json").open() as stream:
+            receipt = json.load(stream)
+        self.assertEqual(receipt["failure"]["phase"], "ownership-publication")
+        self.assertFalse(receipt["coldBootstrapQualified"])
+
+    def _check_creation(self, scenario, target, value, host_id, stack):
+        import json
+        from unittest.mock import patch
+
+        from scripts.providers.local_kind import state as consumer_state
+
+        if scenario == "publication":
+            self._check_interrupted_publication(target, value, host_id)
+        elif scenario == "sampler":
+            sampler = stack.enter_context(patch.object(bootstrap.threading, "Thread"))
+            sampler.return_value.is_alive.return_value = True
+            with self.assertRaisesRegex(ValueError, "timeout"):
+                bootstrap.qualify(target, value, host_id)
+            receipt = json.loads(bootstrap.artifact_path(target, "bootstrap.json").read_text())
+            self.assertFalse(receipt["coldBootstrapQualified"])
+            self.assertEqual(receipt["failure"]["category"], "timeout")
+        elif scenario == "foreign":
+            with self.assertRaisesRegex(ValueError, "identity-mismatch"):
+                bootstrap.qualify(target, value, host_id)
+            self.assertEqual(consumer_state.load(target)["phase"], "partial")
+        else:
+            result = bootstrap.qualify(target, value, host_id)
+            self.assertTrue(result["coldBootstrapQualified"])
+            self.assertFalse(result["installedAcceptance"])
+            self.assertEqual(result["phase"], "pre-cilium-allocatable")
+            self.assertEqual(consumer_state.load(target)["phase"], "provisioned")
 
     def test_partial_cleanup_requires_exact_confirmation_before_access(self):
         from unittest.mock import patch

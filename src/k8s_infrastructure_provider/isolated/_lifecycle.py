@@ -204,8 +204,16 @@ class Lifecycle:
             observed["nodeIds"] = {name: node["id"] for name, node in nodes.items()}
             observed["incarnation"] = self.runtime.incarnation(target)
             observed["phase"] = "provisioned"
-            self.state.save(target, observed, expected=record)
-            record = observed
+        except Exception:
+            self.state.save(target, observed | {"phase": "partial"}, expected=record)
+            raise
+        self.state.save(target, observed, expected=record)
+        return self._configure(target, observed, nodes)
+
+    def _configure(
+        self, target: Target, record: dict[str, Any], nodes: dict[str, Any]
+    ) -> dict[str, Any]:
+        try:
             budgets = self.profiles.load_profile(name=target.profile)["nodes"]
             for node in nodes.values():
                 budget = budgets[node["role"]]
@@ -216,13 +224,17 @@ class Lifecycle:
             if target.profile in NETWORK_PROFILES:
                 self.state.require_current(target, record)
                 self.install(target)
-            return self.finish_creation(target, record)
+            result = self._check_ready(target, record)
         except Exception:
-            self.state.save(target, observed | {"phase": "partial"}, expected=record)
+            self.state.save(target, record | {"phase": "partial"}, expected=record)
             raise
+        return self._publish_ready(target, record, result)
 
     def finish_creation(self, target: Target, record: dict[str, Any]) -> dict[str, Any]:
         """Mark ready after CNI bootstrap and base readiness checks."""
+        return self._publish_ready(target, record, self._check_ready(target, record))
+
+    def _check_ready(self, target: Target, record: dict[str, Any]) -> dict[str, Any]:
         self._require_creation(record)
         self.state.require_current(target, record)
         self.runtime.kubectl(
@@ -234,6 +246,11 @@ class Lifecycle:
         nodes = self.runtime.node_identity(target)
         if {name: node["id"] for name, node in nodes.items()} != record["nodeIds"]:
             raise ValueError("Node identity changed; inspect retained state")
+        return result
+
+    def _publish_ready(
+        self, target: Target, record: dict[str, Any], result: dict[str, Any]
+    ) -> dict[str, Any]:
         self.state.save(target, record | {"phase": "ready"}, expected=record)
         return result
 

@@ -92,6 +92,94 @@ def ready(target):
 
 
 class ConsumerTests(unittest.TestCase):
+    def test_failed_reservation_sync_prevents_kind_creation(self):
+        mocks = self.mock_runtime(existing=False)
+        self.interrupt_directory_sync("creating", "up")
+        mocks["command"].assert_not_called()
+        self.assertFalse(self.target.path("kind.yaml").exists())
+
+    def test_failed_provisioned_sync_stops_before_limits(self):
+        mocks = self.mock_runtime(existing=False)
+        self.interrupt_directory_sync("provisioned", "up")
+        self.assertEqual(mocks["command"].call_count, 1)
+        mocks["capacity"].assert_not_called()
+
+    def test_failed_ready_sync_never_reports_success(self):
+        self.mock_runtime(existing=False)
+        self.interrupt_directory_sync("ready", "up")
+
+    def test_failed_partial_sync_stops_with_provider_evidence(self):
+        mocks = self.mock_runtime(existing=False)
+        mocks["capacity"].side_effect = ValueError("provider failed")
+        self.interrupt_directory_sync("partial", "up")
+        self.assertEqual(state.load(self.target)["incarnation"], UID)
+
+    def test_failed_deleting_sync_prevents_removal(self):
+        self.reserve_ready()
+        mocks = self.mock_runtime()
+        self.interrupt_directory_sync("deleting", "down")
+        self.assertFalse(any("rm" in c.args[1] for c in mocks["command"].call_args_list))
+
+    def interrupt_directory_sync(self, phase, action):
+        sync = os.fsync
+        owner = self.target.path("owner.json")
+        retained = []
+
+        def persist(fd):
+            if os.path.samestat(os.fstat(fd), self.target.directory.stat()) and not retained:
+                if json.loads(owner.read_bytes())["phase"] == phase:
+                    retained.append((owner.stat().st_ino, owner.read_bytes()))
+                    raise OSError(f"{owner} {UID}")
+            sync(fd)
+
+        with patch("os.fsync", persist):
+            self.assert_inspection(action)
+        self.assertEqual(retained, [(owner.stat().st_ino, owner.read_bytes())])
+
+    def test_interrupted_owner_replace_never_falls_back_to_partial(self):
+        mocks = self.mock_runtime(existing=False)
+        replace_owner = os.replace
+        attempts = []
+
+        def interrupt(source, destination):
+            attempts.append(destination)
+            if len(attempts) == 1:
+                raise OSError(f"private {source} {UID}")
+            replace_owner(source, destination)
+
+        with patch("os.replace", interrupt):
+            self.assert_inspection("up")
+        self.assertEqual(attempts, [self.target.path("owner.json")])
+        self.assertEqual(state.load(self.target)["phase"], "creating")
+        self.assertEqual(mocks["command"].call_count, 1)
+        mocks["capacity"].assert_not_called()
+
+    def assert_inspection(self, action):
+        args = [
+            action,
+            "--consumer",
+            self.target.consumer,
+            "--profile",
+            self.target.profile,
+            "--state-root",
+            str(self.root),
+            "--docker-context",
+            self.target.docker_context,
+            "--execute",
+        ]
+        if action == "down":
+            args.extend(["--confirm-delete", self.target.name])
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(args), 1)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(
+            out.getvalue(),
+            "Consumer lifecycle refused or incomplete; "
+            "inspect selected target and retained private state.\n",
+        )
+        with self.target.mutation():
+            self.assertTrue(self.target.directory.exists())
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -324,22 +412,21 @@ class ConsumerTests(unittest.TestCase):
                 )
             events.append("capacity")
 
+        def install(target):
+            self.assertEqual(state.load(target)["phase"], "provisioned")
+            events.append("cni")
+
         mocks["capacity"].side_effect = capacity
         with (
             patch("scripts.capabilities.network.runtime.listener_available") as listener,
-            patch(
-                "scripts.capabilities.network.runtime.install",
-                side_effect=lambda _: events.append("cni"),
-            ),
-            patch.object(lifecycle, "finish_creation", return_value={}) as finish,
+            patch("scripts.capabilities.network.runtime.install", side_effect=install),
         ):
             lifecycle.create(self.target)
         self.assertEqual(events, ["capacity", "cni"])
         listener.assert_called_once_with(self.target)
-        finish.assert_called_once()
         create = next(c.args[1] for c in mocks["command"].call_args_list if "create" in c.args[1])
         self.assertEqual(create[create.index("--wait") + 1], "0s")
-        self.assertEqual(state.load(self.target)["phase"], "provisioned")
+        self.assertEqual(state.load(self.target)["phase"], "ready")
 
     def test_full_handoff_reports_envelopes_and_no_full_stack_acceptance(self):
         self.target = Target(
@@ -752,6 +839,89 @@ class ConsumerTests(unittest.TestCase):
         data["items"][1]["spec"] = {"taints": [{"key": "foreign", "effect": "NoSchedule"}]}
         with self.assertRaises(ValueError):
             runtime.check_readiness(self.target, data)
+
+
+class PersistenceTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.target = Target("sample", "default", self.root)
+
+    def test_reservation_persists_each_name_under_lock_even_after_interrupted_mkdir(self):
+        target = self.target
+        events = []
+        sync = os.fsync
+
+        def persist(fd):
+            info = os.fstat(fd)
+            if os.path.samestat(info, self.root.stat()):
+                events.append("root")
+            elif os.path.samestat(info, target.directory.stat()):
+                events.append("directory")
+            else:
+                events.append(
+                    next(
+                        p.name
+                        for p in target.directory.iterdir()
+                        if os.path.samestat(info, p.stat())
+                    )
+                )
+            with self.assertRaisesRegex(ValueError, "lock busy"), target.mutation():
+                self.fail("unlocked publication")
+            if len(events) == 1:
+                raise OSError("interrupted")
+            sync(fd)
+
+        with patch("os.fsync", persist):
+            with self.assertRaises(OSError), target.mutation():
+                state.reserve(target, ENDPOINT)
+            self.assertEqual(list(target.directory.iterdir()), [])
+            before = target.directory.stat()
+            with target.mutation():
+                record = state.reserve(target, ENDPOINT)
+        self.assertEqual(
+            events,
+            [
+                "root",
+                "root",
+                "sample-local.owner.json",
+                "directory",
+                "sample-local.kind.yaml",
+                "directory",
+                "sample-local.kubeconfig",
+                "directory",
+            ],
+        )
+        self.assertTrue(os.path.samestat(before, target.directory.stat()))
+        self.assertEqual(state.load(target), record)
+
+    def test_failed_directory_sync_leaves_visible_replacement_for_inspection(self):
+        target = self.target
+        original = state.reserve(target, ENDPOINT)
+        updated = original | {"phase": "partial"}
+        sync = os.fsync
+        owner = target.path("owner.json")
+        pending = []
+
+        def persist(fd):
+            info = os.fstat(fd)
+            if os.path.samestat(info, target.directory.stat()):
+                self.assertTrue(os.path.samestat(pending[0], owner.stat()))
+                self.assertEqual(state.load(target), updated)
+                with self.assertRaisesRegex(ValueError, "lock busy"), target.mutation():
+                    self.fail("unlocked replacement")
+                raise OSError("interrupted")
+            pending.append(info)
+            sync(fd)
+
+        with self.assertRaises(OSError), target.mutation(), patch("os.fsync", persist):
+            state.save(target, updated, expected=original)
+        with target.mutation():
+            self.assertEqual(state.load(target), updated)
+            with self.assertRaisesRegex(ValueError, "Ownership changed"):
+                state.save(target, original, expected=original)
+        self.assertTrue(os.path.samestat(pending[0], owner.stat()))
 
 
 if __name__ == "__main__":
