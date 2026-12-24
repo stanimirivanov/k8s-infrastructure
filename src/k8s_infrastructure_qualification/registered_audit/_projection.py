@@ -44,8 +44,7 @@ def _completed(stages: dict[str, Document], code: int) -> Document:
     fields = ("user", "verb", "requestURI", "level", "requestReceivedTimestamp")
     if (
         any(start.get(key) != end.get(key) for key in fields)
-        or end.get("responseStatus", {}).get("code") != code
-        or _timestamp(start["requestReceivedTimestamp"]) > _timestamp(start["stageTimestamp"])
+        or end["responseStatus"]["code"] != code
         or _timestamp(end["stageTimestamp"]) < _timestamp(start["stageTimestamp"])
     ):
         raise ValueError("Native audit request stages or response code disagree")
@@ -182,16 +181,30 @@ def verify_capture(data: bytes, scope: AuditScope, live_uid: str) -> Document:
     }
 
 
+def _validated_stage(event: Document) -> str:
+    stage: str = event["stage"]
+    if stage == "RequestReceived":
+        if "responseStatus" in event:
+            raise ValueError
+        return stage
+    if stage not in {"ResponseStarted", "ResponseComplete", "Panic"}:
+        raise ValueError
+    status = event.get("responseStatus")
+    if not isinstance(status, dict) or type(status.get("code")) is not int:
+        raise ValueError
+    return stage
+
+
 def _validate_event(event: Document, scope: AuditScope) -> tuple[str, str]:
     if event["apiVersion"] != "audit.k8s.io/v1" or event["kind"] != "Event":
         raise ValueError
     audit_id = event["auditID"]
     if not _is_uid(audit_id):
         raise ValueError
-    stage = event["stage"]
+    stage = _validated_stage(event)
     identity = event["user"]["username"]
-    _timestamp(event["requestReceivedTimestamp"])
-    _timestamp(event["stageTimestamp"])
+    if _timestamp(event["stageTimestamp"]) < _timestamp(event["requestReceivedTimestamp"]):
+        raise ValueError
     body_scope = (
         scope.creator_group in event["user"].get("groups", [])
         and event["verb"] == "create"
