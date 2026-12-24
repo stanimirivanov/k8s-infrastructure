@@ -87,13 +87,18 @@ def _read(
         remaining = deadline - monotonic()
         if remaining <= 0 or not selector.select(remaining):
             raise subprocess.TimeoutExpired(command, timeout)
-        chunk = os.read(fd, min(65536, limit + 1 - len(output)))
-        if not chunk:
-            break
-        output.extend(chunk)
-        if len(output) > limit:
-            raise OutputLimitExceeded("Command output exceeded its limit")
-    return bytes(output)
+        if not _read_chunk(fd, output, limit):
+            return bytes(output)
+
+
+def _read_chunk(fd: int, output: bytearray, limit: int) -> bool:
+    """Read one ready pipe fairly, probing one byte past the budget for EOF."""
+    remaining = limit - len(output)
+    chunk = os.read(fd, min(65536, remaining + 1))
+    if len(chunk) > remaining:
+        raise OutputLimitExceeded("Command output exceeded its limit")
+    output.extend(chunk)
+    return bool(chunk)
 
 
 def terminate(process: subprocess.Popen[bytes]) -> None:
@@ -106,15 +111,23 @@ def terminate(process: subprocess.Popen[bytes]) -> None:
         os.killpg(process.pid, signal.SIGKILL)
     if process.poll() is None:
         process.kill()
+    deadline = monotonic() + 5
     try:
-        process.communicate(timeout=5)
-    except subprocess.TimeoutExpired:
-        # Reader threads may still hold the pipe locks if process tree
-        # termination failed. Do not let Popen.__exit__ block closing those
-        # handles; report incomplete cleanup and let process exit reclaim them.
-        process.stdout = None
-        process.stderr = None
-        process.stdin = None
+        process.wait(timeout=5)
+        # Descendants can outlive the leader. Discard late bytes without
+        # resuming private input or accumulating another result in cleanup.
+        with selectors.DefaultSelector() as selector:
+            for pipe in (process.stdout, process.stderr):
+                if pipe is not None and not pipe.closed:
+                    selector.register(pipe, selectors.EVENT_READ)
+            while selector.get_map():
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                for key, _ in selector.select(remaining):
+                    if not os.read(key.fd, 65536):
+                        selector.unregister(key.fd)
+    except (subprocess.TimeoutExpired, TimeoutError):
         raise ValueError(
             "Owned subprocess output drain timed out; inspect retained child state"
         ) from None

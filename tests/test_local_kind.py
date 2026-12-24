@@ -3,7 +3,6 @@ import json
 import os
 import select
 import signal
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,6 +32,7 @@ from scripts.local_kind import (
 from scripts.providers.local_kind import perfeng
 from src.k8s_infrastructure_provider.perfeng import Lifecycle
 from src.k8s_infrastructure_provider.runtime import CommandRunner
+from tests.fixtures.command_io import child as io_child
 
 LOCAL_SOCKET = '"unix:///var/run/docker.sock"'
 
@@ -74,20 +74,32 @@ class ClusterTests(unittest.TestCase):
         self.assertEqual(output.strip(), "16")
         self.assertNotIn("private-password", captured.getvalue())
 
-    def test_private_stdin_is_not_resubmitted_after_timeout(self):
-        with (
-            patch.object(perfeng.subprocess, "Popen") as popen,
-            redirect_stdout(io.StringIO()),
-        ):
-            process = popen.return_value.__enter__.return_value
-            process.returncode = 0
-            process.communicate.side_effect = [subprocess.TimeoutExpired("kubectl", 10), (b"", b"")]
-            run(["kubectl", "create", "-f", "-"], input_data=b"private-password")
-            self.assertEqual(
-                process.communicate.call_args_list[0].kwargs["input"], b"private-password"
+    def test_private_stdin_survives_backpressure_and_progress_once(self):
+        captured = io.StringIO()
+        with patch.object(CommandRunner, "progress_interval", 0.03), redirect_stdout(captured):
+            output = run(
+                io_child(),
+                input_data=b"private-" * 32768,
+                isolated_environment={},
+                timeout=5,
             )
-            self.assertIsNone(process.communicate.call_args_list[1].kwargs["input"])
-            self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.PIPE)
+        self.assertEqual(output, "x" * 131072 + "é")
+        self.assertIn("Still running", captured.getvalue())
+        self.assertNotIn("private-", captured.getvalue())
+
+    def test_private_input_eof_and_early_close(self):
+        for data, code in (
+            (b"", "import sys; assert sys.stdin.buffer.read() == b''"),
+            (b"x" * 262144, "import os; os.close(0)"),
+        ):
+            self.assertEqual(
+                run([sys.executable, "-I", "-c", code], input_data=data, timeout=3), ""
+            )
+
+    def test_invalid_utf8_is_withheld(self):
+        with self.assertRaisesRegex(ValueError, "invalid UTF-8") as caught:
+            run([sys.executable, "-I", "-c", "import os; os.write(1,b'private-'+bytes([255]))"])
+        self.assertNotIn("private-", str(caught.exception))
 
     def test_utf8_output_and_non_locale_stderr(self):
         captured = io.StringIO()
@@ -106,24 +118,6 @@ class ClusterTests(unittest.TestCase):
         self.assertIn("Starting", captured.getvalue())
         self.assertIn("Completed", captured.getvalue())
         self.assertNotIn("private-progress", captured.getvalue())
-
-    def test_waiting_progress_preserves_private_output(self):
-        captured = io.StringIO()
-        with (
-            patch.object(perfeng.subprocess, "Popen") as popen,
-            redirect_stdout(captured),
-        ):
-            process = popen.return_value.__enter__.return_value
-            process.returncode = 0
-            process.communicate.side_effect = [
-                subprocess.TimeoutExpired("kind", 10),
-                (b"private-kubeconfig", b"private-stderr"),
-            ]
-            self.assertEqual(run(["kind", "get", "kubeconfig"]), "private-kubeconfig")
-        self.assertIn("Still running kind command", captured.getvalue())
-        self.assertNotIn("private-", captured.getvalue())
-        self.assertEqual(process.communicate.call_count, 2)
-        self.assertNotIn("text", popen.call_args.kwargs)
 
     def test_failure_withholds_output_and_completion(self):
         captured = io.StringIO()
@@ -146,17 +140,21 @@ class ClusterTests(unittest.TestCase):
 
     def test_command_timeout_terminates_the_process(self):
         with (
-            patch.object(perfeng.subprocess, "Popen") as popen,
-            patch.object(perfeng.time, "monotonic", side_effect=[0.0, 601.0]),
-            patch("src.k8s_infrastructure_provider.runtime.terminate") as terminate,
-            redirect_stdout(io.StringIO()),
-            self.assertRaisesRegex(ValueError, "timed out after 600s"),
+            patch.object(CommandRunner, "progress_interval", 0.1),
+            redirect_stdout(io.StringIO()) as progress,
+            self.assertRaisesRegex(ValueError, "timed out after 1s"),
         ):
-            process = popen.return_value.__enter__.return_value
-            process.communicate.return_value = (b"", b"")
-            run(["kubectl"])
-
-        terminate.assert_called_once_with(process)
+            run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import os,time; os.close(1); os.close(2); time.sleep(5)",
+                ],
+                timeout=1,
+            )
+        self.assertIn("Still running", progress.getvalue())
+        self.assertNotIn("Completed", progress.getvalue())
 
     @unittest.skipUnless(sys.platform == "linux", "native Linux process group boundary")
     def test_caller_interruption_terminates_the_owned_process_group(self):

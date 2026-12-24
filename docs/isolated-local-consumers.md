@@ -344,6 +344,20 @@ is retained. This is not the cleanup path for retained application data.
 
 ## Failure and recovery
 
+**Stop if a command exceeds its [output budget](development/capability-api.md#shared-kubernetes-and-command-operations).**
+Read the tool, stream and byte limit. No partial result is usable. The
+command may already have changed the target. Preserve private evidence
+and compare the owner, context, node IDs and last confirmed phase before
+choosing the authorized action below. Do not retry or repair automatically.
+If inspection also exceeds the limit, ask Operations to review the tool
+and target privately. Never paste raw output into a ticket.
+
+Cancellation, timeout and overflow stop the owned process group. Cleanup
+allows five seconds to reap the leader and discard late output. A process
+outside that group may survive and inherited locks last until the last
+holder closes them. If cleanup times out or the lock stays busy, stop and
+inspect the holder with Operations. Never bypass the lock.
+
 **Stop on a storage error or an unconfirmed owner update.** Preserve
 the original private directory, files and permissions. Inspect them
 with Operations before using the phase table below. A visible phase

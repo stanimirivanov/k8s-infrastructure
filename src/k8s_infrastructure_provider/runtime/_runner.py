@@ -2,6 +2,8 @@
 
 import os
 import re
+import select
+import selectors
 import subprocess  # noqa: S404  Explicit argv only, never shell commands.
 import sys
 import time
@@ -11,6 +13,10 @@ from threading import Event
 from typing import TypedDict, Unpack
 
 from ._diagnostics import CommandFailure
+from ._processes import OutputLimitExceeded, _read_chunk
+
+_STDOUT_LIMIT = 16 * 1024**2
+_STDERR_LIMIT = 256 * 1024
 
 
 class _Options(TypedDict, total=False):
@@ -136,21 +142,85 @@ class CommandRunner:
         self, process: subprocess.Popen[bytes], label: str, started: float, options: _Options
     ) -> tuple[bytes, bytes]:
         timeout = options.get("timeout", self.default_timeout)
-        cancelled, data = options.get("cancelled"), options.get("input_data")
-        interval = 1 if cancelled is not None else self.progress_interval
-        next_progress = started + self.progress_interval
-        while True:
-            if cancelled is not None and cancelled.is_set():
-                raise KeyboardInterrupt
-            remaining = started + timeout - time.monotonic()
-            if remaining <= 0:
-                raise _timeout(label, timeout)
-            try:
-                return process.communicate(input=data, timeout=min(interval, remaining))
-            except subprocess.TimeoutExpired:
-                # communicate retains the unsent part of private input.
-                data = None
+        cancelled = options.get("cancelled")
+        stdout, stderr = bytearray(), bytearray()
+        with selectors.DefaultSelector() as selector:
+            pending = _register(selector, process, options.get("input_data"), stdout, stderr)
+            next_progress = started + self.progress_interval
+            while True:
+                if cancelled is not None and cancelled.is_set():
+                    raise KeyboardInterrupt
                 now = time.monotonic()
-                if cancelled is None or now >= next_progress:
+                if now >= started + timeout:
+                    raise _timeout(label, timeout)
+                if now >= next_progress:
                     _report(f"Still running {label} command ({int(now - started)}s elapsed)...")
                     next_progress = now + self.progress_interval
+                wait = min(started + timeout, next_progress) - now
+                if cancelled is not None:
+                    wait = min(wait, 1)
+                if selector.get_map():
+                    pending = _exchange(selector, wait, pending, label)
+                elif _exited(process, wait, cancelled):
+                    return bytes(stdout), bytes(stderr)
+
+
+def _exited(process: subprocess.Popen[bytes], wait: float, cancelled: Event | None) -> bool:
+    """A child can close both pipes before exiting."""
+    try:
+        process.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        return False
+    if cancelled is not None and cancelled.is_set():
+        raise KeyboardInterrupt
+    return True
+
+
+def _register(
+    selector: selectors.BaseSelector,
+    process: subprocess.Popen[bytes],
+    data: bytes | None,
+    stdout: bytearray,
+    stderr: bytearray,
+) -> memoryview:
+    if process.stdout is None or process.stderr is None:
+        raise RuntimeError("Missing command output pipes")
+    selector.register(process.stdout, selectors.EVENT_READ, ("stdout", stdout, _STDOUT_LIMIT))
+    selector.register(process.stderr, selectors.EVENT_READ, ("stderr", stderr, _STDERR_LIMIT))
+    if process.stdin is not None:
+        if data:
+            selector.register(process.stdin, selectors.EVENT_WRITE, process.stdin)
+        else:
+            process.stdin.close()
+    return memoryview(data or b"")
+
+
+def _write(fd: int, pending: memoryview) -> memoryview:
+    # POSIX guarantees this much room after writable readiness.
+    try:
+        return pending[os.write(fd, pending[: select.PIPE_BUF]) :]
+    except BrokenPipeError:
+        return pending[:0]
+
+
+def _exchange(
+    selector: selectors.BaseSelector, wait: float, pending: memoryview, label: str
+) -> memoryview:
+    """Give each ready pipe one turn before rechecking cancellation and time."""
+    for key, events in selector.select(wait):
+        if events & selectors.EVENT_WRITE:
+            pending = _write(key.fd, pending)
+            if not pending:
+                selector.unregister(key.fd)
+                key.data.close()
+        else:
+            stream, output, limit = key.data
+            try:
+                if not _read_chunk(key.fd, output, limit):
+                    selector.unregister(key.fd)
+            except OutputLimitExceeded:
+                raise CommandFailure(
+                    f"{label} {stream} exceeded {limit} bytes; output withheld; "
+                    "inspect the local target before retrying"
+                ) from None
+    return pending
