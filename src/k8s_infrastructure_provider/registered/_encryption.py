@@ -1,6 +1,7 @@
 """Supply native OpenTofu encryption by reference and qualify only the outer envelope."""
 
 import base64
+import hashlib
 import re
 import secrets
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 from .. import records  # noqa: TID252  Use the selected provider archive.
 from ._files import Refusal, occupied, private, write_receipt
 from ._plan_policy import require
-from ._plans import Selection
+from ._plans import Selection, destroy_bytes
 
 
 def encryption(selection: Selection, *, create: bool = False) -> str:
@@ -36,11 +37,11 @@ def encryption(selection: Selection, *, create: bool = False) -> str:
     )
 
 
-def envelope(file: Path) -> None:
+def envelope(file: Path, expected: str | None = None) -> str:
     """Reject plaintext and unqualified v0 fields before native decryption."""
-    private(file)
+    raw = destroy_bytes(file, expected)
     try:
-        data = records.decode_json(file.read_bytes())
+        data = records.decode_json(raw)
         key = "key_provider.pbkdf2.destroy"
         if (
             isinstance(data, dict)
@@ -53,7 +54,7 @@ def envelope(file: Path) -> None:
                 for value in (data["encrypted_data"], data["meta"][key])
             )
         ):
-            return
-    except (ValueError, TypeError):
+            return expected or hashlib.sha256(raw).hexdigest()
+    except (ValueError, TypeError, RecursionError):
         pass
     raise Refusal("The saved destroy plan must be an encrypted OpenTofu plan.")

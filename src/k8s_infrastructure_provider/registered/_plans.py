@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .. import records  # noqa: TID252  Use selected archive custody rules.
 from ..runtime import checked_output  # noqa: TID252  Use the checkout's bounded runner.
 from ._files import Refusal, occupied, private, read_receipt, write_receipt
 from ._plan_policy import PROVIDER, Record, require
@@ -22,6 +23,23 @@ def digest(path: Path) -> str:
     private(path)
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def destroy_bytes(path: Path, expected: str | None = None) -> bytes:
+    """Bound the encoded v0 file before hashing, decoding or copying it."""
+    try:
+        data = records.read_private(path, 2 * 1024 * 1024)
+    except (OSError, ValueError):
+        raise Refusal(
+            "Expected an unchanged private destroy plan up to 2 MiB. "
+            "Stop and have Operations review the saved attempt."
+        ) from None
+    if expected is not None:
+        require(
+            hashlib.sha256(data).hexdigest() == expected,
+            "The saved plan SHA-256 does not match the exact approved file.",
+        )
+    return data
 
 
 def approval(name: str, time: str) -> Record:
@@ -283,13 +301,21 @@ class Plan:
         sums = self.folder / "SHA256SUMS"
         private(sums)
         require(
-            digest(self.file) == sha and sums.read_text() == sha + "  saved.tfplan\n",
+            self.file_digest() == sha and sums.read_text() == sha + "  saved.tfplan\n",
             "The saved plan SHA-256 does not match the exact approved file.",
         )
 
-    def publish(self) -> Path:
+    def file_digest(self) -> str:
+        """Keep encrypted intake separate from the create archive."""
+        if self.intent == "destroy":
+            return hashlib.sha256(destroy_bytes(self.file)).hexdigest()
+        return digest(self.file)
+
+    def publish(self, inspected: str | None = None) -> Path:
         """Publish the review last so incomplete attempts cannot be selected."""
-        sha = digest(self.file)
+        sha = self.file_digest()
+        if self.intent == "destroy":
+            require(sha == inspected, "The destroy plan changed during inspection.")
         write_receipt(self.folder / "SHA256SUMS", (sha + "  saved.tfplan\n").encode())
         s = self.selected
         lines = [

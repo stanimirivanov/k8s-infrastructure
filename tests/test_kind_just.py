@@ -309,6 +309,10 @@ case "$1" in
       jq -n --arg marker "$tofu_saved_vars" --arg key "$key_id" \
         '{encrypted_data: $marker, encryption_version: "v0", meta: {"key_provider.pbkdf2.destroy": $key}}' \
           > "$plan_dir/saved.tfplan"
+      if [[ -f "$0.destroy-size" ]]; then
+        file="$plan_dir/saved.tfplan"
+        printf '%*s' "$(( $(cat "$0.destroy-size") - $(stat -c %s "$file") ))" '' >> "$file"
+      fi
       printf 'fixture raw native plan contains sensitive-sentinel\\n'
       exit
     fi
@@ -350,6 +354,7 @@ PY
       if [[ -f "$0.show-provider-host" ]]; then host=unix:///fixture/other.sock; fi
       if [[ -f "$0.show-public-api" ]]; then api_address=0.0.0.0; fi
       if [[ $intent == destroy ]]; then
+        touch "$0.destroy-show"
         jq -er --arg key "$key_id" 'select(.meta["key_provider.pbkdf2.destroy"] == $key) | .encrypted_data | @base64d' "$3"
       else
         unzip -p "$3" tfplan
@@ -428,6 +433,7 @@ PY
       if [[ -f "$0.replace-original" ]]; then
         printf 'replaced ciphertext\\n' > "$plan_dir/saved.tfplan"
       fi
+      [[ $(stat -c %a "$8") == 600 && $(stat -c %a "$TF_DATA_DIR") == 700 ]]
       sha256sum < "$8" | cut -d ' ' -f 1 >> "$0.destroy-applies"
     fi
     write_provider_config

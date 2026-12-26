@@ -769,6 +769,9 @@ approved plan. The dedicated state, state backup, and kubeconfig stay private
 under their registered paths. Review cleanup of those files separately from
 node removal and registration retirement.
 
+The complete encrypted file, including JSON and base64 metadata, must
+fit in 2 MiB (2,097,152 bytes). This applies to older plans too.
+
 Obtain explicit destroy approval of the target key, absolute `DESTROY_PLAN`
 path and exact `DESTROY_SHA256`. Set `DESTROY_APPROVER` and
 `DESTROY_APPROVAL_UTC` from that approval. A changed reviewed environment,
@@ -1101,6 +1104,12 @@ operation. Do not edit, normalize, regenerate or delete the evidence.
   or changed UID, have Operations review ownership and identity before any
   further mutation. For rollout or diff failures, review the controller events
   and the pinned overlay before retrying. A retry creates a new attempt.
+- If a destroy plan exceeds 2 MiB or fails private file checks, stop.
+  Preserve the original, key and private attempt evidence for Operations.
+  Check ownership, modes and size without printing the contents. Never
+  edit or truncate an approved file. Resolve any pending attempt first.
+  If a new plan is needed, resolve the size or custody problem before
+  planning again and obtain fresh approval.
 - Destroy journals its exact approval before applying and preserves the
   registration if OpenTofu fails or the empty-state and absence checks fail.
   If `destroy-applied.json` and the live registration exist, run `destroy` again
