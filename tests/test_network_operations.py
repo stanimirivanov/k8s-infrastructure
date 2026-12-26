@@ -35,6 +35,33 @@ class NetworkTests(unittest.TestCase):
             provider.require_profile,
         )
 
+    def invoke(self, action, *options):
+        command = provider.Command(
+            self.network,
+            evidence.tls.validate_hostname,
+            self.checks.workloads,
+            Mock(),
+            self.checks.qualify,
+            Mock(),
+        )
+        args = [
+            action,
+            "--profile",
+            self.target.profile,
+            "--consumer",
+            self.target.consumer,
+            "--docker-context",
+            self.target.docker_context,
+            "--state-root",
+            str(self.target.state_root),
+            "--https-port",
+            str(self.target.https_port),
+            *options,
+        ]
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(command.main(args), 0, output.getvalue())
+        return output.getvalue()
+
     def test_existing_cni_prevents_download_before_node_readiness(self):
         self.kube.return_value = "kindnet"
         with self.assertRaisesRegex(ValueError, "no in-place"):
@@ -94,6 +121,9 @@ class NetworkTests(unittest.TestCase):
             "gateway": {"version": "2"},
         }
         self.lifecycle.source_identity.return_value = {"providerRevision": "sample"}
+        self.lifecycle.profiles.configuration.return_value = {}
+        self.lifecycle.finish_creation.return_value = {}
+        self.lifecycle.runtime.incarnation.return_value = "fixture"
 
         def kube(target, args, items=None, **kwargs):
             if args[0] == "get":
@@ -103,7 +133,10 @@ class NetworkTests(unittest.TestCase):
             return ""
 
         self.kube.side_effect = kube
-        self.network.resume(self.target)
+        preview = json.loads(self.invoke("apply"))
+        self.assertIn("Cilium and Gateway API", preview["mutations"])
+        self.kube.assert_not_called()
+        self.invoke("apply", "--execute")
         calls = self.kube.call_args_list
         self.assertEqual(
             [c.args[2] for c in calls if c.args[1][0] == "apply"], [shared[1:], docs[:1], docs[1:]]
@@ -134,7 +167,15 @@ class NetworkTests(unittest.TestCase):
         self.lifecycle.finish_creation.assert_called_once()
         with self.assertRaisesRegex(ValueError, "cold Cilium"):
             self.network.install_apis(self.target, shared, docs, fresh=True)
-        status = self.network.health(self.target)
+        self.assert_health_observes_without_writes()
+
+    def assert_health_observes_without_writes(self):
+        self.kube.reset_mock()
+        preview = json.loads(self.invoke("health"))
+        self.assertIn("no desired-state mutation", preview["mutations"])
+        self.kube.assert_not_called()
+        status = json.loads(self.invoke("health", "--execute"))
+        self.assertFalse(any(c.args[1][0] == "apply" for c in self.kube.call_args_list))
         self.assertEqual(status["trafficAndTLS"], "requires separate qualify action")
         self.assertEqual(status["listener"]["address"], "127.0.0.1")
 

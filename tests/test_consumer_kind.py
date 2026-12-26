@@ -580,6 +580,49 @@ class ConsumerTests(unittest.TestCase):
         self.assertEqual({args[-1] for args in updates}, {"a" * 64, "b" * 64})
         self.assertFalse(any("rm" in call.args[1] for call in mocks["command"].call_args_list))
 
+    def test_network_creation_preview_matches_dispatch(self):
+        self.target = Target(
+            "fleetiq", "local-engine", self.root, "isolated-network-full-local", 18443
+        )
+        mocks = self.mock_runtime(existing=False)
+        args = [
+            "up",
+            "--profile",
+            self.target.profile,
+            "--consumer",
+            self.target.consumer,
+            "--docker-context",
+            self.target.docker_context,
+            "--state-root",
+            str(self.root),
+            "--https-port",
+            "18443",
+        ]
+        with (
+            patch.object(lifecycle, "listener"),
+            patch.object(lifecycle, "install") as install,
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(main(args), 0)
+            preview = json.loads(out.getvalue())
+            self.assertIn("Cilium and Gateway API", preview["mutations"])
+            self.assertFalse(self.target.directory.exists())
+            mocks["command"].assert_not_called()
+            install.assert_not_called()
+            self.assertEqual(main([*args, "--execute"]), 0)
+        record = state.load(self.target)
+        self.assertEqual(record["incarnation"], UID)
+        self.assertEqual(record["phase"], "ready")
+        self.assertEqual(
+            yaml.safe_load(self.target.path("kind.yaml").read_text()), preview["kindConfiguration"]
+        )
+        self.assertTrue(self.target.path("kubeconfig").exists())
+        self.assertEqual(
+            mocks["command"].call_args_list[0].args[1][:3], ["kind", "create", "cluster"]
+        )
+        mocks["capacity"].assert_called_once_with(self.target)
+        install.assert_called_once_with(self.target)
+
     def test_existing_cluster_is_never_adopted(self):
         self.mock_runtime()
         with self.assertRaises(ValueError):

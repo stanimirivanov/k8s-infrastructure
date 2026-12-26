@@ -128,13 +128,15 @@ class Command:
         spaces = self.namespaces(args.delegation, target) if args.delegation else ()
         if args.delegation and not spaces:
             raise ValueError("Database delegation requires explicit databaseNamespaces opt-in")
+        if args.action == "qualify" and spaces:
+            raise ValueError("Neutral qualification must not select consumer database namespaces")
         if not args.execute:
             return {
-                **self._preview(target, args),
+                **self._preview(target, args, spaces),
                 "databaseNamespaces": spaces,
                 "controllers": list(CONTROLLERS),
                 "controllerRequests": {"cpu": "300m", "memory": "448Mi"},
-                "qualification": "One neutral namespace, one single-instance PostgreSQL Cluster and one mount probe; two 1Gi claims. Restart its database Pod, delete/recreate only its CNPG operator Deployment, delete neutral owner/PVC and explicitly rebind the exact retained PV. No consumer backup or bucket created.",
+                "qualification": "Separate qualify action: one neutral namespace, one single-instance PostgreSQL Cluster and one mount probe; two 1Gi claims. Restart its database Pod, delete/recreate only its CNPG operator Deployment, delete neutral owner/PVC and explicitly rebind the exact retained PV. No consumer backup or bucket created.",
                 "disposal": "Whole-target removal destroys node-local data; requires separate exact confirmation and authorization.",
             }
         return self._execute(target, args.action, spaces)
@@ -159,25 +161,50 @@ class Command:
             "qualification": "Continue the exact successful minimal-demo network qualification. Stage five bounded controllers, verify webhook and certificate issuance, then verify individual stop-before-start replacements. No persisted database instance or PVC.",
         }
 
-    def _preview(self, target: Target, args: argparse.Namespace) -> Document:
+    def _preview(
+        self, target: Target, args: argparse.Namespace, spaces: tuple[str, ...] = ()
+    ) -> Document:
         assets = self.policy.database.assets
         release = assets.selection()
+        health = (
+            "Verify private identity; read selected assets (download if unstaged), controller "
+            "readiness and storage configuration; no desired-state mutation."
+        )
+        effects = {
+            "apply": "Verify owned healthy networking; read selected assets (download if unstaged), install cert-manager, CloudNativePG and Barman APIs and controllers, RBAC, webhooks, namespaces and local-retained StorageClass.",
+            "health": health,
+            "handoff": health,
+            "qualify": "Check healthy ownership; perform disruptive neutral persistence tests: create database and mount probe, restart the Pod, delete/recreate the CNPG operator Deployment, delete neutral owner/PVC and rebind retained PV. Retain the fixtures.",
+        }[args.action]
+        if spaces:
+            effects += (
+                " Configure quotas and native admission for the selected database namespaces."
+                if args.action == "apply"
+                else " Observe quotas and native admission for the selected database namespaces."
+            )
+        if target.profile == MINIMAL_PROFILE:
+            effects = "Continue the admitted network qualification: install bounded database controllers, check webhook and certificate issuance, perform stop-before-start controller replacements and retain private receipt. No database or PVC."
         return {
             "action": args.action,
             "execution": "not-performed",
             "cluster": target.name,
             "context": target.context,
             "dockerContext": target.docker_context,
+            "profile": target.profile,
+            "httpsPort": target.https_port,
+            "kubeconfigReference": str(target.path("kubeconfig")),
+            "mutations": effects,
+            "approval": (
+                "Explicit qualification approval required; --execute, original --request and --host-id"
+                if target.profile == MINIMAL_PROFILE
+                else "Explicit approval required for this action and target; --execute"
+            ),
             "assets": release,
             "storageClass": assets.storage_class(target, release=release),
         }
 
     def _execute(self, target: Target, action: str, spaces: tuple[str, ...]) -> Document:
         if action == "qualify":
-            if spaces:
-                raise ValueError(
-                    "Neutral qualification must not select consumer database namespaces"
-                )
             return self.qualify(target)
         database = self.policy.database
         if action == "apply":

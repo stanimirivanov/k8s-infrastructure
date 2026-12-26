@@ -100,10 +100,13 @@ Repeat that same command after reconnecting. No checkout or environment
 selection is needed. The preview reads local input and ownership metadata,
 never kubeconfig contents. It runs no tools and writes no state.
 
-Expect `execution: not-performed`. Check the cluster, context, listener
-and budgets. With `localOwner: absent` you see proposed creation. With
+Expect `execution: not-performed`. Check the target, `mutations` and
+`approval`, then the listener and budgets in the detailed configuration.
+With `localOwner: absent` you see proposed creation. With
 `matching` you see a health preview. Neither proves live identity, free
 capacity or readiness. A selection grants no approval.
+The `approval` field identifies the corresponding checkout action, which
+uses the same target inputs. Follow the walkthrough for execution.
 
 Use only the five fields above, an absolute path without links and a
 dedicated directory. On refusal check file ownership, permissions and

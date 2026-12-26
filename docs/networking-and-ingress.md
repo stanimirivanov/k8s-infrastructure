@@ -58,8 +58,11 @@ uv run --locked python -m scripts.consumer_kind up \
 
 Preview performs no subprocess, downloads, kubeconfig reads, state writes or
 listener reservation. Review the profile, context, state root, port and budgets,
-then obtain execution authorization and add `--execute`. A collision fails without
-port substitution. The actual node bindings must match the reviewed mapping.
+then read `mutations` and `approval` for the chosen action. The creation
+preview includes node configuration, private identity and Cilium/Gateway
+installation. Obtain execution authorization and add `--execute`. A collision
+fails without port substitution. The actual node bindings must match the
+reviewed mapping.
 
 The profile disables kindnet and kube-proxy during creation. Nodes remain
 NotReady until Cilium is installed; that is expected bootstrap sequencing, not
@@ -75,7 +78,12 @@ uv run --locked python -m scripts.network health \
   --docker-context desktop-linux --state-root ../example-state --https-port 18443
 ```
 
-This is a preview until `--execute` is supplied. Executed health/handoff reports
+This is a preview until `--execute` is supplied. Its `mutations` describes
+observation of identity, assets and live readiness. Use `apply` only for
+explicit partial-bootstrap recovery. `qualify` adds neutral fixtures and
+traffic/TLS tests. `remove` previews whole-target deletion and its exact
+confirmation; obtain separate authorization for that action.
+Executed health/handoff reports
 exact target/incarnation/source, versions, GatewayClass, intended loopback mapping,
 resource envelope, controller configuration and rollouts. Traffic and TLS remain
 unqualified until their separate native tests pass. No sign-in or database

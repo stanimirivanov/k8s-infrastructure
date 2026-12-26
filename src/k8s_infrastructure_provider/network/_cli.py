@@ -152,18 +152,38 @@ class Command:
         return result
 
     def _preview(self, args: argparse.Namespace, target: Target, hostname: str) -> Document:
+        health = (
+            "Verify private owner and live identity; read selected assets (download if unstaged), "
+            "controller readiness and GatewayClass; no desired-state mutation."
+        )
+        effects = {
+            "apply": "Verify the exact partial creation and owner; read selected assets (download if unstaged), install Cilium and Gateway API schemas, namespaces, controllers, GatewayClass and admission resources; record ready ownership after checks.",
+            "health": health,
+            "handoff": health,
+            "qualify": "Check healthy ownership; create neutral namespaces, probe workloads, policies, TLS Secret, Gateway and routes. Exercise traffic and TLS; fixtures retained for inspection.",
+            "remove": "Verify exact ownership, delete the whole target including node-local data and clear its dedicated state after confirmed absence. Host trust store stays intact.",
+        }
         return {
             "action": args.action,
             "execution": "not-performed",
             "cluster": target.name,
             "context": target.context,
             "dockerContext": target.docker_context,
-            "kindConfiguration": self.network.lifecycle.profiles.configuration(target),
+            "profile": target.profile,
+            "kubeconfigReference": str(target.path("kubeconfig")),
             "origin": f"https://{hostname}:{target.https_port}",
-            "assets": self.network.assets.selection(),
             "mutations": (
-                "Verify admitted capped pre-Cilium nodes, stage Cilium, then create disposable bounded probe fixtures. Retain receipt and fixtures; remove through minimal_bootstrap down."
+                "Verify admitted capped pre-Cilium nodes; install Cilium and Gateway API resources and create disposable bounded probe fixtures including policy and TLS. Retain receipt and fixtures; remove through minimal_bootstrap down."
                 if target.profile == MINIMAL_PROFILE
-                else "Create only fresh-profile CNI/Gateway resources; apply explicitly recovers this profile's partial bootstrap. Qualify creates neutral namespaces, policies, TLS leaf and routes. Removal destroys only the confirmed whole target; no in-place CNI uninstall or trust-store change."
+                else effects[args.action]
             ),
+            "approval": (
+                f"Separate deletion approval required; --execute --confirm-delete {target.name}"
+                if args.action == "remove"
+                else "Explicit qualification approval required; --execute, original --request and --host-id"
+                if target.profile == MINIMAL_PROFILE
+                else "Explicit approval required for this action and target; --execute"
+            ),
+            "kindConfiguration": self.network.lifecycle.profiles.configuration(target),
+            "assets": self.network.assets.selection(),
         }

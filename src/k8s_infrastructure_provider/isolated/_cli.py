@@ -11,7 +11,7 @@ import yaml
 
 from ._arguments import parse_target
 from ._lifecycle import Lifecycle
-from ._profile import MINIMAL_PROFILE, TRANSITION_TEST_PROFILE, Capacity, Target
+from ._profile import MINIMAL_PROFILE, NETWORK_PROFILES, TRANSITION_TEST_PROFILE, Capacity, Target
 
 _DESCRIPTION = "Preview or explicitly operate the reviewed isolated-local consumer profile."
 
@@ -75,27 +75,45 @@ def describe(
     capacity: Capacity,
 ) -> dict[str, Any]:
     """Describe isolated effects without constructing a live lifecycle."""
+    create = (
+        "Check host prerequisites and vacancy; create only the absent named cluster. "
+        "Reserve private owner.json, kind.yaml and kubeconfig; journal node IDs and cluster UID. "
+        "Set node caps, inspect/backup/update private kubelet configs and restart kubelets."
+    )
+    if target.profile in NETWORK_PROFILES:
+        create += (
+            " Read selected assets and install Cilium and Gateway API resources before readiness."
+        )
+    else:
+        create += " Use kindnet and kube-proxy."
     return {
         "action": action,
+        "execution": "not-performed",
         "consumer": target.consumer,
         "cluster": target.name,
         "context": target.context,
         "dockerContext": target.docker_context,
+        "profile": target.profile,
+        "httpsPort": target.https_port,
         "kubeconfigReference": str(target.path("kubeconfig")),
+        "mutations": {
+            "up": create,
+            "ensure": f"For an absent cluster and state: {create} Otherwise verify exact healthy ownership; no repair.",
+            "health": "Read private identity and observe owned cluster readiness and capacity; no desired-state mutation.",
+            "handoff": "Read private identity and observe ownership, readiness and capacity for handoff; no desired-state mutation.",
+            "down": "Verify ownership, permanently delete only the confirmed owned cluster and node-local data, then remove its dedicated state files after confirmed absence.",
+        }[action],
+        "approval": (
+            f"Separate deletion approval required; from the reviewed checkout run python -m scripts.consumer_kind down with the same target, --execute --confirm-delete {target.name}"
+            if action == "down"
+            else f"Explicit approval required; from the reviewed checkout run python -m scripts.consumer_kind {action} with the same target and --execute"
+        ),
         "kindConfiguration": configuration,
         "resourceBudgets": profile,
         "capacityPolicy": capacity.POLICY,
         "schedulerEnvelopes": {
             role: capacity.envelope(budget) for role, budget in profile["nodes"].items()
         },
-        "mutations": {
-            "up": "Create only the absent named cluster and reserve private identity files; bound owned nodes; inspect/backup/update private kubelet configs and restart kubelets to correct allocatable before readiness",
-            "ensure": "Create only when cluster and state are absent, including explicit kubelet capacity configuration; otherwise only verify exact healthy ownership",
-            "health": "Observe owned cluster identity, readiness and capacity; no desired-state mutation",
-            "handoff": "Observe public capability metadata after exact ownership/readiness checks",
-            "down": "Permanently delete only the confirmed owned cluster and its dedicated state files",
-        }[action],
-        "execution": "not-performed",
         **(
             {
                 "testOnly": True,

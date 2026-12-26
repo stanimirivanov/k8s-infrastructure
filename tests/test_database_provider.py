@@ -26,6 +26,28 @@ class ProviderTests(unittest.TestCase):
         self.lifecycle = Mock()
         self.db = provider.Database(self.assets, self.lifecycle, self.kube, Mock(), Mock(), Mock())
 
+    def invoke(self, action, *options):
+        cli = provider.Command(
+            provider.Policy(self.db), Mock(), Mock(), Mock(), Mock(), Mock(), Mock()
+        )
+        args = [
+            action,
+            "--profile",
+            self.target.profile,
+            "--consumer",
+            self.target.consumer,
+            "--docker-context",
+            self.target.docker_context,
+            "--state-root",
+            str(self.target.state_root),
+            "--https-port",
+            str(self.target.https_port),
+            *options,
+        ]
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cli.main(args), 0, output.getvalue())
+        return json.loads(output.getvalue())
+
     def test_retained_class_cannot_be_default_or_delete(self):
         expected = self.assets.storage_class(self.target)
         self.assertEqual(expected["metadata"]["name"], "local-retained")
@@ -169,11 +191,19 @@ class ProviderTests(unittest.TestCase):
         return original, groups, docs, driver, live
 
     def test_controller_inventory_and_install_order(self):
+        self.target = replace(
+            self.target, state_root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        )
         original, _, _, driver, live = self.staged()
+        self.lifecycle.runtime.incarnation.return_value = "fixture"
         with patch.object(
             provider.Assets, "download", return_value=original | {"kind-storage": driver}
         ):
-            installed = self.db.install(self.target)
+            preview = self.invoke("apply")
+            self.assertIn("local-retained StorageClass", preview["mutations"])
+            self.assertFalse(live)
+            self.kube.assert_not_called()
+            installed = self.invoke("apply", "--execute")
             self.assertEqual(installed["dataRetention"], "requires separate native qualification")
             self.assertIn("consumer drill", installed["backupIntegration"]["backupRestore"])
             order = [key[1] for key in live if key[0] == "Deployment"]
@@ -181,7 +211,12 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(order[-2:], ["cnpg-controller-manager", "barman-cloud"])
             self.assertEqual(list(live)[-1], ("StorageClass", "local-retained"))
             self.assertTrue(all(name.startswith("cert-manager") for name in order[:3]))
-            self.assertEqual(self.db.health(self.target)["controllerReadiness"], "observed")
+            self.kube.reset_mock()
+            preview = self.invoke("health")
+            self.assertIn("no desired-state mutation", preview["mutations"])
+            self.kube.assert_not_called()
+            self.assertEqual(self.invoke("health", "--execute")["controllerReadiness"], "observed")
+            self.assertFalse(any(c.args[1][0] == "apply" for c in self.kube.call_args_list))
             operator = live["Deployment", "cnpg-controller-manager"]
             with self.assertRaisesRegex(ValueError, "missing"):
                 self.db.operator(self.target)
