@@ -25,6 +25,10 @@ type Document = dict[str, Any]
 
 MINIMAL_PROFILE = profiles.MINIMAL_PROFILE
 NETWORK_PROFILES = profiles.NETWORK_PROFILES
+_QUALIFICATION_EGRESS = (
+    "Exercise traffic and TLS, including outbound HTTPS probes from the neutral client "
+    "to raw.githubusercontent.com and registry-1.docker.io."
+)
 
 
 def _emit(message: str) -> None:
@@ -152,18 +156,51 @@ class Command:
         return result
 
     def _preview(self, args: argparse.Namespace, target: Target, hostname: str) -> Document:
+        release_reads = (
+            "read verified staged release inputs when selected, otherwise download 24 pinned networking assets over host-side HTTPS"
+            if target.profile == "isolated-network-local"
+            else "download 24 pinned networking assets over host-side HTTPS"
+        )
+        health = (
+            f"Verify private owner and live identity; {release_reads}, then read "
+            "controller readiness and GatewayClass; no desired-state mutation."
+        )
+        effects = {
+            "apply": f"Verify the exact partial creation and owner; {release_reads}, install Cilium and Gateway API schemas, namespaces, controllers, GatewayClass and admission resources; record ready ownership after checks.",
+            "health": health,
+            "handoff": health,
+            "qualify": (
+                f"Check healthy ownership; {release_reads} and create neutral "
+                "namespaces, probe workloads, policies, TLS Secret, Gateway and routes. "
+                f"{_QUALIFICATION_EGRESS} Fixtures retained for inspection."
+            ),
+            "remove": "Verify exact ownership, delete the whole target including node-local data and clear its dedicated state after confirmed absence. Host trust store stays intact.",
+        }
         return {
             "action": args.action,
             "execution": "not-performed",
             "cluster": target.name,
             "context": target.context,
             "dockerContext": target.docker_context,
-            "kindConfiguration": self.network.lifecycle.profiles.configuration(target),
+            "profile": target.profile,
+            "kubeconfigReference": str(target.path("kubeconfig")),
             "origin": f"https://{hostname}:{target.https_port}",
-            "assets": self.network.assets.selection(),
             "mutations": (
-                "Verify admitted capped pre-Cilium nodes, stage Cilium, then create disposable bounded probe fixtures. Retain receipt and fixtures; remove through minimal_bootstrap down."
+                "Verify admitted capped pre-Cilium nodes; required host-side HTTPS downloads of the pinned "
+                "Cilium chart and Gateway API/Cilium CRD manifests (24 assets). Verify separately pre-staged images "
+                "on the assigned nodes; install Cilium and Gateway API resources "
+                "and create disposable bounded probe fixtures including policy and TLS. "
+                f"{_QUALIFICATION_EGRESS} Retain receipt and fixtures; remove through minimal_bootstrap down."
                 if target.profile == MINIMAL_PROFILE
-                else "Create only fresh-profile CNI/Gateway resources; apply explicitly recovers this profile's partial bootstrap. Qualify creates neutral namespaces, policies, TLS leaf and routes. Removal destroys only the confirmed whole target; no in-place CNI uninstall or trust-store change."
+                else effects[args.action]
             ),
+            "approval": (
+                f"Separate deletion approval required; --execute --confirm-delete {target.name}"
+                if args.action == "remove"
+                else "Explicit qualification approval required; --execute, original --request and --host-id"
+                if target.profile == MINIMAL_PROFILE
+                else "Explicit approval required for this action and target; --execute"
+            ),
+            "kindConfiguration": self.network.lifecycle.profiles.configuration(target),
+            "assets": self.network.assets.selection(),
         }

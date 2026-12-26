@@ -56,6 +56,7 @@ def test_same_preview_as_checkout_in_a_fresh_directory(selection, tmp_path, caps
     assert result.pop("localOwner") == "absent"
     assert result == expected
     assert result["execution"] == "not-performed"
+    assert "scripts.consumer_kind up" in result["approval"]
     assert list(tmp_path.iterdir()) == [selection]
 
 

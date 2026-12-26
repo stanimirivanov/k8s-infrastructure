@@ -148,8 +148,17 @@ bash "$REGISTERED_KIND" plan stargazer/sandbox "$ENVIRONMENT"
 
 The installed equivalent is
 `k8s-infrastructure plan --provider "$PROVIDER_CHECKOUT" stargazer/sandbox "$ENVIRONMENT"`.
-Use `preview` for offline rehearsal. The registered plan reads Docker and
-runs OpenTofu against the dedicated local backend.
+This is a host-observing planning operation. It requires the existing
+registration, a clean environment checkout at the reviewed HEAD, the
+selected provider checkout with the exact pinned commit locally available,
+its bootstrapped `.venv`, the registered Docker daemon and the pinned
+OpenTofu mirror. It reads
+Docker and the dedicated local backend and writes private plan artifacts.
+It does not create or change the managed cluster. For offline input review,
+check the declaration against the local version 1 schema and review the
+pin and configuration files. The installed top-level `preview` command
+describes historical rehearsals only. Registered targets have no equivalent
+offline preview command or offline saved-plan route.
 
 The operation prints the private `REVIEW.md` path in
 `$KIND_REGISTRATIONS/.plans/<owner>/<target>/plan.*`. Read `plan.txt` and the
@@ -444,13 +453,21 @@ reserved for its existing qualification. Omit the field or set it to `false`
 for the original Cilium, standard PVC and Argo CD bootstrap. The reservation
 fixes the opt-in for the lifetime of the target.
 
-The opt-in offline `plan` uses local `python3` (3.10 or newer) and its standard library to
-validate the selected Git blobs. Its review links to `database-capability.json`
-in the same private directory. Review the asset versions, URLs and SHA-256
-values, immutable workload images, controller placement and storage settings
-alongside the saved plan. The preview lists the inherited kind provisioner and
-helper reference pins separately. Bootstrap checks the inherited configuration
-and image tags. The reference digests identify the reviewed inputs.
+Review the opt-in locally in the committed declaration and selected Git blobs.
+After registration, use the same [host-observing plan command](#save-a-plan-for-review)
+and checkout prerequisites as for the ordinary checkout profile, including
+the pinned Python 3.12 environment. The database opt-in also requires the
+checkout's `src/k8s_infrastructure_provider/database/_pins.py` validator to
+be byte-identical to that file in the exact pinned provider commit. A
+missing or differing validator refuses the plan before OpenTofu. Use the
+reviewed provider checkout with the matching validator and retry.
+The plan review links to
+`database-capability.json` in the same private directory. Review the asset
+versions, URLs and SHA-256 values, immutable workload images, controller
+placement and storage settings alongside the saved plan. The review lists
+the inherited kind provisioner and helper reference pins separately.
+Bootstrap checks the inherited configuration and image tags. The reference
+digests identify the reviewed inputs.
 
 Apply records the target identity. To authorize `bootstrap`, retain the original
 approved plan directory and apply receipts. Bootstrap matches the current

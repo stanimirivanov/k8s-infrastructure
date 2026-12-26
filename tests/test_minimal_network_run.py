@@ -17,7 +17,9 @@ from src.k8s_infrastructure_provider import (
     network,
     runtime,
 )
+from src.k8s_infrastructure_provider.assets import GATEWAY_CRDS
 from src.k8s_infrastructure_qualification import network as probes
+from tests.fixtures import asset_http
 from tests.fixtures import network_chart as render
 from tests.fixtures.minimal_network import CONFIG, Cluster, inspect_image
 
@@ -45,7 +47,7 @@ class MinimalRunTests(unittest.TestCase):
                 self.operation.qualify(target, hostname, {}, "boot")
         self.bootstrap.network_operation.assert_not_called()
 
-    def prepare(self):
+    def prepare(self, *, real_download=False):
         self.target.directory.mkdir(mode=0o700)
         self.path = self.target.directory / f"{self.target.name}.network-qualification.json"
         self.cluster = Cluster(self.target, cold_start.compat.foundation)
@@ -62,13 +64,25 @@ class MinimalRunTests(unittest.TestCase):
             "control-plane": {"cpuMillicores": 1750, "memoryBytes": 3484 * 1024**2},
             "worker": {"cpuMillicores": 1750, "memoryBytes": 7580 * 1024**2},
         }
-        self.cni.assets = network.Assets(
-            render.ROOT, lambda: render.RELEASE, lambda target: self.bounds
-        )
-        self.enterContext(
-            patch.object(network.Assets, "selection", return_value=render.staged(data))
-        )
-        self.enterContext(patch.object(network.Assets, "download_bounded", return_value=(data, [])))
+        if real_download:
+            self.asset_dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            pins = json.loads(render.RELEASE.read_bytes())
+            asset_http.stage_network(self.asset_dir, pins, GATEWAY_CRDS)
+            release = self.asset_dir / "releases.json"
+            release.write_text(json.dumps(pins))
+            self.cni.assets = network.Assets(
+                render.ROOT, lambda: release, lambda target: self.bounds
+            )
+        else:
+            self.cni.assets = network.Assets(
+                render.ROOT, lambda: render.RELEASE, lambda target: self.bounds
+            )
+            self.enterContext(
+                patch.object(network.Assets, "selection", return_value=render.staged(data))
+            )
+            self.enterContext(
+                patch.object(network.Assets, "download_bounded", return_value=(data, []))
+            )
 
     def prepare_bootstrap(self):
         prior = dict(
@@ -251,7 +265,7 @@ class MinimalRunTests(unittest.TestCase):
         self.refused("startup-cilium")
         self.checks.traffic.assert_not_called()
 
-    def command(self):
+    def command(self, *, execute=True, bound=False):
         import io
         from contextlib import redirect_stdout
 
@@ -259,9 +273,10 @@ class MinimalRunTests(unittest.TestCase):
         from scripts.providers.local_kind.minimal_demo import network as legacy
 
         request = self.root / "request.json"
-        request.write_text("{}")
+        if execute:
+            request.write_text("{}")
         output = io.StringIO()
-        if type(legacy.provider) is minimal_network.MinimalNetwork:
+        if not bound and type(legacy.provider) is minimal_network.MinimalNetwork:
             self.enterContext(patch.object(legacy.operations, "provider", self.provider))
             self.enterContext(patch.object(legacy.operations, "probes", self.checks))
             main = entry.main
@@ -288,14 +303,37 @@ class MinimalRunTests(unittest.TestCase):
                     str(self.root),
                     "--https-port",
                     "18443",
-                    "--request",
-                    str(request),
-                    "--host-id",
-                    "boot",
-                    "--execute",
+                    *(
+                        ["--request", str(request), "--host-id", "boot", "--execute"]
+                        if execute
+                        else []
+                    ),
                 ]
             )
         return code, json.loads(output.getvalue())
+
+    def test_command_preview_discloses_required_network_asset_downloads(self):
+        self.prepare(real_download=True)
+        self.cni.lifecycle.profiles.configuration.return_value = {}
+        with asset_http.environment(self.asset_dir, mode="count"):
+            code, preview = self.command(execute=False, bound=True)
+            self.assertEqual(code, 0)
+            self.assertFalse(self.path.exists())
+            self.bootstrap.network_operation.assert_not_called()
+            self.assertFalse(list(self.asset_dir.glob("transfer-*")))
+            with patch.object(
+                network.Assets,
+                "render_accounted",
+                side_effect=ValueError("fixture stopped after asset reads"),
+            ):
+                code, result = self.command(bound=True)
+            self.assertEqual(code, 1)
+            self.assertEqual(result["failure"]["phase"], "network-assets")
+        self.assertEqual(len(list(self.asset_dir.glob("transfer-*"))), 24)
+        self.cni.install_apis.assert_not_called()
+        self.assertIn("required host-side HTTPS downloads", preview["mutations"])
+        self.assertIn("24 assets", preview["mutations"])
+        self.assertIn("separately pre-staged images", preview["mutations"])
 
     def test_command_success_reports_only_network_qualification(self):
         self.prepare()

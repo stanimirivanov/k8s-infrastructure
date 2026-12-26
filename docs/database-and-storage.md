@@ -125,12 +125,20 @@ uv run --locked python -m scripts.database apply \
   --docker-context desktop-linux --state-root ../example-private --https-port 18444
 ```
 
-Review target, versions, namespace/cluster API effects, resource envelope and data
-disposal. Obtain explicit authorization under CONTRIBUTING, then repeat with
+Review the target, `mutations` and `approval` first, then the selected
+versions, namespace/cluster API effects and resource envelope. The
+`qualification` and `disposal` details describe separate actions. Obtain
+explicit authorization under CONTRIBUTING, then repeat with
 `--execute`. Use the same flags with `health` or `handoff --execute` for read-only
 observation. Only `apply` can resume an inspected partial install. It verifies
 identity, shared schemas and resource ownership first; it never forces conflicts
 or implicitly upgrades an existing differently selected installation.
+
+Qualification writes a ResourceQuota in the neutral namespace and two
+cluster-scoped admission policies with two bindings. The policies match only
+that namespace. The operator removal/recovery check re-fetches the pinned
+cert-manager, CloudNativePG and Barman HTTPS manifests even when a release
+store is selected. Review these effects before approving qualification.
 
 Installation orders cert-manager APIs/controllers before CloudNativePG and the
 plugin. It waits for CRD establishment, native rollout and plugin certificates.

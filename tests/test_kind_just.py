@@ -3744,6 +3744,45 @@ printf 'invoked\n' >> "$0.called"
         self.assertIn("database capability pins are invalid", plan.stderr)
         self.assertFalse((self.bin / "tofu.plans").exists())
 
+    def test_perf_checkout_database_plan_requires_identical_checkout_validator(self):
+        target, environment, candidate = self.prepare_target("perfeng", "perfeng-db-fixture")
+        declaration = environment / "targets/sandbox.json"
+        self.write_json(
+            declaration,
+            json.loads(declaration.read_text())
+            | {
+                "profile": "kind-perfeng-checkout",
+                "httpsPort": 18455,
+                "databaseCapability": True,
+            },
+        )
+        self.commit(environment)
+        registered = self.register("native", target, environment, candidate)
+        self.assertEqual(registered.returncode, 0, registered.stderr)
+        validator = self.provider / "src/k8s_infrastructure_provider/database/_pins.py"
+        original = validator.read_bytes()
+        validator.write_bytes(original + b"\n")
+        refused = self.plan("native", target, environment)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("checkout containing the reviewed database pin validator", refused.stderr)
+        self.assertFalse((self.bin / "tofu.plans").exists())
+        plain, plain_environment, plain_candidate = self.prepare_target("plain", "plain-fixture")
+        plain_declaration = plain_environment / "targets/sandbox.json"
+        self.write_json(
+            plain_declaration,
+            json.loads(plain_declaration.read_text())
+            | {"profile": "kind-perfeng-checkout", "httpsPort": 18456},
+        )
+        self.commit(plain_environment)
+        _, plain_plan = self.approved_plan("native", plain, plain_environment, plain_candidate)
+        self.assertFalse(plain_plan.with_name("database-capability.json").exists())
+        validator.write_bytes(original)
+        restored = self.plan("native", target, environment)
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertTrue(
+            Path(restored.stdout.strip()).with_name("database-capability.json").is_file()
+        )
+
     def test_perf_checkout_destroy_checks_exact_prior_topology_and_retires_registration(self):
         target, environment, candidate = self.prepare_target("perfeng", "perfeng-fixture")
         declaration = environment / "targets/sandbox.json"

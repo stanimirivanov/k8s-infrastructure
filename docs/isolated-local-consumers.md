@@ -78,8 +78,14 @@ uv run --locked --offline --no-sync python -m scripts.database apply "${sandbox[
 ```
 
 Expect `execution: not-performed` on both previews. Review the cluster name,
-`kind-sandbox-local` context, private kubeconfig path, budgets and selected
-assets. Stop on any mismatch. No plan is saved. The
+`kind-sandbox-local` context, private kubeconfig path, `mutations` and
+`approval` before the detailed configuration, budgets and assets. Creation
+includes Cilium and Gateway API installation. Review their
+[selected assets](../clusters/local-kind/isolated-network-local/releases.json)
+as well. Creation reuses the verified release store when selected; otherwise
+it downloads the 24 pinned networking assets over host-side HTTPS. Database
+installation and disruptive qualification are separate
+actions. Stop on any mismatch. No plan is saved. The
 [registered plan](registered-kind-targets.md#save-a-plan-for-review) instead
 reads live inputs and saves private evidence.
 
