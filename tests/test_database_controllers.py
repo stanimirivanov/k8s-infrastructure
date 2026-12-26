@@ -1,9 +1,13 @@
 """Exercise the same controller gates in the checkout and installed wheel."""
 
+import base64
 import json
 import tempfile
 import unittest
 from contextlib import nullcontext
+from copy import deepcopy
+from dataclasses import replace
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -19,7 +23,9 @@ from src.k8s_infrastructure_provider import (
     runtime,
 )
 from src.k8s_infrastructure_provider import minimal_database as provider
-from tests.fixtures.database_rollout import DatabaseCluster
+from src.k8s_infrastructure_provider.assets import GATEWAY_CRDS
+from tests.fixtures import asset_http
+from tests.fixtures.database_rollout import DatabaseCluster, reference
 from tests.fixtures.minimal_network import CONFIG
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,7 +65,7 @@ class ControllerTests(unittest.TestCase):
             self.db, self.network, self.controllers, self.budget, self.checks, lambda *a, **kw: []
         )
 
-    def prepare(self):
+    def prepare(self, *, real_download=False):
         target = self.target
         target.directory.mkdir(mode=0o700)
         self.path = target.directory / f"{target.name}.database-qualification.json"
@@ -101,7 +107,7 @@ class ControllerTests(unittest.TestCase):
         self.enterContext(
             patch.object(cold_start.compat.checks, "tooling_metrics", return_value={})
         )
-        self.prepare_assets()
+        self.prepare_assets(real_download=real_download)
         self.prepare_probes()
 
     def network_receipt(self):
@@ -143,7 +149,7 @@ class ControllerTests(unittest.TestCase):
             nodePeakCeilingBytes={},
         )
 
-    def prepare_assets(self):
+    def prepare_assets(self, *, real_download=False):
         assets = yaml.safe_load((ROOT / "tests/fixtures/database-controllers.yaml").read_bytes())
         self.groups = self.db.assets.render(self.target, assets)
         for kind, name in [
@@ -161,10 +167,73 @@ class ControllerTests(unittest.TestCase):
                 image: {"configDigest": CONFIG} for image in images["worker"]
             }
         }
-        self.enterContext(
-            patch.object(database.Assets, "download_bounded", return_value={"kind-storage": []})
-        )
+        if not real_download:
+            self.enterContext(
+                patch.object(database.Assets, "download_bounded", return_value={"kind-storage": []})
+            )
         self.enterContext(patch.object(database.Assets, "render", return_value=self.groups))
+
+    def prepare_remote_assets(self):
+        self.asset_dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.bootstrap.commands.remaining_timeout.return_value = 30
+        db_pins = self.db.assets.selection()
+        net_pins = json.loads(
+            (ROOT / "clusters/local-kind/isolated-network-local/releases.json").read_bytes()
+        )
+        asset_http.stage_database(self.asset_dir, db_pins)
+        asset_http.stage_network(self.asset_dir, net_pins, GATEWAY_CRDS)
+        db_file, net_file = self.asset_dir / "database.json", self.asset_dir / "network.json"
+        db_file.write_text(json.dumps(db_pins))
+        net_file.write_text(json.dumps(net_pins))
+        self.db.assets = replace(self.db.assets, release_file=lambda: db_file)
+        native_network = network.Assets(ROOT, lambda: net_file, lambda _: envelopes())
+        self.network.network.assets.release_file.return_value = net_file
+        self.network.network.assets.selection.side_effect = native_network.selection
+        self.network.network.assets.download_bounded.side_effect = native_network.download_bounded
+        previous = self.target.directory / f"{self.target.name}.network-qualification.json"
+        previous.write_text(
+            json.dumps(json.loads(previous.read_bytes()) | {"artifactPins": net_pins})
+        )
+
+    def record_recovery_resources(self):
+        evidence = import_module(
+            database.__name__.replace(
+                "k8s_infrastructure_provider", "k8s_infrastructure_qualification"
+            )
+        )
+        public_ca = "fixture API server CA\n"
+
+        def kube(target, args, documents=None, **options):
+            if args[:4] == ["-n", "cert-manager", "get", "configmap"]:
+                return json.dumps({"data": {"ca.crt": public_ca}})
+            if args[:2] == ["get", "validatingwebhookconfiguration"]:
+                item = deepcopy(
+                    self.cluster.objects["ValidatingWebhookConfiguration", args[2], None]
+                )
+                item["webhooks"][0]["clientConfig"]["caBundle"] = base64.b64encode(
+                    public_ca.encode()
+                ).decode()
+                return json.dumps(item)
+            self.cluster.kube(target, args, documents, **options)
+            if args[0] == "create" and "-o" in args:
+                assert documents is not None
+                return json.dumps(self.cluster.objects[reference(documents[0])])
+            return ""
+
+        probes = evidence.ControllerProbes(
+            kube,
+            Mock(),
+            Mock(),
+            Mock(),
+            Mock(),
+            lambda _: nullcontext(),
+            reference,
+            Mock(),
+            "fixture",
+        )
+        self.checks.recovery_certificate.side_effect = probes.recovery_certificate
+        self.checks.create_recovery_certificate.side_effect = probes.create_recovery_certificate
+        self.checks.probe_ca_injection.side_effect = probes.probe_ca_injection
 
     def prepare_probes(self):
         checks = self.checks
@@ -358,7 +427,7 @@ class ControllerTests(unittest.TestCase):
             self.operation.qualify(replace(self.target, https_port=None), {}, "boot")
         self.bootstrap.network_operation.assert_not_called()
 
-    def command(self):
+    def command(self, *, execute=True, bound=False):
         import io
         from contextlib import redirect_stdout
 
@@ -366,13 +435,20 @@ class ControllerTests(unittest.TestCase):
         from scripts.providers.local_kind.minimal_demo.database import qualification as legacy
 
         request = self.root / "request.json"
-        request.write_text("{}")
-        if type(legacy.operations) is provider.MinimalDatabase:
+        if execute:
+            request.write_text("{}")
+        if not bound and type(legacy.operations) is provider.MinimalDatabase:
             self.enterContext(patch.multiple(legacy.operations, **vars(self.operation)))
             main = cli.main
         else:
             main = database.Command(
-                Mock(), Mock(), Mock(), self.operation.qualify, Mock(), Mock(), Mock()
+                database.Policy(self.db),
+                Mock(),
+                Mock(),
+                self.operation.qualify,
+                Mock(),
+                Mock(),
+                Mock(),
             ).main
         with redirect_stdout(io.StringIO()) as output:
             code = main(
@@ -388,11 +464,11 @@ class ControllerTests(unittest.TestCase):
                     str(self.root),
                     "--https-port",
                     "18443",
-                    "--host-id",
-                    "boot",
-                    "--request",
-                    str(request),
-                    "--execute",
+                    *(
+                        ["--host-id", "boot", "--request", str(request), "--execute"]
+                        if execute
+                        else []
+                    ),
                 ]
             )
         return code, json.loads(output.getvalue())
@@ -412,3 +488,38 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(result, json.loads(self.path.read_text()))
         self.assertFalse(result["installedAcceptance"])
+
+    def test_cli_preview_discloses_downloads_and_recovery_creates(self):
+        self.prepare(real_download=True)
+        self.prepare_remote_assets()
+        self.record_recovery_resources()
+        with asset_http.environment(self.asset_dir, mode="count"):
+            code, preview = self.command(execute=False, bound=True)
+            self.assertEqual(code, 0)
+            self.assertFalse(self.path.exists())
+            self.assertFalse(self.cluster.objects)
+            self.assertFalse(list(self.asset_dir.glob("transfer-*")))
+            self.bootstrap.network_operation.assert_not_called()
+            code, result = self.command(bound=True)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(len(list(self.asset_dir.glob("transfer-*"))), 27)
+        self.assertTrue(result["installedDatabaseControllersQualified"])
+        recovery = [
+            item
+            for (kind, name, _), item in self.cluster.objects.items()
+            if kind == "Certificate" and name not in {"barman-cloud-client", "barman-cloud-server"}
+        ]
+        self.assertEqual(len(recovery), 1)
+        self.assertEqual(recovery[0]["metadata"]["namespace"], "cnpg-system")
+        webhook = self.cluster.objects[
+            "ValidatingWebhookConfiguration", result["postRestartCAInjection"]["name"], None
+        ]
+        self.assertEqual(webhook["webhooks"][0]["rules"], [])
+        self.assertEqual(webhook["webhooks"][0]["failurePolicy"], "Ignore")
+        for field in ("mutations", "qualification"):
+            self.assertIn(
+                "three pinned database manifests and 24 networking assets", preview[field]
+            )
+            self.assertIn("pre-staged images", preview[field])
+            self.assertIn("recovery Certificate", preview[field])
+            self.assertIn("inert cluster-scoped ValidatingWebhookConfiguration", preview[field])

@@ -40,6 +40,11 @@ and run `make database-asset-check` to verify the public assets and rendered
 provider inventory. Use its `minimalDemoRequiredImages` field with the
 [reviewed database staging procedure](minimal-preparation.md#stage-reviewed-images)
 to stage the five required controller images on the original worker.
+The qualification separately requires host-side HTTPS downloads of the three
+pinned database manifests and the 24 pinned networking assets. The latter
+are re-rendered to verify the retained Cilium qualification's resource
+selection. Image staging and the offline Python lock flags do not replace
+these manifest downloads.
 
 ## Commands
 
@@ -72,10 +77,11 @@ for the reviewed Barman issuer and client/server certificates, and exercises
 CNPG admission with a server dry-run. At startup and after Barman replacement,
 it checks that the reviewed CNPG plugin discovery Service has one ready endpoint
 for the current Barman Pod on the worker.
-It creates a new self-signed certificate after replacing the cert-manager
-controller to confirm that issuance resumes. After replacing the CA injector,
-it verifies injection of the public API server CA into a fresh webhook
-configuration with an empty rule list. The provider's admission rules remain
+It creates a new self-signed recovery Certificate after replacing the
+cert-manager controller to confirm that issuance resumes. After replacing the CA injector,
+it creates an inert cluster-scoped ValidatingWebhookConfiguration with an
+empty rule list and verifies injection of the public API server CA. The
+provider's admission rules remain
 in effect throughout. The probe creates no PostgreSQL instance, PVC or Barman
 backup.
 

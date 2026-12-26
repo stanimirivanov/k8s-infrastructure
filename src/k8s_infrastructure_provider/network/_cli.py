@@ -156,16 +156,21 @@ class Command:
         return result
 
     def _preview(self, args: argparse.Namespace, target: Target, hostname: str) -> Document:
+        release_reads = (
+            "read verified staged release inputs when selected, otherwise download 24 pinned networking assets over host-side HTTPS"
+            if target.profile == "isolated-network-local"
+            else "download 24 pinned networking assets over host-side HTTPS"
+        )
         health = (
-            "Verify private owner and live identity; read selected assets (download if unstaged), "
+            f"Verify private owner and live identity; {release_reads}, then read "
             "controller readiness and GatewayClass; no desired-state mutation."
         )
         effects = {
-            "apply": "Verify the exact partial creation and owner; read selected assets (download if unstaged), install Cilium and Gateway API schemas, namespaces, controllers, GatewayClass and admission resources; record ready ownership after checks.",
+            "apply": f"Verify the exact partial creation and owner; {release_reads}, install Cilium and Gateway API schemas, namespaces, controllers, GatewayClass and admission resources; record ready ownership after checks.",
             "health": health,
             "handoff": health,
             "qualify": (
-                "Check healthy ownership; read selected assets (download if unstaged) and create neutral "
+                f"Check healthy ownership; {release_reads} and create neutral "
                 "namespaces, probe workloads, policies, TLS Secret, Gateway and routes. "
                 f"{_QUALIFICATION_EGRESS} Fixtures retained for inspection."
             ),
@@ -181,7 +186,9 @@ class Command:
             "kubeconfigReference": str(target.path("kubeconfig")),
             "origin": f"https://{hostname}:{target.https_port}",
             "mutations": (
-                "Verify admitted capped pre-Cilium nodes; stage assets, install Cilium and Gateway API resources "
+                "Verify admitted capped pre-Cilium nodes; required host-side HTTPS downloads of the pinned "
+                "Cilium chart and Gateway API/Cilium CRD manifests (24 assets). Verify separately pre-staged images "
+                "on the assigned nodes; install Cilium and Gateway API resources "
                 "and create disposable bounded probe fixtures including policy and TLS. "
                 f"{_QUALIFICATION_EGRESS} Retain receipt and fixtures; remove through minimal_bootstrap down."
                 if target.profile == MINIMAL_PROFILE

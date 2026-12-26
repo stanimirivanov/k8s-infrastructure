@@ -60,6 +60,9 @@ def test_action_effects(tmp_path, capsys, command, action, expected):
     assert "--execute" in report["approval"]
     if command == "isolated":
         assert f"scripts.consumer_kind {action}" in report["approval"]
+        if action in {"up", "ensure"}:
+            assert "download" in report["mutations"]
+            assert "staged release" in report["mutations"]
     if action in {"down", "remove"}:
         assert "--confirm-delete sandbox-local" in report["approval"]
     details = "kindConfiguration" if command == "isolated" else "assets"
@@ -109,6 +112,21 @@ def test_minimal_preview_requires_original_admission(tmp_path, capsys, command):
             host in report["mutations"]
             for host in ("raw.githubusercontent.com", "registry-1.docker.io")
         )
+        assert "host-side HTTPS" in report["mutations"]
+        assert "pre-staged images" in report["mutations"]
+    else:
+        for field in ("mutations", "qualification"):
+            assert all(
+                term in report[field]
+                for term in (
+                    "host-side HTTPS",
+                    "networking assets",
+                    "pre-staged images",
+                    "recovery Certificate",
+                    "ValidatingWebhookConfiguration",
+                    "cluster-scoped",
+                )
+            )
     assert list(tmp_path.iterdir()) == []
 
 

@@ -1,6 +1,7 @@
 """Consumer identity, refusal and recovery tests without a live Docker/cluster dependency."""
 
 import copy
+import hashlib
 import io
 import json
 import os
@@ -10,9 +11,10 @@ import time
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from dataclasses import replace
+from importlib import import_module
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -29,6 +31,8 @@ from scripts.providers.local_kind.profile import (
 )
 from scripts.providers.local_kind.runtime import operations as runtime
 from scripts.providers.local_kind.state import operations as state
+from src.k8s_infrastructure_provider.assets import GATEWAY_CRDS
+from tests.fixtures import asset_http
 
 UID = "b0d8f12d-42ad-4eea-9303-ffaba205b01b"
 ENDPOINT = "unix:///var/run/docker.sock"
@@ -622,6 +626,82 @@ class ConsumerTests(unittest.TestCase):
         )
         mocks["capacity"].assert_called_once_with(self.target)
         install.assert_called_once_with(self.target)
+
+    def network_release_fixture(self, directory, staged, network_provider):
+        provider_root = Path(__file__).resolve().parents[1]
+        release = provider_root / "clusters/local-kind/isolated-network-local/releases.json"
+        pins = json.loads(release.read_bytes())
+        asset_http.stage_network(directory, pins, GATEWAY_CRDS)
+        selection = directory / "releases.json"
+        selection.write_text(json.dumps(pins))
+        if staged:
+            store = self.root / "release-inputs"
+            store.mkdir(mode=0o700)
+            (store / "sha256").mkdir(mode=0o700)
+            for pin in [pins["cilium"], pins["gateway"], *pins["ciliumCRDs"]]:
+                source = directory / hashlib.sha256(pin["url"].encode()).hexdigest()
+                saved = store / "sha256" / pin["sha256"]
+                saved.write_bytes(source.read_bytes())
+                saved.chmod(0o600)
+        return network_provider.Assets(provider_root, lambda: selection, Mock())
+
+    def exercise_creation_downloads(self, staged):
+        self.target = Target("fleetiq", "local-engine", self.root, "isolated-network-local", 18443)
+        assets_dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        lifecycle_module = import_module(type(lifecycle).__module__)
+        package = lifecycle_module.__name__.rsplit(".isolated.", 1)[0]
+        network_provider = import_module(f"{package}.network")
+        assets = self.network_release_fixture(assets_dir, staged, network_provider)
+        mocks = self.mock_runtime(existing=False)
+        mocks["clusters"].return_value = [self.target.name]
+        network = network_provider.Network(assets, lifecycle, Mock(return_value=""))
+        args = [
+            "up",
+            "--profile",
+            self.target.profile,
+            "--consumer",
+            self.target.consumer,
+            "--docker-context",
+            self.target.docker_context,
+            "--state-root",
+            str(self.root),
+            "--https-port",
+            "18443",
+        ]
+        with (
+            patch.object(
+                lifecycle_module,
+                "assess_creation",
+                return_value=({"blockers": {}}, ENDPOINT),
+            ),
+            patch.object(runtime, "engine", return_value=ENDPOINT),
+            patch.object(lifecycle, "install", network.install),
+            patch.object(
+                network_provider.Assets,
+                "render",
+                side_effect=ValueError("fixture stopped after asset reads"),
+            ),
+            asset_http.environment(assets_dir, mode="count"),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(main(args), 0)
+            preview = json.loads(out.getvalue())
+            self.assertFalse(self.target.directory.exists())
+            self.assertFalse(list(assets_dir.glob("transfer-*")))
+            mocks["command"].assert_not_called()
+            self.assertEqual(main([*args, "--execute"]), 1)
+            self.assertIn("fixture stopped after asset reads", out.getvalue())
+        self.assertEqual(len(list(assets_dir.glob("transfer-*"))), 0 if staged else 24)
+        self.assertIn(
+            "staged release inputs when selected, otherwise download", preview["mutations"]
+        )
+        self.assertIn("24 assets", preview["mutations"])
+
+    def test_creation_preview_matches_cold_network_downloads(self):
+        self.exercise_creation_downloads(False)
+
+    def test_creation_preview_matches_staged_network_reuse(self):
+        self.exercise_creation_downloads(True)
 
     def test_existing_cluster_is_never_adopted(self):
         self.mock_runtime()

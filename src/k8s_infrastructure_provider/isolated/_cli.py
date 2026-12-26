@@ -82,8 +82,12 @@ def describe(
     )
     if target.profile in NETWORK_PROFILES:
         create += (
-            " Read selected assets and install Cilium and Gateway API resources before readiness."
+            " Read the verified staged release inputs when selected, otherwise download the pinned "
+            "Cilium chart and Gateway API/Cilium CRD manifests over host-side HTTPS (24 assets)."
+            if target.profile == "isolated-network-local"
+            else " Download the pinned Cilium chart and Gateway API/Cilium CRD manifests over host-side HTTPS (24 assets)."
         )
+        create += " Install Cilium and Gateway API resources before readiness."
     else:
         create += " Use kindnet and kube-proxy."
     return {

@@ -41,6 +41,14 @@ _OPERATOR_REFETCH = (
     "Operator recovery re-fetches the three pinned cert-manager, CloudNativePG and Barman "
     "HTTPS manifests even with staged release inputs."
 )
+_MINIMAL_INPUTS = (
+    "Required host-side HTTPS downloads: three pinned database manifests and 24 networking assets "
+    "to revalidate the retained network. Read the local kind storage reference and verify separately pre-staged images on the original worker."
+)
+_MINIMAL_RECOVERY_WRITES = (
+    "Create a recovery Certificate and an inert cluster-scoped ValidatingWebhookConfiguration "
+    "with an empty rule list to verify public CA injection."
+)
 
 
 @dataclass(frozen=True)
@@ -173,7 +181,11 @@ class Command:
             **self._preview(target, args),
             "controllerPlacement": "worker",
             "controllers": list(CONTROLLERS),
-            "qualification": "Continue the exact successful minimal-demo network qualification. Stage five bounded controllers, verify webhook and certificate issuance, then verify individual stop-before-start replacements. No persisted database instance or PVC.",
+            "qualification": (
+                f"Continue the exact successful minimal-demo network qualification. {_MINIMAL_INPUTS} "
+                "Install five bounded controllers, verify webhook and certificate issuance, then verify "
+                f"individual stop-before-start replacements. {_MINIMAL_RECOVERY_WRITES} No persisted database instance or PVC."
+            ),
         }
 
     def _preview(
@@ -181,16 +193,21 @@ class Command:
     ) -> Document:
         assets = self.policy.database.assets
         release = assets.selection()
+        release_reads = (
+            "read verified staged release inputs when selected, otherwise download three pinned database manifests over host-side HTTPS"
+            if target.profile == "isolated-network-local"
+            else "download three pinned database manifests over host-side HTTPS"
+        )
         health = (
-            "Verify private identity; read selected assets (download if unstaged), controller "
+            f"Verify private identity; {release_reads}, then read controller "
             "readiness and storage configuration; no desired-state mutation."
         )
         effects = {
-            "apply": "Verify owned healthy networking; read selected assets (download if unstaged), install cert-manager, CloudNativePG and Barman APIs and controllers, RBAC, webhooks, namespaces and local-retained StorageClass.",
+            "apply": f"Verify owned healthy networking; {release_reads}, install cert-manager, CloudNativePG and Barman APIs and controllers, RBAC, webhooks, namespaces and local-retained StorageClass.",
             "health": health,
             "handoff": health,
             "qualify": (
-                "Check healthy ownership; read selected assets (download if unstaged). "
+                f"Check healthy ownership; {release_reads}. "
                 f"Create neutral namespace {target.consumer}-database-qual and apply its admission resources. {_ADMISSION_WRITES} "
                 "Perform disruptive persistence tests: create database and mount probe, restart the Pod, "
                 "delete/recreate the CNPG operator Deployment, delete neutral owner/PVC and rebind retained PV. "
@@ -204,7 +221,12 @@ class Command:
                 else " Observe quotas and native admission for the selected database namespaces."
             )
         if target.profile == MINIMAL_PROFILE:
-            effects = "Continue the admitted network qualification: install bounded database controllers, check webhook and certificate issuance, perform stop-before-start controller replacements and retain private receipt. No database or PVC."
+            effects = (
+                f"Continue the admitted network qualification. {_MINIMAL_INPUTS} "
+                "Install bounded cert-manager, CloudNativePG and Barman controllers, cluster-scoped CRDs, RBAC, webhook configurations, "
+                "namespaces, retained StorageClass, issuer and Certificates. Perform serial stop-before-start "
+                f"controller replacements. {_MINIMAL_RECOVERY_WRITES} Retain private receipt and fixtures. No database or PVC."
+            )
         return {
             "action": args.action,
             "execution": "not-performed",
