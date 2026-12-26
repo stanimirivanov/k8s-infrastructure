@@ -34,6 +34,7 @@ class DestroyTests(fixture.RegisteredKindFixture):
         )
         self.key = self.registrations / ".destroy-keys" / (self.target + ".key")
         self.approved = self.approval(self.saved)
+        self.retained = {p: p.read_bytes() for p in (self.registration, self.state, self.key)}
         self.pending = self.saved.parent.parent / "active-destroy.json"
         self.executions = self.bin / "tofu.destroy-applies"
 
@@ -45,6 +46,197 @@ class DestroyTests(fixture.RegisteredKindFixture):
         return registered.destroy(
             self.provider, self.target, str(self.saved), approval or self.approved
         )
+
+    def replace_plan(self, data):
+        self.saved.write_bytes(data)
+        approval = self.approval(self.saved)
+        self.saved.with_name("SHA256SUMS").write_text(approval[0] + "  saved.tfplan\n")
+        return approval
+
+    def assert_unattempted(self):
+        self.assertFalse(self.pending.exists())
+        self.assertFalse(self.executions.exists())
+        for name in (
+            "destroy-attempted",
+            "destroy-applied",
+            "destroy-verified",
+            "retired-registration",
+        ):
+            self.assertFalse(self.saved.with_name(name + ".json").exists())
+        self.assertTrue(all(p.read_bytes() == data for p, data in self.retained.items()))
+        self.assertFalse(list(self.saved.parent.glob(".runtime.*")))
+
+    def test_oversized_approved_plan_stops_before_copy(self):
+        data = self.saved.read_bytes().ljust(2097153)
+        approval = self.replace_plan(data)
+        installed = Path(sys.executable).with_name("k8s-infrastructure")
+        args = [self.target, str(self.saved), *approval]
+        if installed.is_file():
+            result = self.command(
+                str(installed),
+                "destroy",
+                "--provider",
+                str(self.provider),
+                *args,
+                cwd=self.provider,
+            )
+        else:
+            result = self.operation("native", "destroy", *args)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("2 MiB", result.stderr)
+        for secret in (
+            "Traceback",
+            "sensitive-sentinel",
+            "encrypted_data",
+            self.key.read_text().strip(),
+        ):
+            self.assertNotIn(secret, result.stderr)
+        with self.assertRaisesRegex(registered.Refusal, "2 MiB"):
+            self.execute(approval)
+        self.assertEqual(self.saved.read_bytes(), data)
+        self.assert_unattempted()
+
+    def generate(self, size):
+        (self.bin / "tofu.destroy-size").write_text(str(size))
+        return registered.plan_destroy(self.provider, self.target, self.checkout).with_name(
+            "saved.tfplan"
+        )
+
+    def test_oversized_generated_plan_stops_before_show_and_review(self):
+        shown = self.bin / "tofu.destroy-show"
+        shown.unlink()
+        root = self.saved.parent.parent
+        existing = set(root.glob("destroy.*"))
+        with self.assertRaisesRegex(registered.Refusal, "2 MiB"):
+            self.generate(2097153)
+        (attempt,) = set(root.glob("destroy.*")) - existing
+        self.assertEqual((attempt / "saved.tfplan").stat().st_size, 2097153)
+        for name in ("REVIEW.md", "SHA256SUMS", "plan.txt"):
+            self.assertFalse((attempt / name).exists())
+        self.assertFalse(shown.exists())
+        self.assert_unattempted()
+
+    def test_growth_after_checksum_never_reaches_snapshot(self):
+        original = self.saved.read_bytes()
+        mkdir = os.mkdir
+        oversized = original.ljust(2097153)
+
+        def grow(path, *args, **kwargs):
+            if Path(path).name.startswith(".runtime."):
+                self.saved.write_bytes(oversized)
+            return mkdir(path, *args, **kwargs)
+
+        with patch("os.mkdir", grow), self.assertRaisesRegex(registered.Refusal, "2 MiB"):
+            self.execute()
+        self.assertEqual(self.saved.read_bytes(), oversized)
+        self.assert_unattempted()
+
+    def check_boundary(self, size):
+        self.saved = self.generate(size)
+        data = self.saved.read_bytes()
+        self.assertEqual(len(data), size)
+        sha = hashlib.sha256(data).hexdigest()
+        self.assertIn(sha, self.saved.with_name("REVIEW.md").read_text())
+        self.assertTrue(self.execute(self.approval(self.saved)).exists())
+        self.assertEqual(self.saved.read_bytes(), data)
+        self.assertEqual(self.executions.read_text().splitlines(), [sha])
+        proof = json.loads(self.saved.with_name("destroy-verified.json").read_bytes())
+        self.assertEqual((proof["plan"], proof["planSha256"]), (str(self.saved), sha))
+        self.assertEqual(self.saved.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.saved.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_limit_minus_one(self):
+        self.check_boundary(2097151)
+
+    def test_exact_limit(self):
+        self.check_boundary(2097152)
+
+    def test_private_source_required(self):
+        other = self.saved.with_suffix(".other")
+        self.saved.chmod(0o640)
+        with self.assertRaises(registered.Refusal):
+            self.execute()
+        self.saved.chmod(0o600)
+        other.hardlink_to(self.saved)
+        with self.assertRaises(registered.Refusal):
+            self.execute()
+        other.unlink()
+        self.saved.rename(other)
+        self.saved.symlink_to(other)
+        with self.assertRaises(registered.Refusal):
+            self.execute()
+        self.assertEqual(self.approval(other), self.approved)
+        self.assert_unattempted()
+
+    def test_replacement_before_open(self):
+        original_open = os.open
+        replacement = self.saved.with_suffix(".new")
+        replacement.touch(mode=0o600)
+        replacement.write_bytes(self.saved.read_bytes())
+
+        def swap(path, *args, **kwargs):
+            if path == self.saved:
+                replacement.replace(path)
+            return original_open(path, *args, **kwargs)
+
+        with patch("os.open", swap), self.assertRaises(registered.Refusal):
+            self.execute()
+        self.assertFalse(replacement.exists())
+        self.assert_unattempted()
+
+    def test_changed_during_read(self):
+        original = self.saved.read_bytes()
+        for change in ("replace", "grow", "rewrite", "truncate"):
+            with self.subTest(change=change):
+                self.saved.write_bytes(original)
+                self.check_read_change(change, original)
+                self.assert_unattempted()
+
+    def check_read_change(self, change, original):
+        fdopen = os.fdopen
+        replacement = self.saved.with_suffix(".new")
+        changed = {
+            "grow": original.ljust(2097160),
+            "rewrite": b" " * len(original),
+            "truncate": original[:30],
+            "replace": original,
+        }[change]
+        requests = []
+
+        def intercept(fd, *args, **kwargs):
+            stream = fdopen(fd, *args, **kwargs)
+            if os.path.samestat(os.fstat(fd), self.saved.stat()):
+                read = stream.read
+
+                def mutate(size):
+                    requests.append(size)
+                    if change == "replace":
+                        replacement.touch(mode=0o600)
+                        replacement.write_bytes(changed)
+                        replacement.replace(self.saved)
+                    else:
+                        self.saved.write_bytes(changed)
+                    return read(size)
+
+                stream.read = mutate
+            return stream
+
+        with patch("os.fdopen", intercept), self.assertRaises(registered.Refusal):
+            self.execute()
+        self.assertEqual(requests, [2097153])
+        self.assertEqual(self.saved.read_bytes(), changed)
+
+    def test_snapshot_failure_leaves_approval_retryable(self):
+        original = self.saved.read_bytes()
+        for operation in ("fsync", "replace"):
+            with self.subTest(operation=operation):
+                with patch.object(os, operation, side_effect=OSError), self.assertRaises(OSError):
+                    self.execute()
+                self.assert_unattempted()
+                self.assertFalse(list(self.saved.parent.rglob(".record.*")))
+                self.assertEqual(self.saved.read_bytes(), original)
+        self.assertTrue(self.execute().exists())
+        self.assertEqual(self.executions.read_text().splitlines(), [self.approved[0]])
 
     def test_only_confirmed_retirement_can_resume(self):
         with (
@@ -75,13 +267,10 @@ class DestroyTests(fixture.RegisteredKindFixture):
             json.dumps(json.loads(original) | {"encrypted_data": "!"}).encode(),
             json.dumps(json.loads(original) | {"extra": 1}).encode(),
         ):
-            self.saved.write_bytes(data)
-            approved = self.approval(self.saved)
-            self.saved.with_name("SHA256SUMS").write_text(approved[0] + "  saved.tfplan\n")
+            approved = self.replace_plan(data)
             with self.assertRaisesRegex(registered.Refusal, "encrypted OpenTofu plan"):
                 self.execute(approved)
-        self.saved.write_bytes(original)
-        self.saved.with_name("SHA256SUMS").write_text(self.approved[0] + "  saved.tfplan\n")
+        self.replace_plan(original)
         for path in (self.key, self.state, self.saved.with_name(".terraform.lock.hcl")):
             contents = path.read_bytes()
             path.write_bytes(contents + b" ")

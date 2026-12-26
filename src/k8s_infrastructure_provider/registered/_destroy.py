@@ -3,11 +3,21 @@
 import subprocess  # noqa: S404  Record only the native exit status.
 from pathlib import Path
 
-from ._encryption import encryption
+from ._encryption import encryption, envelope
 from ._files import Refusal, locked, occupied, read_receipt, sync_directory, write_receipt
 from ._identity import absent, observe
 from ._plan_policy import Record, require
-from ._plans import Plan, Selection, approval, digest, load, new_attempt, operation, planning
+from ._plans import (
+    Plan,
+    Selection,
+    approval,
+    destroy_bytes,
+    digest,
+    load,
+    new_attempt,
+    operation,
+    planning,
+)
 from ._policy import encoded
 from ._registry import locked_target
 from ._review import clean_revision
@@ -46,6 +56,7 @@ def plan_destroy(provider: Path, target: str, environment: Path) -> Path:
             native.initialize(saved=False)
             native.save()
             plan.snapshot()
+            inspected = envelope(native.file)
             native.inspect(saved=False)
             native.freshness()
             observe(native, row["kubeSystemUid"])
@@ -56,7 +67,7 @@ def plan_destroy(provider: Path, target: str, environment: Path) -> Path:
             )
             summary = f"OpenTofu destroy plan for {target} ({row['clusterName']})\n\n  - kind_cluster.baseline\n\nPlan: 0 to add, 0 to change, 1 to destroy.\n"
             write_receipt(plan.folder / "plan.txt", summary.encode())
-            return plan.publish()
+            return plan.publish(inspected)
 
 
 def _apply(native: Native) -> None:
@@ -100,10 +111,7 @@ def _execute(native: Native, record: Record) -> None:
     observe(native, record["kubeSystemUid"])
     plan.snapshot()
     _unchanged(native, record["priorStateSha256"])
-    require(
-        digest(native.file) == record["planSha256"],
-        "The destroy plan snapshot differs from the exact approved file.",
-    )
+    destroy_bytes(native.file, record["planSha256"])
     write_receipt(pending, encoded(record))
     write_receipt(plan.folder / "destroy-attempted.json", encoded(record))
     _apply(native)
@@ -204,12 +212,10 @@ def destroy(provider: Path, target: str, file: str, authorization: tuple[str, st
             }
         )
         with runtime(plan, sealed=True) as native:
-            write_receipt(native.file, plan.file.read_bytes())
-            require(
-                digest(native.file) == sha,
-                "The destroy plan snapshot differs from the exact approved file.",
-            )
+            write_receipt(native.file, destroy_bytes(plan.file, sha))
+            destroy_bytes(native.file, sha)
             native.initialize(saved=True)
+            envelope(native.file, sha)
             native.inspect(saved=True)
             if not occupied(plan.folder / "destroy-attempted.json"):
                 _execute(native, record)

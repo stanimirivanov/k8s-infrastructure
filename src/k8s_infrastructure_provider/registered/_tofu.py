@@ -12,7 +12,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from ..runtime import checked_output  # noqa: TID252  Use the selected provider runner.
-from ._encryption import encryption, envelope
+from ._encryption import encryption
 from ._files import Refusal, mapping, occupied, private
 from ._plan_policy import Record, backend, require, topology, version
 from ._plans import Plan
@@ -132,8 +132,6 @@ class Native:
 
     def inspect(self, *, saved: bool) -> Record:
         """Read a single approved action with the qualified public JSON interface."""
-        if self.plan.intent == "destroy":
-            envelope(self.file)
         try:
             return topology(
                 mapping(self.run(60, "show", "-json", str(self.file))),
