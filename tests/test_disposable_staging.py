@@ -114,6 +114,64 @@ def test_setup_and_repeated_health_use_no_more_transfers(releases, tmp_path, mon
     assert not list(tmp_path.glob("started-*"))
 
 
+def test_qualification_preview_discloses_remote_operator_reads(
+    releases, tmp_path, monkeypatch, capsys
+):
+    from unittest.mock import Mock
+
+    from src.k8s_infrastructure_provider import database as provider
+    from src.k8s_infrastructure_provider.isolated import Target
+
+    with asset_http.environment(tmp_path):
+        assert main(releases) == 0
+    capsys.readouterr()
+    target = Target("sandbox", "local-engine", tmp_path / "state", "isolated-network-local", 18443)
+    assert target.release_cache is not None
+    assets = provider.Assets(tmp_path)
+    desired = {
+        "kind": "Deployment",
+        "metadata": {
+            "name": "cnpg-controller-manager",
+            "namespace": "cnpg-system",
+            "labels": assets.labels(target),
+        },
+        "spec": {"template": {"spec": {"containers": [{"name": "operator", "image": "fixture"}]}}},
+    }
+    actual = desired | {"metadata": desired["metadata"] | {"uid": "fixture-operator"}}
+    kube = Mock(return_value=json.dumps({"items": [actual]}))
+    operations = provider.Database(assets, Mock(), kube, Mock(), Mock(), Mock())
+    cli = provider.Command(
+        provider.Policy(operations), Mock(), Mock(), Mock(), Mock(), Mock(), Mock()
+    )
+    args = [
+        "qualify",
+        "--profile",
+        target.profile,
+        "--consumer",
+        target.consumer,
+        "--docker-context",
+        target.docker_context,
+        "--state-root",
+        str(target.state_root),
+        "--https-port",
+        "18443",
+    ]
+    with asset_http.environment(tmp_path, mode="timeout"):
+        assert cli.main(args) == 0
+    preview = json.loads(capsys.readouterr().out)
+    kube.assert_not_called()
+    assert not list(tmp_path.glob("started-*"))
+    monkeypatch.setattr(provider.Assets, "render", Mock(return_value={"cnpg": [desired]}))
+    with asset_http.environment(tmp_path, mode="count"):
+        assert operations.operator(target)[1]["metadata"]["uid"] == "fixture-operator"
+    assert len(list(tmp_path.glob("transfer-*"))) == 3
+    for field in ("mutations", "qualification"):
+        assert all(
+            term in preview[field]
+            for term in ("HTTPS", "cert-manager", "CloudNativePG", "Barman", "even with staged")
+        )
+
+
 @pytest.mark.parametrize("damage", ["missing", "corrupt", "redirected"])
 def test_damage_refuses_stage_and_preflight_without_fallback(
     releases, tmp_path, monkeypatch, capsys, damage

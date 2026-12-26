@@ -25,6 +25,10 @@ type Document = dict[str, Any]
 
 MINIMAL_PROFILE = profiles.MINIMAL_PROFILE
 NETWORK_PROFILES = profiles.NETWORK_PROFILES
+_QUALIFICATION_EGRESS = (
+    "Exercise traffic and TLS, including outbound HTTPS probes from the neutral client "
+    "to raw.githubusercontent.com and registry-1.docker.io."
+)
 
 
 def _emit(message: str) -> None:
@@ -160,7 +164,11 @@ class Command:
             "apply": "Verify the exact partial creation and owner; read selected assets (download if unstaged), install Cilium and Gateway API schemas, namespaces, controllers, GatewayClass and admission resources; record ready ownership after checks.",
             "health": health,
             "handoff": health,
-            "qualify": "Check healthy ownership; create neutral namespaces, probe workloads, policies, TLS Secret, Gateway and routes. Exercise traffic and TLS; fixtures retained for inspection.",
+            "qualify": (
+                "Check healthy ownership; read selected assets (download if unstaged) and create neutral "
+                "namespaces, probe workloads, policies, TLS Secret, Gateway and routes. "
+                f"{_QUALIFICATION_EGRESS} Fixtures retained for inspection."
+            ),
             "remove": "Verify exact ownership, delete the whole target including node-local data and clear its dedicated state after confirmed absence. Host trust store stays intact.",
         }
         return {
@@ -173,7 +181,9 @@ class Command:
             "kubeconfigReference": str(target.path("kubeconfig")),
             "origin": f"https://{hostname}:{target.https_port}",
             "mutations": (
-                "Verify admitted capped pre-Cilium nodes; install Cilium and Gateway API resources and create disposable bounded probe fixtures including policy and TLS. Retain receipt and fixtures; remove through minimal_bootstrap down."
+                "Verify admitted capped pre-Cilium nodes; stage assets, install Cilium and Gateway API resources "
+                "and create disposable bounded probe fixtures including policy and TLS. "
+                f"{_QUALIFICATION_EGRESS} Retain receipt and fixtures; remove through minimal_bootstrap down."
                 if target.profile == MINIMAL_PROFILE
                 else effects[args.action]
             ),

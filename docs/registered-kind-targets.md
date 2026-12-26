@@ -456,7 +456,12 @@ fixes the opt-in for the lifetime of the target.
 Review the opt-in locally in the committed declaration and selected Git blobs.
 After registration, use the same [host-observing plan command](#save-a-plan-for-review)
 and checkout prerequisites as for the ordinary checkout profile, including
-the pinned Python 3.12 environment. The plan review links to
+the pinned Python 3.12 environment. The database opt-in also requires the
+checkout's `src/k8s_infrastructure_provider/database/_pins.py` validator to
+be byte-identical to that file in the exact pinned provider commit. A
+missing or differing validator refuses the plan before OpenTofu. Use the
+reviewed provider checkout with the matching validator and retry.
+The plan review links to
 `database-capability.json` in the same private directory. Review the asset
 versions, URLs and SHA-256 values, immutable workload images, controller
 placement and storage settings alongside the saved plan. The review lists

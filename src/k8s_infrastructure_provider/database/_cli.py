@@ -33,6 +33,15 @@ def _emit(message: str) -> None:
 
 _DESCRIPTION = "Preview, install, observe and explicitly qualify local database capabilities."
 
+_ADMISSION_WRITES = (
+    "One ResourceQuota per selected namespace, two cluster-scoped ValidatingAdmissionPolicy "
+    "objects and two cluster-scoped ValidatingAdmissionPolicyBinding objects; the policies match only those namespaces."
+)
+_OPERATOR_REFETCH = (
+    "Operator recovery re-fetches the three pinned cert-manager, CloudNativePG and Barman "
+    "HTTPS manifests even with staged release inputs."
+)
+
 
 @dataclass(frozen=True)
 class Command:
@@ -136,7 +145,13 @@ class Command:
                 "databaseNamespaces": spaces,
                 "controllers": list(CONTROLLERS),
                 "controllerRequests": {"cpu": "300m", "memory": "448Mi"},
-                "qualification": "Separate qualify action: one neutral namespace, one single-instance PostgreSQL Cluster and one mount probe; two 1Gi claims. Restart its database Pod, delete/recreate only its CNPG operator Deployment, delete neutral owner/PVC and explicitly rebind the exact retained PV. No consumer backup or bucket created.",
+                "qualification": (
+                    f"Separate qualify action: neutral namespace {target.consumer}-database-qual with its own admission policy. "
+                    f"{_ADMISSION_WRITES} One single-instance PostgreSQL Cluster and one mount probe; "
+                    "two 1Gi claims. Restart its database Pod, delete/recreate only its CNPG operator "
+                    "Deployment, delete neutral owner/PVC and explicitly rebind the exact retained PV. "
+                    f"{_OPERATOR_REFETCH} No consumer backup or bucket created."
+                ),
                 "disposal": "Whole-target removal destroys node-local data; requires separate exact confirmation and authorization.",
             }
         return self._execute(target, args.action, spaces)
@@ -174,11 +189,17 @@ class Command:
             "apply": "Verify owned healthy networking; read selected assets (download if unstaged), install cert-manager, CloudNativePG and Barman APIs and controllers, RBAC, webhooks, namespaces and local-retained StorageClass.",
             "health": health,
             "handoff": health,
-            "qualify": "Check healthy ownership; perform disruptive neutral persistence tests: create database and mount probe, restart the Pod, delete/recreate the CNPG operator Deployment, delete neutral owner/PVC and rebind retained PV. Retain the fixtures.",
+            "qualify": (
+                "Check healthy ownership; read selected assets (download if unstaged). "
+                f"Create neutral namespace {target.consumer}-database-qual and apply its admission resources. {_ADMISSION_WRITES} "
+                "Perform disruptive persistence tests: create database and mount probe, restart the Pod, "
+                "delete/recreate the CNPG operator Deployment, delete neutral owner/PVC and rebind retained PV. "
+                f"{_OPERATOR_REFETCH} Retain the fixtures."
+            ),
         }[args.action]
         if spaces:
             effects += (
-                " Configure quotas and native admission for the selected database namespaces."
+                f" Configure quotas and native admission for the selected database namespaces. {_ADMISSION_WRITES}"
                 if args.action == "apply"
                 else " Observe quotas and native admission for the selected database namespaces."
             )

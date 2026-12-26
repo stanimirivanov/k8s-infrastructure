@@ -134,6 +134,12 @@ observation. Only `apply` can resume an inspected partial install. It verifies
 identity, shared schemas and resource ownership first; it never forces conflicts
 or implicitly upgrades an existing differently selected installation.
 
+Qualification writes a ResourceQuota in the neutral namespace and two
+cluster-scoped admission policies with two bindings. The policies match only
+that namespace. The operator removal/recovery check re-fetches the pinned
+cert-manager, CloudNativePG and Barman HTTPS manifests even when a release
+store is selected. Review these effects before approving qualification.
+
 Installation orders cert-manager APIs/controllers before CloudNativePG and the
 plugin. It waits for CRD establishment, native rollout and plugin certificates.
 The report separates readiness from unexecuted persistence, backup and identity

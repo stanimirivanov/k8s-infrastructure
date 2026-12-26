@@ -81,7 +81,9 @@ uv run --locked python -m scripts.network health \
 This is a preview until `--execute` is supplied. Its `mutations` describes
 observation of identity, assets and live readiness. Use `apply` only for
 explicit partial-bootstrap recovery. `qualify` adds neutral fixtures and
-traffic/TLS tests. `remove` previews whole-target deletion and its exact
+traffic/TLS tests, including outbound HTTPS probes from the neutral client
+to the pinned provider CRD on `raw.githubusercontent.com` and the registry
+on `registry-1.docker.io`. `remove` previews whole-target deletion and its exact
 confirmation; obtain separate authorization for that action.
 Executed health/handoff reports
 exact target/incarnation/source, versions, GatewayClass, intended loopback mapping,

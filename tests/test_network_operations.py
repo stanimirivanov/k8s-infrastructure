@@ -103,6 +103,47 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(self.kube.call_count, 3)
         self.lifecycle.health.assert_not_called()
 
+    def test_qualification_preview_matches_external_https_probes(self):
+        self.lifecycle.profiles.configuration.return_value = {}
+        provider_url = "https://raw.githubusercontent.com/fixture/schema.yaml"
+        self.assets.selection.return_value = {"ciliumCRDs": [{"url": provider_url}]}
+        self.checks = evidence.Qualification(
+            self.kube,
+            self.create,
+            self.assets.selection,
+            Mock(return_value={}),
+            provider.require_profile,
+        )
+        preview = json.loads(self.invoke("qualify"))
+        self.kube.assert_not_called()
+        self.kube.side_effect = [
+            "10.0.0.1",
+            "10.0.0.2",
+            *(["0 200"] * 4),
+            "",
+            "0 200",
+            "28 000",
+            "28 000",
+            "0 200",
+            "0 200",
+            "0 200",
+            "0 401",
+            "0 200",
+        ]
+        with (
+            patch.object(evidence.Qualification, "create_fixtures"),
+            patch.object(evidence.Qualification, "tls", return_value={"trustedTLS": "observed"}),
+        ):
+            result = self.invoke("qualify", "--execute")
+        self.assertIn('"providerAndRegistryEgress": "observed"', result)
+        urls = [call.args[1][-1] for call in self.kube.call_args_list if "exec" in call.args[1]]
+        self.assertEqual(
+            [url for url in urls if url.startswith("https://")],
+            [provider_url, "https://registry-1.docker.io/v2/"],
+        )
+        for host in ("raw.githubusercontent.com", "registry-1.docker.io"):
+            self.assertIn(host, preview["mutations"])
+
     def test_resume_preflights_before_apply_and_reuses_schemas(self):
         shared = [
             obj("CustomResourceDefinition", name, spec={})

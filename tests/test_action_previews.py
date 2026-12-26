@@ -104,6 +104,11 @@ def test_minimal_preview_requires_original_admission(tmp_path, capsys, command):
     assert report["execution"] == "not-performed"
     assert "receipt" in report["mutations"]
     assert all(flag in report["approval"] for flag in ("--execute", "--request", "--host-id"))
+    if command == "network":
+        assert all(
+            host in report["mutations"]
+            for host in ("raw.githubusercontent.com", "registry-1.docker.io")
+        )
     assert list(tmp_path.iterdir()) == []
 
 

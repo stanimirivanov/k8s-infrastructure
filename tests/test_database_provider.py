@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import unittest
+from collections import Counter
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,7 @@ import yaml
 
 from src.k8s_infrastructure_provider import database as provider
 from src.k8s_infrastructure_provider.isolated import Target
+from src.k8s_infrastructure_qualification import database as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,6 +32,9 @@ class ProviderTests(unittest.TestCase):
         cli = provider.Command(
             provider.Policy(self.db), Mock(), Mock(), Mock(), Mock(), Mock(), Mock()
         )
+        return json.loads(self.run_cli(cli, action, *options))
+
+    def run_cli(self, cli, action, *options, status=0):
         args = [
             action,
             "--profile",
@@ -45,8 +50,62 @@ class ProviderTests(unittest.TestCase):
             *options,
         ]
         with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(cli.main(args), 0, output.getvalue())
-        return json.loads(output.getvalue())
+            self.assertEqual(cli.main(args), status, output.getvalue())
+        return output.getvalue()
+
+    def test_qualification_preview_matches_neutral_admission_writes(self):
+        self.target = replace(
+            self.target, state_root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        )
+        policy = provider.Policy(self.db)
+        probes = evidence.Probes(self.kube, Mock(), Mock(), Mock(), "local-retained")
+        qualification = evidence.Qualification(
+            probes, Mock(return_value={}), policy.configure, Mock(), Mock()
+        )
+        cli = provider.Command(
+            policy, Mock(), qualification.qualify, Mock(), Mock(), Mock(), Mock()
+        )
+        preview = json.loads(self.run_cli(cli, "qualify"))
+        self.kube.assert_not_called()
+        self.assertFalse(self.target.directory.exists())
+        namespace = json.dumps(
+            {"metadata": {"labels": {"k8s-infrastructure.io/consumer": "neutral"}}}
+        )
+        desired = policy.objects(self.target, ("neutral-database-qual",))
+        for item in desired:
+            item["metadata"]["generation"] = 1
+            item["status"] = {"observedGeneration": 1}
+        self.kube.side_effect = [
+            "",
+            "",
+            namespace,
+            "",
+            "",
+            namespace,
+            json.dumps({"items": desired}),
+            ValueError("fixture admission stop"),
+        ]
+        result = self.run_cli(cli, "qualify", "--execute", status=1)
+        self.assertIn("fixture admission stop", result)
+        (writes,) = [
+            call.args[2] for call in self.kube.call_args_list if call.args[1][0] == "apply"
+        ]
+        self.assertEqual(
+            Counter(item["kind"] for item in writes),
+            {
+                "ResourceQuota": 1,
+                "ValidatingAdmissionPolicy": 2,
+                "ValidatingAdmissionPolicyBinding": 2,
+            },
+        )
+        self.assertEqual(writes[0]["metadata"]["namespace"], "neutral-database-qual")
+        self.assertTrue(all("namespace" not in item["metadata"] for item in writes[1:]))
+        for field in ("mutations", "qualification"):
+            self.assertIn("neutral-database-qual", preview[field])
+            self.assertIn("ResourceQuota", preview[field])
+            self.assertIn("cluster-scoped", preview[field])
+            self.assertIn("ValidatingAdmissionPolicy ", preview[field])
+            self.assertIn("ValidatingAdmissionPolicyBinding", preview[field])
 
     def test_retained_class_cannot_be_default_or_delete(self):
         expected = self.assets.storage_class(self.target)
