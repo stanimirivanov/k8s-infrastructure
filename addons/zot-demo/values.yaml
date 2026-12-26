@@ -1,0 +1,56 @@
+config:
+  http:
+    accessControl:
+      repositories:
+        alpha/**:
+          policies:
+          - actions:
+            - read
+            - create
+            users:
+            - alpha-publisher
+          - actions:
+            - read
+            users:
+            - alpha-reader
+        beta/**:
+          policies:
+          - actions:
+            - read
+            - create
+            users:
+            - beta-publisher
+          - actions:
+            - read
+            users:
+            - beta-reader
+    address: 0.0.0.0
+    auth:
+      htpasswd:
+        path: /run/zot-access/htpasswd
+    port: '5000'
+    tls:
+      cert: /run/zot-access/tls.crt
+      key: /run/zot-access/tls.key
+  log:
+    level: info
+  storage:
+    gc: false
+    rootDirectory: /var/lib/registry
+configFiles:
+  config.json: null
+externalSecrets:
+- mountPath: /run/zot-access
+  secretName: registry-access
+httpGet:
+  scheme: HTTPS
+image:
+  tag: v2.1.23@sha256:9d3de83ac2099e6f4843045b4c9b65b7e8baf40f92d28f54906dee9d4d390fd7
+persistence: true
+podSecurityContext:
+  fsGroup: 10001
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+service:
+  nodePort: 30500
