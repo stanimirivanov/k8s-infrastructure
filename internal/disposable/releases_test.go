@@ -1,8 +1,11 @@
 package disposable_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stanimirivanov/k8s-infrastructure/internal/disposable"
@@ -10,6 +13,25 @@ import (
 
 func TestReviewedReleaseSelection(t *testing.T) {
 	root := filepath.Join("..", "..", "clusters", "local-kind", "isolated-network-local")
+	profile, err := os.ReadFile(filepath.Join(root, "profile.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := disposable.ValidateProfile(profile); err != nil {
+		t.Fatal(err)
+	}
+	if err := disposable.ValidateProfile([]byte(strings.Replace(string(profile), "v0.31.0", "v0.30.0", 1))); err == nil {
+		t.Fatal("accepted changed profile")
+	}
+	for _, declaration := range disposable.ReleaseDeclarations() {
+		data, err := os.ReadFile(filepath.Join(root, declaration.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != declaration.Digest {
+			t.Errorf("reviewed digest differs for %s", declaration.Name)
+		}
+	}
 	network, err := os.ReadFile(filepath.Join(root, "releases.json"))
 	if err != nil {
 		t.Fatal(err)

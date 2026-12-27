@@ -2,10 +2,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/stanimirivanov/k8s-infrastructure/internal/disposable"
 )
 
 const guide = `Discover laptop Kubernetes targets without accessing them.
@@ -24,7 +28,14 @@ This Go candidate supports historical rehearsal preview. Other operations
 require their corresponding reviewed Go conversion before use.
 `
 
-func Run(args []string, out, stderr io.Writer) int {
+// Operations supplies independently qualified disposable routes. The Go
+// candidate leaves a route unavailable until its complete adapter is present.
+type Operations struct {
+	Preview   func(string) (map[string]any, error)
+	Preflight func(string, string) (disposable.Report, error)
+}
+
+func Run(args []string, out, stderr io.Writer, operations Operations) int {
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
 		fmt.Fprint(out, guide)
 		return 0
@@ -37,15 +48,110 @@ func Run(args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(out, "disposable preview SELECTION | preflight SELECTION CHECKOUT | stage SELECTION CHECKOUT --execute")
 			return 0
 		}
-		if len(args) < 2 || !slices.Contains([]string{"preview", "preflight", "stage"}, args[1]) {
+		request, valid := parseDisposable(args[1:])
+		if !valid {
 			return usage(stderr)
 		}
-		return unavailable(stderr)
+		return dispatchDisposable(request, out, stderr, operations)
 	case "register", "bootstrap", "plan", "apply", "plan-destroy", "destroy", "verify":
+		if !validRegistered(args[0], args[1:]) {
+			return usage(stderr)
+		}
 		return unavailable(stderr)
 	default:
 		return usage(stderr)
 	}
+}
+
+type disposableRequest struct {
+	action, selection, checkout string
+}
+
+func parseDisposable(args []string) (disposableRequest, bool) {
+	var positionals []string
+	execute := false
+	for _, arg := range args {
+		if arg == "--execute" && !execute {
+			execute = true
+		} else if strings.HasPrefix(arg, "-") {
+			return disposableRequest{}, false
+		} else {
+			positionals = append(positionals, arg)
+		}
+	}
+	if len(positionals) < 2 {
+		return disposableRequest{}, false
+	}
+	request := disposableRequest{action: positionals[0], selection: positionals[1]}
+	switch positionals[0] {
+	case "preview":
+		return request, len(positionals) == 2 && !execute
+	case "preflight", "stage":
+		if len(positionals) != 3 || !filepath.IsAbs(positionals[2]) {
+			return disposableRequest{}, false
+		}
+		request.checkout = positionals[2]
+		return request, execute == (positionals[0] == "stage")
+	default:
+		return disposableRequest{}, false
+	}
+}
+
+func dispatchDisposable(request disposableRequest, out, stderr io.Writer, operations Operations) int {
+	var result any
+	var err error
+	code := 0
+	switch {
+	case request.action == "preview" && operations.Preview != nil:
+		result, err = operations.Preview(request.selection)
+	case request.action == "preflight" && operations.Preflight != nil:
+		report, failure := operations.Preflight(request.selection, request.checkout)
+		result, err = report, failure
+		if len(report.Blockers) != 0 {
+			code = 1
+		}
+	default:
+		return unavailable(stderr)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "Check the private selection and retained state before retrying.")
+		return 1
+	}
+	encoder := json.NewEncoder(out)
+	encoder.SetIndent("", "  ")
+	if encoder.Encode(result) != nil {
+		return 1
+	}
+	return code
+}
+
+func validRegistered(command string, args []string) bool {
+	want := map[string]int{"register": 3, "bootstrap": 2, "plan": 2, "plan-destroy": 2, "apply": 5, "destroy": 5, "verify": 2}[command]
+	provider := false
+	positionals := 0
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") {
+			positionals++
+			continue
+		}
+		name, value, inline := strings.Cut(arg, "=")
+		if name != "--provider" || provider {
+			return false
+		}
+		if !inline {
+			i++
+			if i >= len(args) || strings.HasPrefix(args[i], "-") {
+				return false
+			}
+			value = args[i]
+		}
+		if value == "" {
+			return false
+		}
+		provider = true
+	}
+	return provider && positionals == want
 }
 
 func unavailable(stderr io.Writer) int {

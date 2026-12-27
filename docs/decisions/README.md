@@ -17,7 +17,8 @@ decision's status. See the [capability evidence](../../README.md#status).
 
 [ADR 0012](0012-support-linux-development-hosts.md) supersedes only the
 host clauses in 0001 and 0002. Linux is the supported development and CI
-host. 0001 retains its historical Windows and Task references. [ADR 0018](0018-go-provider-cli.md) supersedes its initial tooling clauses.
+host. 0001 retains its historical Windows and Task references.
+[ADR 0018](0018-go-provider-cli.md) supersedes its initial tooling clauses.
 Its historical Perfeng link now points to a moved record. See [Perfeng ADR 0004](https://github.com/stanimirivanov/perfeng-environment/blob/490b650dc8ea9a53fe98003693bab502ad021539/docs/adr/0004-separate-kubernetes-infrastructure.md).
 ADR 0014 proposes a change to the Task direction. The implemented Just
 interface does not settle that proposal.

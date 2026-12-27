@@ -53,17 +53,21 @@ func (t Target) ValidateOwner(names []string, owner map[string]any, configuratio
 	if !wOK || !cOK || worker == control || !nodePattern.MatchString(worker) || !nodePattern.MatchString(control) {
 		return false, invalid
 	}
-	if len(configuration) > 65536 {
-		return false, invalid
-	}
-	decoder := yaml.NewDecoder(bytes.NewReader(configuration))
-	var value map[string]any
-	if err := decoder.Decode(&value); err != nil || !reflect.DeepEqual(value, t.configuration()) {
-		return false, invalid
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
+	if !matchesYAML(configuration, t.configuration()) {
 		return false, invalid
 	}
 	return true, nil
+}
+
+func matchesYAML(raw []byte, expected map[string]any) bool {
+	if len(raw) > 65536 {
+		return false
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	var value map[string]any
+	if err := decoder.Decode(&value); err != nil || !reflect.DeepEqual(value, expected) {
+		return false
+	}
+	var extra any
+	return decoder.Decode(&extra) == io.EOF
 }

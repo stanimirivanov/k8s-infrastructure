@@ -59,27 +59,69 @@ func (t Target) StateName(suffix string) string { return t.Name() + "." + suffix
 
 func ReviewedProfile() map[string]any {
 	return map[string]any{
-		"version": 1, "profile": Profile, "kindVersion": KindVersion, "nodeImage": NodeImage,
+		"version":       1,
+		"profile":       Profile,
+		"kindVersion":   KindVersion,
+		"nodeImage":     NodeImage,
 		"minimumEngine": map[string]any{"cpus": 4, "memoryBytes": 12 * gib},
-		"nodes":         map[string]any{"control-plane": map[string]any{"cpus": 2, "memoryBytes": 4 * gib}, "worker": map[string]any{"cpus": 2, "memoryBytes": 4 * gib}},
+		"nodes": map[string]any{
+			"control-plane": map[string]any{"cpus": 2, "memoryBytes": 4 * gib},
+			"worker":        map[string]any{"cpus": 2, "memoryBytes": 4 * gib},
+		},
 	}
+}
+
+// ValidateProfile checks the selected checkout's bounded profile against the
+// independent compiled provider policy before it may be used for preflight.
+func ValidateProfile(raw []byte) error {
+	if !matchesYAML(raw, ReviewedProfile()) {
+		return errors.New("restore the reviewed network profile")
+	}
+	return nil
 }
 
 func (t Target) configuration() map[string]any {
 	nodes := []any{}
 	for _, role := range []string{"control-plane", "worker"} {
-		node := map[string]any{"role": role, "image": NodeImage, "labels": map[string]any{"k8s-infrastructure.io/consumer": t.Consumer, "k8s-infrastructure.io/role": role}}
+		node := map[string]any{
+			"role":  role,
+			"image": NodeImage,
+			"labels": map[string]any{
+				"k8s-infrastructure.io/consumer": t.Consumer,
+				"k8s-infrastructure.io/role":     role,
+			},
+		}
 		if role == "worker" {
-			node["extraPortMappings"] = []any{map[string]any{"containerPort": 8443, "hostPort": t.HTTPSPort, "listenAddress": "127.0.0.1", "protocol": "TCP"}}
+			node["extraPortMappings"] = []any{map[string]any{
+				"containerPort": 8443,
+				"hostPort":      t.HTTPSPort,
+				"listenAddress": "127.0.0.1",
+				"protocol":      "TCP",
+			}}
 		}
 		nodes = append(nodes, node)
 	}
-	return map[string]any{"kind": "Cluster", "apiVersion": "kind.x-k8s.io/v1alpha4", "name": t.Name(), "networking": map[string]any{"apiServerAddress": "127.0.0.1", "disableDefaultCNI": true, "kubeProxyMode": "none"}, "nodes": nodes}
+	return map[string]any{
+		"kind":       "Cluster",
+		"apiVersion": "kind.x-k8s.io/v1alpha4",
+		"name":       t.Name(),
+		"networking": map[string]any{"apiServerAddress": "127.0.0.1", "disableDefaultCNI": true, "kubeProxyMode": "none"},
+		"nodes":      nodes,
+	}
 }
 
 func (t Target) identity() map[string]string {
 	encoded, _ := json.Marshal(ReviewedProfile()) // Maps contain only reviewed literals.
-	return map[string]string{"format": "isolated-local-owner.v1", "consumer": t.Consumer, "name": t.Name(), "context": t.Context(), "dockerContext": t.DockerContext, "profile": Profile, "profileDigest": fmt.Sprintf("sha256:%x", sha256.Sum256(encoded)), "httpsPort": strconv.Itoa(t.HTTPSPort)}
+	return map[string]string{
+		"format":        "isolated-local-owner.v1",
+		"consumer":      t.Consumer,
+		"name":          t.Name(),
+		"context":       t.Context(),
+		"dockerContext": t.DockerContext,
+		"profile":       Profile,
+		"profileDigest": fmt.Sprintf("sha256:%x", sha256.Sum256(encoded)),
+		"httpsPort":     strconv.Itoa(t.HTTPSPort),
+	}
 }
 
 // Preview describes a local decision after the owner has been checked.
@@ -90,5 +132,19 @@ func (t Target) Preview(matching bool) map[string]any {
 		action, owner, mutation = "health", "matching", "Observe owned cluster identity, readiness and capacity; no desired-state mutation"
 	}
 	envelope := map[string]int{"cpuMillicores": 1750, "memoryBytes": 3484 * 1024 * 1024}
-	return map[string]any{"action": action, "consumer": t.Consumer, "cluster": t.Name(), "context": t.Context(), "dockerContext": t.DockerContext, "kubeconfigReference": filepath.Join(t.StateRoot, ".local", t.StateName("kubeconfig")), "kindConfiguration": t.configuration(), "resourceBudgets": ReviewedProfile(), "capacityPolicy": "isolated-kind-allocatable.v1", "schedulerEnvelopes": map[string]any{"control-plane": envelope, "worker": envelope}, "mutations": mutation, "execution": "not-performed", "localOwner": owner}
+	return map[string]any{
+		"action":              action,
+		"consumer":            t.Consumer,
+		"cluster":             t.Name(),
+		"context":             t.Context(),
+		"dockerContext":       t.DockerContext,
+		"kubeconfigReference": filepath.Join(t.StateRoot, ".local", t.StateName("kubeconfig")),
+		"kindConfiguration":   t.configuration(),
+		"resourceBudgets":     ReviewedProfile(),
+		"capacityPolicy":      "isolated-kind-allocatable.v1",
+		"schedulerEnvelopes":  map[string]any{"control-plane": envelope, "worker": envelope},
+		"mutations":           mutation,
+		"execution":           "not-performed",
+		"localOwner":          owner,
+	}
 }
