@@ -17,7 +17,7 @@ decision's status. See the [capability evidence](../../README.md#status).
 
 [ADR 0012](0012-support-linux-development-hosts.md) supersedes only the
 host clauses in 0001 and 0002. Linux is the supported development and CI
-host. 0001 retains its original Windows and Task references.
+host. 0001 retains its historical Windows and Task references. [ADR 0018](0018-go-provider-cli.md) supersedes its initial tooling clauses.
 Its historical Perfeng link now points to a moved record. See [Perfeng ADR 0004](https://github.com/stanimirivanov/perfeng-environment/blob/490b650dc8ea9a53fe98003693bab502ad021539/docs/adr/0004-separate-kubernetes-infrastructure.md).
 ADR 0014 proposes a change to the Task direction. The implemented Just
 interface does not settle that proposal.
@@ -41,6 +41,7 @@ interface does not settle that proposal.
 | [0015](0015-close-expired-delegation-attempt-without-job.md) | Proposed | Approve proof requirements for closing an expired attempt without an accepted Job. |
 | [0016](0016-bounded-kind-prestart.md) | Proposed | Decide whether to retain the operation-scoped kind adapter until stopped-node inspection is supported. |
 | [0017](0017-kubernetes-maintenance.md) | Proposed | Decide the Kubernetes support review schedule and fresh replacement policy. |
+| [0018](0018-go-provider-cli.md) | Accepted | Go installed provider CLI and shared Go module. Supersedes ADR 0001 tooling clauses only. |
 
 ## Numbering under concurrent work
 
