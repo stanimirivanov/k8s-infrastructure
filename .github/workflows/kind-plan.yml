@@ -58,27 +58,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 21
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
         with:
           persist-credentials: false
       - name: Check out reviewed legacy fixture
         timeout-minutes: 1
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 86ddee734de4903136459f7c6369d3610c1f7242
           path: .local/kind-plan-legacy
           persist-credentials: false
       - name: Check out qualified provider revision
         timeout-minutes: 1
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 4366ea8bafea40fb61ef585da5da012c54ef407e
           path: .local/kind-plan-qualified
           persist-credentials: false
       - name: Check out reviewed pre-extraction lifecycle
         timeout-minutes: 1
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 192d18d457fb898fdd47a5ac5463f90aadb89d4b
           path: .local/kind-plan-pre-extraction
@@ -87,7 +87,7 @@ jobs:
         timeout-minutes: 2
         with:
           python-version-file: .python-version
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 2
         with:
           version: "0.12.5"
