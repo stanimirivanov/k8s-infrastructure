@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -93,12 +94,13 @@ https_port=18443
 		t.Helper()
 		raw := invoke(code, "disposable", "preflight", sel, temp)
 		var report struct {
-			Cluster, Execution string
-			Blockers           map[string]string
-			Observed           map[string]any
+			Cluster, Execution, DockerContext, NodeImage string
+			HTTPSPort                                    int
+			Blockers                                     map[string]string
+			Observed                                     map[string]any
 		}
 		must(json.Unmarshal([]byte(raw), &report))
-		if report.Cluster != "sandbox-local" || report.Execution != "not-performed" {
+		if report.Cluster != "sandbox-local" || report.DockerContext != "default" || report.HTTPSPort != 18443 || report.NodeImage != "kindest/node:v1.35.0@sha256:452d707d4862f52530247495d180205e029056831160e22870e37e3f6c1ac31f" || report.Execution != "not-performed" {
 			t.Fatal(raw)
 		}
 		if code == 0 {
@@ -108,6 +110,8 @@ https_port=18443
 			must(os.Remove(temp + "/probe"))
 		} else if report.Blockers[expected] == "" || len(report.Blockers) != 1 {
 			t.Fatal(raw)
+		} else if expected == "state" || expected == "listener" {
+			must(os.Remove(temp + "/probe"))
 		}
 		absent(temp + "/probe")
 		absent(state + "/.local")
@@ -119,6 +123,17 @@ https_port=18443
 	write(base+"profile.yaml", string(profile))
 	invoke(1, "disposable", "stage", sel, temp, "--execute")
 	absent(temp + "/probe")
+	preflight(0, "not-staged")
+	lock, err := os.Open(state)
+	must(err)
+	must(syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+	preflight(1, "state")
+	must(lock.Close())
+	socket, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	must(err)
+	must(syscall.Bind(socket, &syscall.SockaddrInet4{Port: 18443, Addr: [4]byte{127, 0, 0, 1}}))
+	preflight(1, "listener")
+	must(syscall.Close(socket))
 	preflight(0, "not-staged")
 	store := state + "/release-inputs/sha256/"
 	must(os.MkdirAll(store, 0700))
