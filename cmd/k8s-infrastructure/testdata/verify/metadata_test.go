@@ -32,7 +32,7 @@ func TestMetadataBundle(t *testing.T) {
 	t.Setenv("GONOPROXY", "none")
 	t.Setenv("GITHUB_EVENT_PATH", dir+"/event.json")
 	binary := dir + "/prmetadata"
-	build := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-trimpath", "-o", binary, "./internal/prmetadata")
+	build := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-mod=readonly", "-trimpath", "-o", binary, "./internal/prmetadata")
 	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building metadata command: %v %s", err, out)
