@@ -48,6 +48,9 @@ func validEvent(raw []byte) bool {
 			return ast.WalkContinue, nil
 		}
 		if n.Type() == ast.TypeBlock {
+			// End a complete reference with whitespace, then prevent a
+			// keyword from matching an issue number in the next block.
+			prose.WriteByte('\n')
 			prose.WriteByte(0)
 			inCode = false
 		}

@@ -20,6 +20,15 @@ const (
 	KindVersion    = "v0.31.0"
 	SelectionLimit = 4096
 	gib            = 1024 * 1024 * 1024
+
+	minimumEngineCPUs  = 4
+	minimumEngineBytes = 12 * gib
+	controlPlaneCPUs   = 2
+	controlPlaneBytes  = 4 * gib
+	workerCPUs         = 2
+	workerBytes        = 4 * gib
+	nodeCPUs           = controlPlaneCPUs + workerCPUs
+	nodeBytes          = controlPlaneBytes + workerBytes
 )
 
 var consumerPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
@@ -63,10 +72,10 @@ func ReviewedProfile() map[string]any {
 		"profile":       Profile,
 		"kindVersion":   KindVersion,
 		"nodeImage":     NodeImage,
-		"minimumEngine": map[string]any{"cpus": 4, "memoryBytes": 12 * gib},
+		"minimumEngine": map[string]any{"cpus": minimumEngineCPUs, "memoryBytes": minimumEngineBytes},
 		"nodes": map[string]any{
-			"control-plane": map[string]any{"cpus": 2, "memoryBytes": 4 * gib},
-			"worker":        map[string]any{"cpus": 2, "memoryBytes": 4 * gib},
+			"control-plane": map[string]any{"cpus": controlPlaneCPUs, "memoryBytes": controlPlaneBytes},
+			"worker":        map[string]any{"cpus": workerCPUs, "memoryBytes": workerBytes},
 		},
 	}
 }

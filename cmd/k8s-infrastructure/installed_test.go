@@ -97,14 +97,19 @@ https_port=18443
 			Cluster, Execution, DockerContext, NodeImage string
 			HTTPSPort                                    int
 			Blockers                                     map[string]string
+			Unknowns                                     map[string]string
 			Observed                                     map[string]any
 		}
 		must(json.Unmarshal([]byte(raw), &report))
 		if report.Cluster != "sandbox-local" || report.DockerContext != "default" || report.HTTPSPort != 18443 || report.NodeImage != "kindest/node:v1.35.0@sha256:452d707d4862f52530247495d180205e029056831160e22870e37e3f6c1ac31f" || report.Execution != "not-performed" {
 			t.Fatal(raw)
 		}
+		if len(report.Unknowns) != 3 || strings.TrimSpace(report.Unknowns["upstream"]) == "" ||
+			strings.TrimSpace(report.Unknowns["disk"]) == "" || strings.TrimSpace(report.Unknowns["peak"]) == "" {
+			t.Fatalf("unaccounted preflight unknowns: %s", raw)
+		}
 		if code == 0 {
-			if report.Observed["releaseInputs"] != expected || len(report.Blockers) != 0 {
+			if report.Observed["releaseInputs"] != expected || report.Blockers == nil || len(report.Blockers) != 0 {
 				t.Fatal(raw)
 			}
 			must(os.Remove(temp + "/probe"))

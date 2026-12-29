@@ -2,8 +2,28 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 )
+
+func TestClosingReferenceAtBlockBoundary(t *testing.T) {
+	template, err := os.ReadFile("../../.github/PULL_REQUEST_TEMPLATE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validEvent(event(strings.Replace(string(template), "Closes #", "Closes #484", 1))) {
+		t.Error("rejected completed repository template")
+	}
+	if !validEvent(event("Closes #484\n\n## Summary")) {
+		t.Error("rejected closing paragraph before heading")
+	}
+	for _, body := range []string{"Closes\n\n#484", "Closes\n\n- #484", "`Closes #484`\n\n## Summary"} {
+		if validEvent(event(body)) {
+			t.Errorf("accepted %q", body)
+		}
+	}
+}
 
 func TestEvent(t *testing.T) {
 	for _, body := range []string{"Closes #18", "Fixes stanimirivanov/k8s-infrastructure#18", "Closes\n#18", "Closes [#18](https://github.com/x/y/issues/18)", "Example <code>Closes #0</code>. Closes #18", "Resolves https://github.com/stanimirivanov/k8s-infrastructure/issues/18"} {

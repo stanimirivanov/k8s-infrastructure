@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -12,8 +13,9 @@ import (
 )
 
 type hostFixture struct {
-	replies map[string]string
-	calls   []string
+	available int64
+	replies   map[string]string
+	calls     []string
 }
 
 func (h *hostFixture) Run(_ context.Context, args []string) (string, error) {
@@ -24,7 +26,7 @@ func (h *hostFixture) Run(_ context.Context, args []string) (string, error) {
 	}
 	return "", errors.New("private-marker")
 }
-func (h *hostFixture) AvailableMemory() (int64, error)          { return 10 * 1024 * 1024 * 1024, nil }
+func (h *hostFixture) AvailableMemory() (int64, error)          { return h.available, nil }
 func (h *hostFixture) Disk(_ string) (int64, bool, error)       { return 100, true, nil }
 func (h *hostFixture) StateVacant(disposable.Target) bool       { return true }
 func (h *hostFixture) ListenerAvailable(disposable.Target) bool { return true }
@@ -34,7 +36,7 @@ func TestPreflightChecksSelectedHostAndKeepsEvidencePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := &hostFixture{replies: map[string]string{
+	host := &hostFixture{available: 8589934592, replies: map[string]string{
 		"kubectl version --client -o json":     `{"clientVersion":{"gitVersion":"v1.35.0"},"kustomizeVersion":"v5.7.1"}`,
 		"kind version":                         "kind v0.31.0 go1.27 linux/amd64",
 		"helm version --template {{.Version}}": "v4.1.4",
@@ -51,6 +53,27 @@ func TestPreflightChecksSelectedHostAndKeepsEvidencePrivate(t *testing.T) {
 	if len(result.Blockers) != 0 || result.Observed["engineFreeBytes"] != int64(10*1024*1024*1024) || result.Observed["releaseInputs"] != "not-staged" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
+	t.Run("reviewed capacity boundaries", func(t *testing.T) {
+		const info = "docker --context default info --format " + disposable.EngineInfoFormat
+		const engine = `{"os":"linux","architecture":"amd64","cpus":%d,"memory":%d,"root":"/private-marker","version":"29.0.0"}`
+		fixture := &hostFixture{available: 8589934592, replies: maps.Clone(host.replies)}
+		fixture.replies[info] = fmt.Sprintf(engine, 4, 12884901888)
+		fixture.replies["docker --context default stats --no-stream --format {{.CPUPerc}} {{.MemUsage}}"] = "0.00% 4GiB / 12GiB"
+		at := disposable.AssessCreation(t.Context(), target, inputs, fixture)
+		minimum, err := json.Marshal(at.Observed["minimumEngine"])
+		if err != nil || string(minimum) != `{"cpus":4,"memoryBytes":12884901888}` ||
+			at.Observed["nodeCpus"] != 4 || at.Observed["nodeBytes"] != 8589934592 || len(at.Blockers) != 0 {
+			t.Fatalf("at minimum: %+v", at)
+		}
+		fixture.available--
+		fixture.replies[info] = fmt.Sprintf(engine, 3, 12884901887)
+		below := disposable.AssessCreation(t.Context(), target, inputs, fixture)
+		for _, key := range []string{"hostMemory", "engineCpu", "engineMemory", "freeCpu", "freeMemory"} {
+			if below.Blockers[key] == "" {
+				t.Errorf("missing %s below minimum", key)
+			}
+		}
+	})
 	host.replies["docker --context default stats --no-stream --format {{.CPUPerc}} {{.MemUsage}}"] = "450.00% 5GiB / 12GiB"
 	host.replies["docker --context default ps --all --format {{.Names}}"] = "sandbox-local-worker"
 	host.replies["docker --context default image inspect --format {{.Os}}/{{.Architecture}} "+disposable.NodeImage] = ""

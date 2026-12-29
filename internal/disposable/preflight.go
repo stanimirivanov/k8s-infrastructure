@@ -61,7 +61,7 @@ func (r Report) disk(host Host, key, path string) bool {
 // observations. It never uses the private daemon endpoint in the report.
 func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host Host) Report {
 	report := Report{NodeImage: NodeImage, Cluster: target.Name(), DockerContext: target.DockerContext, HTTPSPort: target.HTTPSPort, Execution: "not-performed", Blockers: map[string]string{}, Observed: map[string]any{
-		"nodeCpus": 4, "nodeBytes": 8 * gib, "minimumEngine": ReviewedProfile()["minimumEngine"],
+		"nodeCpus": nodeCPUs, "nodeBytes": nodeBytes, "minimumEngine": ReviewedProfile()["minimumEngine"],
 	}, Unknowns: map[string]string{
 		"upstream": "Check registry access for controller images. Unstaged release files require upstream access.",
 		"disk":     "No measured installation disk minimum. Check both volumes and free inodes.",
@@ -82,7 +82,7 @@ func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host
 	if err == nil {
 		report.Observed["hostAvailableBytes"] = available
 	}
-	report.check("hostMemory", "Check Linux MemAvailable and free RAM for both nodes.", err == nil && available >= 8*gib)
+	report.check("hostMemory", "Check Linux MemAvailable and free RAM for both nodes.", err == nil && available >= nodeBytes)
 	report.check("stateDisk", "Check state volume space and inodes.", report.disk(host, "state", target.StateRoot))
 	run := func(args ...string) (string, bool) {
 		if ctx.Err() != nil {
@@ -128,8 +128,8 @@ func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host
 		report.Observed["engineBytes"] = engine.Memory
 		report.Observed["dockerVersion"] = engine.Version
 		report.check("architecture", "Select Linux amd64 Docker.", engine.OS == "linux" && (engine.Architecture == "amd64" || engine.Architecture == "x86_64"))
-		report.check("engineCpu", "Raise Docker CPU allocation to the profile minimum.", engine.Cpus >= 4)
-		report.check("engineMemory", "Raise Docker RAM allocation to the profile minimum.", engine.Memory >= 12*gib)
+		report.check("engineCpu", "Raise Docker CPU allocation to the profile minimum.", engine.Cpus >= minimumEngineCPUs)
+		report.check("engineMemory", "Raise Docker RAM allocation to the profile minimum.", engine.Memory >= minimumEngineBytes)
 		report.check("dockerDisk", "Check free space and inodes on the local Docker volume.", report.disk(host, "docker", engine.Root))
 		usage, ok := selectedDocker("stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemUsage}}")
 		usedCPU, usedMemory, valid := parseUsage(usage)
@@ -137,8 +137,8 @@ func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host
 			freeCPU, freeMemory := float64(engine.Cpus)-usedCPU, engine.Memory-usedMemory
 			report.Observed["engineFreeCpus"] = freeCPU
 			report.Observed["engineFreeBytes"] = freeMemory
-			report.check("freeCpu", "Choose an idle window with the requested node CPUs free.", freeCPU >= 4)
-			report.check("freeMemory", "Free Docker RAM for both node caps.", freeMemory >= 8*gib)
+			report.check("freeCpu", "Choose an idle window with the requested node CPUs free.", freeCPU >= nodeCPUs)
+			report.check("freeMemory", "Free Docker RAM for both node caps.", freeMemory >= nodeBytes)
 		}
 	}
 	return report
