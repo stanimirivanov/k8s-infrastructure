@@ -52,7 +52,7 @@ The replay needs at least 8 GiB available memory and a free loopback port 18443.
 
 ## Check transition
 
-The Go branch workflow stages public inputs separately and runs offline verification. The proposed metadata job reads the event using only the trusted base. Until the base itself contains that change, opening a PR still invokes the former interpreter. The separate validation workflow also retains its harness gates, including two-package statement and branch coverage, supply-chain checks, native rendering and provider independence. Its script inventory rule still requires Python commands. Keep the candidate unmerged until equivalent checks and independent review pass.
+The provider-go job runs on branch pushes and PRs. It stages locked inputs, then runs the installed replay, coverage, provider independence and native renders offline. The separate validate.yml supply-chain job checks dependency selection and compares the PR event base with the candidate metadata bundle. These jobs run on the PR merge tree with read-only permissions. Neither supplies the independent metadata verdict. Only pull_request_target runs that check from the trusted base SHA. Main at 2968633 still invokes the former interpreter even for drafts. Do not open a PR on that base.
 
 To withdraw the offline candidate, retire its private build and test copies while retaining the evidence. No live target or retained state needs restoration.
 
@@ -64,7 +64,7 @@ Run in a full clean Git checkout containing main revision `2968633115e6c3f3a1005
 go test -count=1 -v ./cmd/k8s-infrastructure/testdata/verify
 ```
 
-The check compares committed paths and modes against the frozen base, including deletions. It also checks both workflow files, their registration, the module files and selected dependencies. Reassess the allowed delta and review any changed digest before updating the baseline. Restore the reviewed files if a change was unintended.
+The check compares committed paths and modes against the frozen base, including deletions. It also checks all three workflow files, their registration, the module files and selected dependencies. Reassess the allowed delta and review any changed digest before updating the baseline. Restore the reviewed files if a change was unintended.
 
 The render check uses synthetic metrics TLS values, a documentation IP for Cilium and the local database base overlay. It compares all rendered bytes, including RBAC and image pins. The independent build omits the harness, other commands and legacy sources. It combines Go count profiles from unit tests and the separately instrumented installed replay. Each provider package must reach 90% statements and 90% branch exits where present. Exits cover both outcomes of if statements, switch clauses, loop entry and continuation after the loop. Recheck counter positions when changing Go versions. The ordinary installed test still uses the uninstrumented binary.
 
@@ -78,8 +78,8 @@ Run the following from the clean candidate after verifying the full remote main 
 K484_METADATA_BASE=<verified-main-sha> go test -count=1 -v ./cmd/k8s-infrastructure/testdata/verify -run 'TestMetadataBundle|TestSelectedMetadataBase'
 ```
 
-The replay uses only the candidate module files and metadata source in a private directory. The comparison reads Git objects without executing the selected revision. Main at `2968633` fails. A matching candidate used as a control proves only comparison behavior.
+The replay builds the metadata command from the candidate module files and metadata source in a private directory. It runs that binary outside the source tree against a completed template, split reference, comment, code and restored template. Expect exits 0, 1, 1, 1 and 0. The comparison reads Git objects without executing the selected revision. Main at `2968633` fails. A matching candidate used as a control proves only comparison behavior.
 
 The Infrastructure owner must arrange the trusted change through normal protections. Verify the trusted workflow, reviewed module files and metadata package together, including the registered steps. Require read-only permissions, checkout of the event base SHA without persisted credentials, no head code or cache and the unchanged required check name and events. Reproduce the completed template, split paragraph, comment, code and restoration cases from the actual trusted revision. Recheck all triggered jobs before opening even a draft. If any evidence differs, keep the hold and withdraw the candidate.
 
-Retain the protected jobs. Legacy package and qualification Job coverage, historical consumer execution, provider independence, actual provider Argo output, full release transformations, lock freshness, complete hashed export and current advisory evidence still need independent qualification.
+This verifies the offline Go provider only. It does not qualify legacy consumers, live Argo output, release transformations, advisory freshness or a deployment. Keep manual and path-specific workflows separate. Recheck their triggers against the full PR diff and main push before delivery.

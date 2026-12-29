@@ -57,7 +57,7 @@ func allowed(path, mode string) bool {
 	}
 	switch path {
 	case "AGENTS.md", "docs/decisions/0018-go-provider-cli.md", "docs/decisions/README.md", "docs/development/go-provider-candidate.md",
-		"go.mod", "go.sum", "harness/manifest.toml", ".github/workflows/provider-go.yml", ".github/workflows/pr-metadata.yml",
+		"go.mod", "go.sum", "harness/manifest.toml", ".github/workflows/validate.yml", ".github/workflows/provider-go.yml", ".github/workflows/pr-metadata.yml",
 		"cmd/k8s-infrastructure/main.go", "cmd/k8s-infrastructure/testdata/probe.go", "cmd/k8s-infrastructure/testdata/stage/main.go", "internal/prmetadata/main.go":
 		return true
 	}
@@ -76,7 +76,8 @@ func allowed(path, mode string) bool {
 func TestBranchDelta(t *testing.T) {
 	// Bind job-level settings and the complete registration, including the
 	// untouched legacy entries. Step fingerprints alone omit job conditions.
-	verified(t, root+"harness/manifest.toml", "4e3f172f20f0c1282e31d963e4944f0fe80acfd5d23014d05288bcccd1edfd0a")
+	verified(t, root+"harness/manifest.toml", "93615f93253344dfa5891c91b99f616c9f892961808ea58bc711a5fe4a42d8fe")
+	verified(t, root+".github/workflows/validate.yml", "96f2e4e7b0535e28139b5f2eab02be40095c48bce5b3887cd55aabe122b25ed6")
 	verified(t, root+".github/workflows/provider-go.yml", "2fbbb340ff966abdc261ce4ba7b3860acfa4f7122a6ace8bc4c91f8034a124a7")
 	verified(t, root+".github/workflows/pr-metadata.yml", "a9948008ed5e0dac27a6813e658faccb52f6f920c7bfdd2d59620753ae435496")
 	cmd := exec.Command("git", "diff", "--raw", "--no-renames", "-z", base, "HEAD", "--")

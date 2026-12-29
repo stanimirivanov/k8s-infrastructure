@@ -31,6 +31,12 @@ func TestMetadataBundle(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GONOPROXY", "none")
 	t.Setenv("GITHUB_EVENT_PATH", dir+"/event.json")
+	binary := dir + "/prmetadata"
+	build := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-trimpath", "-o", binary, "./internal/prmetadata")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building metadata command: %v %s", err, out)
+	}
 	for _, sample := range []struct {
 		body   string
 		accept bool
@@ -42,16 +48,17 @@ func TestMetadataBundle(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeFixture(t, dir+"/event.json", event)
-		cmd := exec.CommandContext(t.Context(), "go", "run", "-mod=readonly", "./internal/prmetadata")
-		cmd.Dir = dir
+		cmd := exec.CommandContext(t.Context(), binary)
+		cmd.Dir = t.TempDir()
 		out, err := cmd.CombinedOutput()
 		if sample.accept {
 			if err != nil || len(out) != 0 {
 				t.Fatalf("expected acceptance: %v %s", err, out)
 			}
-		} else if err == nil || string(out) != "Expected a pull request event with a visible closing issue reference.\nexit status 1\n" {
+		} else if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || string(out) != "Expected a pull request event with a visible closing issue reference.\n" {
 			t.Fatalf("expected metadata refusal: %v %s", err, out)
 		}
+		t.Logf("accepted=%t exit=%d", sample.accept, cmd.ProcessState.ExitCode())
 	}
 }
 

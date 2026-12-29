@@ -75,6 +75,13 @@ https_port=18443
 		invoke(1, "disposable", "preview", sel)
 	}
 	write(sel, valid)
+	must(os.Rename(sel, sel+".real"))
+	must(os.Symlink(sel+".real", sel))
+	invoke(1, "disposable", "preview", sel)
+	invoke(1, "disposable", "preflight", sel, temp)
+	absent(temp + "/probe")
+	absent(state + "/.local")
+	must(os.Rename(sel+".real", sel))
 	must(os.Chmod(sel, 0644))
 	invoke(1, "disposable", "preflight", sel, temp)
 	must(os.Chmod(sel, 0600))
@@ -169,6 +176,7 @@ https_port=18443
 		}
 		absent(temp + "/probe")
 		write(base+"cilium-values.yaml", string(values))
+		preflight(0, "digests-verified")
 		member := store + "37237f145d8138256ea25ae830f87759255665ff08f8d552fdd8224a5ec032fb"
 		original, err := os.ReadFile(member)
 		must(err)

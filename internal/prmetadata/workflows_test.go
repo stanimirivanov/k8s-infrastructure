@@ -58,7 +58,7 @@ func TestWorkflowInventory(t *testing.T) {
 	if err := toml.Unmarshal(raw, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"pr-metadata", "provider-go"} {
+	for _, name := range []string{"pr-metadata", "provider-go", "validate"} {
 		path := ".github/workflows/" + name + ".yml"
 		approved := manifest.Inventory.CI[path]
 		raw, err := os.ReadFile("../../" + path)
