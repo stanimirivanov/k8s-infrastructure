@@ -25,7 +25,7 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
-      - run: go mod download
+      - run: go mod tidy -diff
       - run: git diff --exit-code -- go.mod go.sum
       - run: go mod verify
       - run: go run -mod=readonly ./cmd/k8s-infrastructure/testdata/stage

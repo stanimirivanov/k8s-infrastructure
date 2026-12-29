@@ -245,10 +245,17 @@ launcher = "clusters/local-kind/registered-kind/run.sh"
 
 [inventory.ci.".github/workflows/pr-metadata.yml"]
 "issue-linked-pr-metadata / Check out the trusted base revision" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "f61ebd1ad7389179078ff4adf91ded12a61fdb9488c16168dc79d3c9ba93fc97" }
-"issue-linked-pr-metadata / actions/setup-python" = { kind = "declarative", command = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", sha256 = "c3adabf5537a7115c3f91d6401a49f83b3f60cbda39e378b8121938474df55a5" }
-"issue-linked-pr-metadata / astral-sh/setup-uv" = { kind = "declarative", command = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d", sha256 = "87ada16693e1d296897433e560fe9d71bceaafc53c3f650d1a94eaa3b78ed65e" }
-"issue-linked-pr-metadata / uv sync --locked" = { kind = "setup", command = "uv sync --locked", sha256 = "fd9d31647ea875cf8bf8d395e0159c31df86b8f8d5f936e32a1282a2c80d79e8" }
-"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "uv run --locked --offline python -m harness check repository-policy --pr-event", sha256 = "178b0f6b342ec8ad669e9642b77aa92b658c48c2039e9a22fad02ef899db2075" }
+"issue-linked-pr-metadata / actions/setup-go" = { kind = "declarative", command = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", sha256 = "03d23acfc699c79b0576f45c41d00cb3c27f81b05ecc47bab023b7bd946c9af4" }
+"issue-linked-pr-metadata / Validate pull request event" = { kind = "harness", command = "go run -mod=readonly ./internal/prmetadata", sha256 = "7a3a33337cfb1f52bc3f511ea4f9d8cffb99a197cb3659c77bf79c8db663aeaf" }
+
+[inventory.ci.".github/workflows/provider-go.yml"]
+"provider-go / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "96a80c3a04d0e6e1fe373e448fe682c4970f62f6dc8cb6c894dcd56731e19bdf" }
+"provider-go / actions/setup-go" = { kind = "declarative", command = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", sha256 = "03d23acfc699c79b0576f45c41d00cb3c27f81b05ecc47bab023b7bd946c9af4" }
+"provider-go / go mod tidy -diff" = { kind = "setup", command = "go mod tidy -diff", sha256 = "ab15001c555ca8450cd49721946b59b417ef9c8ba6a20de813a462040a9f8f54" }
+"provider-go / git diff --exit-code -- go.mod go.sum" = { kind = "harness", command = "git diff --exit-code -- go.mod go.sum", sha256 = "2548a8bc237f72fcf18becd704594b224c8e277d2aa81ad1f73a5d88dd61e809" }
+"provider-go / go mod verify" = { kind = "harness", command = "go mod verify", sha256 = "17b044caffaa2d245a00c81ca6ec68cbca8fb036cd7229ac679249f51ce4671e" }
+"provider-go / go run -mod=readonly ./cmd/k8s-infrastructure/testdata/stage" = { kind = "setup", command = "go run -mod=readonly ./cmd/k8s-infrastructure/testdata/stage", sha256 = "731be61727747ba7a2776d6f8967f18c6d3dc192418efba635ec861515c7015d" }
+"provider-go / Offline build and installed recovery" = { kind = "harness", command = "go mod tidy -diff", sha256 = "97c7ebba840ece225ba8fae5a2864bc96d96c76da197dfc4b0cafe750acfa38b" }
 
 [inventory.ci.".github/workflows/validate.yml"]
 "validate / Stage pinned database renderer" = { kind = "setup", command = "tools=$(mktemp -d)", sha256 = "af831e4d20f01d78ccebbb6c997957c0b7e48ec48abc25b600fa957512673783" }
