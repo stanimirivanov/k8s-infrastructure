@@ -108,7 +108,7 @@ func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host
 	report.check("listener", "Release the selected loopback port or review a new selection.", host.ListenerAvailable(target))
 	endpoint, ok := run("docker", "context", "inspect", target.DockerContext, "--format", "{{json .Endpoints.docker.Host}}")
 	var socket string
-	if !report.check("context", "Select an accessible local Unix Docker context.", ok && json.Unmarshal([]byte(endpoint), &socket) == nil && strings.HasPrefix(socket, "unix:///") && len(socket) > len("unix:///")) {
+	if !report.check("context", "Select an accessible local Unix Docker context.", ok && json.Unmarshal([]byte(endpoint), &socket) == nil && localSocket(socket)) {
 		return report
 	}
 	clusters, ok := run("kind", "get", "clusters")

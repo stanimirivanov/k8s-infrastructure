@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"path"
 	"reflect"
 	"regexp"
 	"sort"
@@ -41,7 +42,7 @@ func (t Target) ValidateOwner(names []string, owner map[string]any, configuratio
 	nonce, nOK := owner["nonce"].(string)
 	incarnation, iOK := owner["incarnation"].(string)
 	endpoint, eOK := owner["endpoint"].(string)
-	if owner["phase"] != "ready" || !nOK || !iOK || !eOK || !uuidPattern.MatchString(nonce) || !uuidPattern.MatchString(incarnation) || !(strings.HasPrefix(endpoint, "unix://") || strings.HasPrefix(endpoint, "npipe://")) {
+	if owner["phase"] != "ready" || !nOK || !iOK || !eOK || !uuidPattern.MatchString(nonce) || !uuidPattern.MatchString(incarnation) || !(localSocket(endpoint) || localPipe.MatchString(endpoint)) {
 		return false, invalid
 	}
 	nodes, ok := owner["nodeIds"].(map[string]any)
@@ -70,4 +71,14 @@ func matchesYAML(raw []byte, expected map[string]any) bool {
 	}
 	var extra any
 	return decoder.Decode(&extra) == io.EOF
+}
+
+// Retained owners can name a local Windows pipe. Linux preflight only
+// accepts a Unix socket. Neither check opens or resolves the endpoint.
+var localPipe = regexp.MustCompile(`^npipe:////[.]/pipe/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$`)
+
+func localSocket(endpoint string) bool {
+	socket, ok := strings.CutPrefix(endpoint, "unix://")
+	return ok && path.IsAbs(socket) && socket != "/" && path.Clean(socket) == socket &&
+		!strings.ContainsAny(socket, "\x00\r\n?#") && strings.TrimSpace(socket) == socket
 }

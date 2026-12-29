@@ -199,6 +199,15 @@ https_port=18443
 	must(err)
 	write(prefix+"owner.json", string(raw))
 	view("health", "matching")
+	write(prefix+"owner.json", strings.Replace(string(raw), "unix:///private-marker", "npipe:////./pipe/docker_engine", 1))
+	view("health", "matching")
+	for _, endpoint := range []string{"unix://", "unix://relative", "unix:///", "unix:///a/../b", "npipe://", "npipe:////./pipe/"} {
+		write(prefix+"owner.json", strings.Replace(string(raw), "unix:///private-marker", endpoint, 1))
+		invoke(1, "disposable", "preview", sel)
+		absent(temp + "/probe")
+		write(prefix+"owner.json", string(raw))
+		view("health", "matching")
+	}
 	for _, path := range []string{state + "/.local", prefix + "kubeconfig", prefix + "kind.yaml"} {
 		info, err := os.Stat(path)
 		must(err)
