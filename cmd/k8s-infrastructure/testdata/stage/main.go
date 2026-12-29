@@ -2,6 +2,8 @@
 package main
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -18,6 +20,11 @@ import (
 type asset struct{ URL, SHA256 string }
 
 func main() {
+	if tools := os.Getenv("K484_TOOLS"); tools != "" {
+		if err := stageTools(tools); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if err := stage(os.Getenv("K484_STORE")); err != nil {
 		log.Fatal(err)
 	}
@@ -86,4 +93,54 @@ func download(dest, source string, m disposable.ReleaseMember) error {
 		return fmt.Errorf("invalid release member %s", m.Digest)
 	}
 	return os.WriteFile(dest+"/"+m.Digest, raw, 0600)
+}
+
+// Stage only the two Linux amd64 renderers from the existing repository
+// pins. Keep executables separate from the 27-member provider store.
+func stageTools(dir string) error {
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return err
+	}
+	kubectl := disposable.ReleaseMember{Digest: "a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989", MaxBytes: 60000000}
+	if err := download(dir, "https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl", kubectl); err != nil {
+		return err
+	}
+	if err := os.Rename(dir+"/"+kubectl.Digest, dir+"/kubectl"); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir+"/kubectl", 0500); err != nil {
+		return err
+	}
+	helm := disposable.ReleaseMember{Digest: "70b2c30a19da4db264dfd68c8a3664e05093a361cefd89572ffb36f8abfa3d09", MaxBytes: 32 << 20}
+	if err := download(dir, "https://get.helm.sh/helm-v4.1.4-linux-amd64.tar.gz", helm); err != nil {
+		return err
+	}
+	file, err := os.Open(dir + "/" + helm.Digest)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	reader, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	archive := tar.NewReader(reader)
+	for {
+		header, err := archive.Next()
+		if err != nil {
+			return fmt.Errorf("missing Helm executable: %w", err)
+		}
+		if header.Name != "linux-amd64/helm" {
+			continue
+		}
+		if header.Typeflag != tar.TypeReg || header.Size > 64<<20 {
+			return fmt.Errorf("invalid Helm member")
+		}
+		data, err := io.ReadAll(archive)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dir+"/helm", data, 0500)
+	}
 }

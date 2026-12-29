@@ -49,6 +49,9 @@ func TestInstalled(t *testing.T) {
 		cmd := exec.Command(exe, args...)
 		cmd.Dir = temp
 		cmd.Env = []string{"HOME=" + temp, "PATH=" + bin, "DOCKER_HOST=tcp://invalid"}
+		if dir := os.Getenv("K484_COVERDIR"); dir != "" {
+			cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
+		}
 		out, err := cmd.CombinedOutput()
 		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code || strings.Contains(string(out), "private-marker") {
 			t.Fatalf("%v: %v %s", args, err, out)
@@ -72,6 +75,11 @@ https_port=18443
 		invoke(1, "disposable", "preview", sel)
 	}
 	write(sel, valid)
+	must(os.Chmod(sel, 0644))
+	invoke(1, "disposable", "preflight", sel, temp)
+	must(os.Chmod(sel, 0600))
+	invoke(1, "disposable", "preflight", sel, temp+"/missing")
+	absent(temp + "/probe")
 	var preview struct {
 		Action, LocalOwner, Execution string
 		KindConfiguration             json.RawMessage
@@ -183,9 +191,23 @@ https_port=18443
 	must(err)
 	write(prefix+"owner.json", string(raw))
 	view("health", "matching")
+	for _, path := range []string{state + "/.local", prefix + "kubeconfig", prefix + "kind.yaml"} {
+		info, err := os.Stat(path)
+		must(err)
+		must(os.Chmod(path, info.Mode().Perm()|0040))
+		invoke(1, "disposable", "preview", sel)
+		must(os.Chmod(path, info.Mode().Perm()))
+		view("health", "matching")
+	}
+	write(prefix+"owner.json", "{")
+	invoke(1, "disposable", "preview", sel)
+	write(prefix+"owner.json", string(raw))
+	view("health", "matching")
 	write(prefix+"owner.json", string(raw)+strings.Repeat(" ", 16385-len(raw)))
 	invoke(1, "disposable", "preview", sel)
 	write(prefix+"owner.json", strings.Replace(string(raw), "sandbox", "other", 1))
 	invoke(1, "disposable", "preview", sel)
+	write(prefix+"owner.json", string(raw))
+	view("health", "matching")
 	absent(temp + "/probe")
 }

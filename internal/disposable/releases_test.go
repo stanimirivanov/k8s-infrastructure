@@ -101,3 +101,27 @@ func providerCheckout(t *testing.T) string {
 	}
 	return root
 }
+
+func TestInvalidReleaseDeclarations(t *testing.T) {
+	const base = "../../clusters/local-kind/isolated-network-local/"
+	network, err := os.ReadFile(base + "releases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err := os.ReadFile(base + "database/releases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2][]byte{
+		{nil, database}, {network, nil}, {[]byte("{}"), database},
+		{[]byte(`{"ciliumCRDs":[{}]}`), database},
+		{network, []byte(`{"assets":{"cnpg":{"sha256":"0805a5273118c436c9772bb9566d87ec558d8b25cc2ce5dc32918ecdd36f2c7c"}}}`)},
+	} {
+		if members, err := disposable.ReleaseMembers(pair[0], pair[1]); err == nil || len(members) != 0 {
+			t.Fatal("accepted incomplete or duplicate release")
+		}
+	}
+	if members, err := disposable.ReleaseMembers(network, database); err != nil || len(members) != 27 {
+		t.Fatal("restored declarations", err)
+	}
+}

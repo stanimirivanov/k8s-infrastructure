@@ -63,6 +63,10 @@ func validEvent(raw []byte) bool {
 				inCode = len(tag[1]) == 0
 			}
 			prose.WriteByte(0)
+		case *ast.AutoLink:
+			if !inCode {
+				prose.Write(v.Label(source))
+			}
 		case *ast.Text:
 			if !inCode {
 				prose.Write(v.Value(source))

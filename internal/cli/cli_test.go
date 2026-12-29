@@ -17,6 +17,16 @@ func TestDiscoveryAndHistoricalPreview(t *testing.T) {
 		stdout string
 	}{
 		{nil, 0, "Disposable"},
+		{[]string{"disposable", "--help"}, 0, "disposable preview SELECTION | preflight SELECTION CHECKOUT | stage SELECTION CHECKOUT --execute\n"},
+		{[]string{"preview", "--help"}, 0, "preview ACTION [--profile pilot|retained-434] [--plan-sha256 VALUE] [--expected-cluster-uid VALUE]\n"},
+		{[]string{"preview", "observe", "--profile"}, 2, ""},
+		{[]string{"preview", "observe", "plan-create"}, 2, ""},
+		{[]string{"preview", "observe", "--profile=unknown"}, 2, ""},
+		{[]string{"unknown"}, 2, ""},
+		{[]string{"disposable"}, 2, ""},
+		{[]string{"disposable", "up", "/private/selection.toml"}, 2, ""},
+		{[]string{"plan", "target", "environment", "--provider"}, 2, ""},
+		{[]string{"plan", "target", "environment", "--provider="}, 2, ""},
 		{[]string{"preview", "observe"}, 0, "Offline preview observe on perfeng-iac-pilot-74 using the laptop's default Docker daemon.\n"},
 		{[]string{"preview", "bootstrap", "--profile", "retained-434", "--expected-cluster-uid", "ignored"}, 0, "Offline preview bootstrap on perfeng-retained-434 using the laptop's default Docker daemon.\n"},
 		{[]string{"preview", "apply-destroy", "--profile=retained-434"}, 1, "Retirement of this retained profile requires a separate workflow.\n"},

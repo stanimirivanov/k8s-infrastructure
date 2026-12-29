@@ -45,3 +45,14 @@ func event(body string) []byte {
 	data, _ := json.Marshal(map[string]any{"pull_request": map[string]string{"body": body}})
 	return data
 }
+
+func TestVisibleAutolinks(t *testing.T) {
+	for _, body := range []string{"Clos<https://example.com>es #18", "Closes <https://example.com>#18", "<code>Closes <https://github.com/x/y/issues/18></code>"} {
+		if validEvent(event(body)) {
+			t.Errorf("accepted %q", body)
+		}
+	}
+	if !validEvent(event("Closes <https://github.com/x/y/issues/18>")) {
+		t.Fatal("rejected visible issue URL")
+	}
+}

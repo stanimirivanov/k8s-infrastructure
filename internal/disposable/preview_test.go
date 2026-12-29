@@ -83,6 +83,19 @@ nodes:
     k8s-infrastructure.io/role: worker
   role: worker
 `
+	if _, err := target.ValidateOwner(companions, nil, []byte(config)); err == nil {
+		t.Fatal("missing owner")
+	}
+	if _, err := target.ValidateOwner(companions, owner, make([]byte, 65537)); err == nil {
+		t.Fatal("oversize configuration")
+	}
+	nodes := owner["nodeIds"].(map[string]any)
+	worker := nodes["sandbox-local-worker"]
+	nodes["sandbox-local-worker"] = nodes["sandbox-local-control-plane"]
+	if _, err := target.ValidateOwner(companions, owner, []byte(config)); err == nil {
+		t.Fatal("duplicate node identity")
+	}
+	nodes["sandbox-local-worker"] = worker
 	matching, err := target.ValidateOwner(companions, owner, []byte(config))
 	if err != nil || !matching {
 		t.Fatalf("matching owner refused: %v", err)

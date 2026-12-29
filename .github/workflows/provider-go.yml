@@ -21,25 +21,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.3'
           cache: false
+      - name: Check reviewed branch and dependency scope
+        run: go test -count=1 ./cmd/k8s-infrastructure/testdata/verify -run "TestGoLocks|TestBranchDelta|TestCandidateScope"
       - run: go mod tidy -diff
       - run: git diff --exit-code -- go.mod go.sum
       - run: go mod verify
       - run: go run -mod=readonly ./cmd/k8s-infrastructure/testdata/stage
         env:
           K484_STORE: ${{ runner.temp }}/release-members
+          K484_TOOLS: ${{ runner.temp }}/render-tools
       - name: Offline build and installed recovery
         env:
           K484_STORE: ${{ runner.temp }}/release-members
+          K484_TOOLS: ${{ runner.temp }}/render-tools
           K484_BINARY: ${{ runner.temp }}/k8s-infrastructure
           GOPROXY: 'off'
           GONOPROXY: none
         run: |
           go mod tidy -diff
-          go vet ./... ./cmd/k8s-infrastructure/testdata/stage
+          go vet ./... ./cmd/k8s-infrastructure/testdata/stage ./cmd/k8s-infrastructure/testdata/verify
           go build -mod=readonly -trimpath -o "$K484_BINARY" ./cmd/k8s-infrastructure
           go test -count=1 -v ./...
           go test -count=1 -race ./...
+          go test -count=1 -v ./cmd/k8s-infrastructure/testdata/verify

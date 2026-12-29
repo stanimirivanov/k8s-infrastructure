@@ -53,6 +53,21 @@ func TestPreflightChecksSelectedHostAndKeepsEvidencePrivate(t *testing.T) {
 	if len(result.Blockers) != 0 || result.Observed["engineFreeBytes"] != int64(10*1024*1024*1024) || result.Observed["releaseInputs"] != "not-staged" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
+	t.Run("incomplete or overflowed engine observations", func(t *testing.T) {
+		fixture := &hostFixture{available: host.available, replies: maps.Clone(host.replies)}
+		const stats = "docker --context default stats --no-stream --format {{.CPUPerc}} {{.MemUsage}}"
+		for _, raw := range []string{"malformed", "0.00% 999999999TiB / 12GiB", ""} {
+			fixture.replies[stats] = raw
+			report := disposable.AssessCreation(t.Context(), target, inputs, fixture)
+			if (report.Blockers["usage"] != "") != (raw != "") {
+				t.Fatal(report)
+			}
+		}
+		delete(fixture.replies, "docker --context default info --format "+disposable.EngineInfoFormat)
+		if report := disposable.AssessCreation(t.Context(), target, inputs, fixture); report.Blockers["engine"] == "" {
+			t.Fatal(report)
+		}
+	})
 	t.Run("reviewed capacity boundaries", func(t *testing.T) {
 		const info = "docker --context default info --format " + disposable.EngineInfoFormat
 		const engine = `{"os":"linux","architecture":"amd64","cpus":%d,"memory":%d,"root":"/private-marker","version":"29.0.0"}`
@@ -104,5 +119,26 @@ func TestPreflightChecksSelectedHostAndKeepsEvidencePrivate(t *testing.T) {
 	}
 	if len(host.calls) != 5 {
 		t.Fatal(fmt.Sprintf("expected five prerequisite calls, got %v", host.calls))
+	}
+}
+
+type unavailableCapacity struct{ *hostFixture }
+
+func (unavailableCapacity) AvailableMemory() (int64, error) { return 0, errors.New("unavailable") }
+func (unavailableCapacity) Disk(string) (int64, bool, error) {
+	return 0, false, errors.New("unavailable")
+}
+
+func TestCancelledObservations(t *testing.T) {
+	target, err := disposable.ParseSelection("/private/selection.toml", []byte(selection))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := unavailableCapacity{&hostFixture{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	report := disposable.AssessCreation(ctx, target, disposable.InputStatus{Profile: true, Network: true, Values: true, Database: true, ReleaseInputs: "not-staged"}, host)
+	if len(host.calls) != 0 || report.Blockers["hostMemory"] == "" || report.Blockers["stateDisk"] == "" || report.Blockers["context"] == "" {
+		t.Fatal(report)
 	}
 }

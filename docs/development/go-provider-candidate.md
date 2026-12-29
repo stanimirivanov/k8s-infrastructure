@@ -1,5 +1,7 @@
 # Go provider candidate
 
+## TL;DR
+
 The Go provider CLI is being developed under [K1](https://github.com/stanimirivanov/k8s-infrastructure/issues/484) for Linux amd64. Discovery, rehearsal preview and disposable preview need no native tools or cluster access. Disposable preflight reads the host and a selected provider checkout.
 
 ## Build and inspect
@@ -53,3 +55,17 @@ The replay needs at least 8 GiB available memory and a free loopback port 18443.
 The Go branch workflow stages public inputs separately and runs offline verification. The proposed metadata job reads the event using only the trusted base. Until the base itself contains that change, opening a PR still invokes the former interpreter. The separate validation workflow also retains its harness gates, including two-package statement and branch coverage, supply-chain checks, native rendering and provider independence. Its script inventory rule still requires Python commands. Keep the candidate unmerged until equivalent checks and independent review pass.
 
 To withdraw the offline candidate, retire its private build and test copies while retaining the evidence. No live target or retained state needs restoration.
+
+## Supplemental K1 checks
+
+Run in a full clean Git checkout containing main revision `2968633115e6c3f3a1005be8c7ba7a757f9a9064`. Set `K484_TOOLS` to an absolute directory containing the reviewed Linux amd64 Helm 4.1.4 and kubectl 1.35.0 executables. The public staging command above can populate a new directory when this variable is set. Keep it separate from the store. Set `GONOPROXY=none` during offline checks.
+
+```text
+go test -count=1 -v ./cmd/k8s-infrastructure/testdata/verify
+```
+
+The check compares committed paths and modes against the frozen base, including deletions. It also checks both workflow files, their registration, the module files and selected dependencies. Reassess the allowed delta and review any changed digest before updating the baseline. Restore the reviewed files if a change was unintended.
+
+The render check uses synthetic metrics TLS values, a documentation IP for Cilium and the local database base overlay. It compares all rendered bytes, including RBAC and image pins. The independent build omits the harness, other commands and legacy sources. It combines Go count profiles from unit tests and the separately instrumented installed replay. Each provider package must reach 90% statements and 90% branch exits where present. Exits cover both outcomes of if statements, switch clauses, loop entry and continuation after the loop. Recheck counter positions when changing Go versions. The ordinary installed test still uses the uninstrumented binary.
+
+These checks do not qualify the legacy packages, qualification Job, historical replay, advisory freshness, full release transformations, Argo or OpenTofu. Keep the existing required jobs until their owners verify equivalent Go coverage and the trusted-base transition.
