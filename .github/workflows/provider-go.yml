@@ -1,0 +1,43 @@
+name: Go provider candidate
+on:
+  push:
+    branches: [feature/issue-484]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  provider-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GONOSUMDB: github.com/stanimirivanov/deployment-primitives
+      GONOPROXY: github.com/stanimirivanov/deployment-primitives
+      K484_BINARY: ${{ runner.temp }}/k8s-infrastructure
+      K484_STORE: ${{ runner.temp }}/release-members
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - run: go mod download
+      - run: git diff --exit-code -- go.mod go.sum
+      - run: go mod verify
+      - run: go run -mod=readonly ./cmd/k8s-infrastructure/testdata/stage
+      - name: Offline build and installed recovery
+        env:
+          GOPROXY: 'off'
+          GONOPROXY: none
+        run: |
+          go mod tidy -diff
+          go vet ./... ./cmd/k8s-infrastructure/testdata/stage
+          go build -mod=readonly -trimpath -o "$K484_BINARY" ./cmd/k8s-infrastructure
+          go test -count=1 -v ./...
+          go test -count=1 -race ./...
