@@ -49,6 +49,9 @@ func inspectInputs(ctx context.Context, state *os.Root, checkout string) InputSt
 		status.ReleaseInputs = "not-staged"
 		return status
 	}
+	if !status.Network || !status.Values || !status.Database {
+		return status
+	}
 	members, err := ReleaseMembers(declarations["network"], declarations["database"])
 	if err == nil && verifyStore(ctx, state, members) == nil {
 		status.ReleaseInputs = "digests-verified"

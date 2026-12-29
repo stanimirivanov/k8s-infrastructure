@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -66,13 +65,20 @@ func (localHost) AvailableMemory() (int64, error) {
 
 func (localHost) Disk(path string) (int64, bool, error) {
 	var stat syscall.Statfs_t
-	if !filepath.IsAbs(path) {
-		return 0, false, fs.ErrInvalid
-	}
-	if err := syscall.Statfs(path, &stat); err != nil {
+	root, err := directory(path)
+	if err != nil {
 		return 0, false, err
 	}
-	return int64(stat.Bavail) * stat.Bsize, stat.Ffree > 0, nil
+	defer root.Close()
+	file, err := root.Open(".")
+	if err != nil {
+		return 0, false, err
+	}
+	defer file.Close()
+	if err := syscall.Fstatfs(int(file.Fd()), &stat); err != nil {
+		return 0, false, err
+	}
+	return int64(stat.Bavail) * stat.Bsize, stat.Files == 0 || stat.Ffree > 0, nil
 }
 
 func (h localHost) StateVacant(t Target) bool {

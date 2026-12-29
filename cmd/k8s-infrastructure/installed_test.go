@@ -132,6 +132,15 @@ https_port=18443
 			write(store+file.Name(), string(data))
 		}
 		preflight(0, "digests-verified")
+		values, err := os.ReadFile(base + "cilium-values.yaml")
+		must(err)
+		write(base+"cilium-values.yaml", "substituted")
+		rejected := invoke(1, "disposable", "preflight", sel, temp)
+		if strings.Contains(rejected, "digests-verified") || !strings.Contains(rejected, `"values"`) {
+			t.Fatal(rejected)
+		}
+		absent(temp + "/probe")
+		write(base+"cilium-values.yaml", string(values))
 		member := store + "37237f145d8138256ea25ae830f87759255665ff08f8d552fdd8224a5ec032fb"
 		original, err := os.ReadFile(member)
 		must(err)
@@ -154,6 +163,8 @@ https_port=18443
 	must(err)
 	write(prefix+"owner.json", string(raw))
 	view("health", "matching")
+	write(prefix+"owner.json", string(raw)+strings.Repeat(" ", 16385-len(raw)))
+	invoke(1, "disposable", "preview", sel)
 	write(prefix+"owner.json", strings.Replace(string(raw), "sandbox", "other", 1))
 	invoke(1, "disposable", "preview", sel)
 	absent(temp + "/probe")

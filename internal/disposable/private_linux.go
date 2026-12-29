@@ -27,6 +27,9 @@ func private(_ string, i fs.FileInfo) error {
 
 // Pin every directory component without following even an intermediate link.
 func directory(path string) (*os.Root, error) {
+	if path == "/" {
+		return os.OpenRoot("/")
+	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, custody.ErrUnsafe
 	}
@@ -123,11 +126,11 @@ func Preview(path string) (map[string]any, error) {
 		return nil, err
 	}
 	defer kube.Close()
-	raw, err := read(root, name("owner.json"), 65536, private)
+	raw, err := read(root, name("owner.json"), 16384, private)
 	if err != nil {
 		return nil, err
 	}
-	owner, err := strictjson.DecodeObject(raw, strictjson.Limits{MaxBytes: 65536, MaxDepth: 8})
+	owner, err := strictjson.DecodeObject(raw, strictjson.Limits{MaxBytes: 16384, MaxDepth: 8})
 	if err != nil {
 		return nil, err
 	}
