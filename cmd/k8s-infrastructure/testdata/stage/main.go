@@ -95,11 +95,22 @@ func download(dest, source string, m disposable.ReleaseMember) error {
 	return os.WriteFile(dest+"/"+m.Digest, raw, 0600)
 }
 
-// Stage only the two Linux amd64 renderers from the existing repository
-// pins. Keep executables separate from the 27-member provider store.
+// Keep CI inputs separate from the provider store.
 func stageTools(dir string) error {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return err
+	}
+	for _, pin := range []struct {
+		url, digest string
+		limit       int64
+	}{
+		{"https://raw.githubusercontent.com/argoproj/argo-cd/e258ee23c3e52266d407572f4bcdfe7d9ed36cb5/manifests/install.yaml", "9a87f2b3e14c278f12501eb0ef5c3955b27cf05370ca425381c6a908cf85a5c5", 2_000_000},
+		{"https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.zip", "c1f0d6b34d8328f963d3b1ad10896fae30a6c6890596190ffef477dab991090f", 36_000_000},
+		{"https://github.com/elioseverojunior/terraform-provider-kind/releases/download/v0.0.4/terraform-provider-kind_0.0.4_linux_amd64.zip", "7c9d7a8817d0a3293e4a358d9ab88f16c69ef13c6479130e5a790c0b2d1a4e46", 17_000_000},
+	} {
+		if err := download(dir, pin.url, disposable.ReleaseMember{Digest: pin.digest, MaxBytes: pin.limit}); err != nil {
+			return err
+		}
 	}
 	kubectl := disposable.ReleaseMember{Digest: "a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989", MaxBytes: 60000000}
 	if err := download(dir, "https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl", kubectl); err != nil {

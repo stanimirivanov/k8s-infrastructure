@@ -27,7 +27,7 @@ jobs:
           go-version: '1.27.3'
           cache: false
       - name: Check reviewed branch and dependency scope
-        run: go test -count=1 ./cmd/k8s-infrastructure/testdata/verify -run "TestGoLocks|TestBranchDelta|TestCandidateScope"
+        run: go test -count=1 ./cmd/k8s-infrastructure/testdata/verify/policy_test.go -run "TestGoLocks|TestBranchDelta|TestCandidateScope"
       - run: go mod tidy -diff
       - run: git diff --exit-code -- go.mod go.sum
       - run: go mod verify

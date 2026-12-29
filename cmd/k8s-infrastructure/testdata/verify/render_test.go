@@ -3,6 +3,7 @@ package verify
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,21 +21,10 @@ func TestOfflineRendering(t *testing.T) {
 	if !filepath.IsAbs(tools) {
 		t.Fatal("need staged renderers")
 	}
-	helm, kubectl := tools+"/helm", tools+"/kubectl"
+	helm := tools + "/helm"
 	verified(t, helm, "210d576a6dc04b7864af4b5d9a5af58860bbc03d19174ffeddbd29d01d1b59a9")
-	verified(t, kubectl, "a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989")
-	run := func(tool string, args ...string) []byte {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, tool, args...)
-		cmd.Env = []string{"HOME=" + home, "PATH=", "KUBECONFIG=/dev/null"}
-		output, err := cmd.Output()
-		if err != nil {
-			t.Fatal(filepath.Base(tool), args[0], err)
-		}
-		return output
-	}
+	run := renderer(t, home)
+
 	verified(t, root+"addons/resource-metrics/release.json", "454a84fb266d853bddc73995a4d2df0b9ae0d43a7c83ce850838caaeb56aefc0")
 	chart := root + "charts/resource-metrics"
 	values := root + "addons/resource-metrics/render-values.yaml"
@@ -65,23 +55,39 @@ func TestOfflineRendering(t *testing.T) {
 		controllers.Write(verified(t, store+"/"+digest, digest))
 	}
 	write("controllers.yaml", controllers.Bytes())
-	database := run(kubectl, "kustomize", home, "--network=false", "--enable-alpha-plugins=false", "--enable-helm=false", "--load-restrictor=LoadRestrictionsRootOnly")
+	database := kustomize(t, home)
 	checkRender(t, database, "ed38d86798c345dd4c63f5a2e2466df97a6ecee8dc530324daa4681da5eb89a2", "@sha256:", "@unverified:")
-}
-
-func verified(t *testing.T, path, digest string) []byte {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil || !matches(raw, digest) {
-		t.Fatalf("missing or changed %s", filepath.Base(path))
-	}
-	return raw
 }
 
 func checkRender(t *testing.T, raw []byte, digest, from, to string) {
 	t.Helper()
 	changed := bytes.Replace(raw, []byte(from), []byte(to), 1)
 	if bytes.Equal(raw, changed) || matches(changed, digest) || !matches(raw, digest) {
-		t.Fatalf("unexpected render or ineffective control for %q", from)
+		t.Fatalf("unexpected render or ineffective control for %q (%x)", from, sha256.Sum256(raw))
 	}
+}
+
+func renderer(t *testing.T, home string) func(string, ...string) []byte {
+	return func(tool string, args ...string) []byte {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, tool, args...)
+		cmd.Env = []string{"HOME=" + home, "PATH=", "KUBECONFIG=/dev/null"}
+		output, err := cmd.Output()
+		if err != nil {
+			t.Fatal(filepath.Base(tool), args[0], err)
+		}
+		return output
+	}
+}
+
+func kustomize(t *testing.T, dir string) []byte {
+	tools := os.Getenv("K484_TOOLS")
+	if !filepath.IsAbs(tools) {
+		t.Fatal("need staged renderers")
+	}
+	kubectl := tools + "/kubectl"
+	verified(t, kubectl, "a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989")
+	return renderer(t, dir)(kubectl, "kustomize", dir, "--network=false", "--enable-alpha-plugins=false", "--enable-helm=false", "--load-restrictor=LoadRestrictionsRootOnly")
 }

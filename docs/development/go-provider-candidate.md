@@ -58,7 +58,7 @@ To withdraw the offline candidate, retire its private build and test copies whil
 
 ## Supplemental K1 checks
 
-Run in a full clean Git checkout containing main revision `2968633115e6c3f3a1005be8c7ba7a757f9a9064`. Set `K484_TOOLS` to an absolute directory containing the reviewed Linux amd64 Helm 4.1.4 and kubectl 1.35.0 executables. The public staging command above can populate a new directory when this variable is set. Keep it separate from the store. Set `GONOPROXY=none` during offline checks.
+Run in a full clean Git checkout containing main revision `2968633115e6c3f3a1005be8c7ba7a757f9a9064`. Set `K484_TOOLS` to an absolute directory containing Helm 4.1.4, kubectl 1.35.0 and three SHA-256-named inputs (Argo CD install manifest, OpenTofu 1.13.10 and kind provider 0.0.4 Linux amd64 ZIPs). The public staging command above can populate a new directory when this variable is set. Keep it separate from the store. Set `GONOPROXY=none` during offline checks.
 
 ```text
 go test -count=1 -v ./cmd/k8s-infrastructure/testdata/verify
@@ -68,4 +68,18 @@ The check compares committed paths and modes against the frozen base, including 
 
 The render check uses synthetic metrics TLS values, a documentation IP for Cilium and the local database base overlay. It compares all rendered bytes, including RBAC and image pins. The independent build omits the harness, other commands and legacy sources. It combines Go count profiles from unit tests and the separately instrumented installed replay. Each provider package must reach 90% statements and 90% branch exits where present. Exits cover both outcomes of if statements, switch clauses, loop entry and continuation after the loop. Recheck counter positions when changing Go versions. The ordinary installed test still uses the uninstrumented binary.
 
-These checks do not qualify the legacy packages, qualification Job, historical replay, advisory freshness, full release transformations, Argo or OpenTofu. Keep the existing required jobs until their owners verify equivalent Go coverage and the trusted-base transition.
+The baseline Argo CD check substitutes only the locked install manifest and compares resources, ownership, selectors, pod labels, Redis and the complete render. The OpenTofu check copies the reviewed plan fixtures from the four kind roots after comparing them with the frozen base. It uses a private filesystem mirror, disabled backend, readonly lock and absent daemon and kubeconfig paths. Local provider plugin sockets must work. A missing or changed archive blocks validation. Restore the exact input and rerun in a fresh private directory.
+
+## Before the first PR event
+
+Run the following from the clean candidate after verifying the full remote main commit and fetching its history. Use the actual 40-character commit as the variable value. An omitted variable skips the comparison in ordinary branch runs.
+
+```text
+K484_METADATA_BASE=<verified-main-sha> go test -count=1 -v ./cmd/k8s-infrastructure/testdata/verify -run 'TestMetadataBundle|TestSelectedMetadataBase'
+```
+
+The replay uses only the candidate module files and metadata source in a private directory. The comparison reads Git objects without executing the selected revision. Main at `2968633` fails. A matching candidate used as a control proves only comparison behavior.
+
+The Infrastructure owner must arrange the trusted change through normal protections. Verify the trusted workflow, reviewed module files and metadata package together, including the registered steps. Require read-only permissions, checkout of the event base SHA without persisted credentials, no head code or cache and the unchanged required check name and events. Reproduce the completed template, split paragraph, comment, code and restoration cases from the actual trusted revision. Recheck all triggered jobs before opening even a draft. If any evidence differs, keep the hold and withdraw the candidate.
+
+Retain the protected jobs. Legacy package and qualification Job coverage, historical consumer execution, provider independence, actual provider Argo output, full release transformations, lock freshness, complete hashed export and current advisory evidence still need independent qualification.

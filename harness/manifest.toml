@@ -251,7 +251,7 @@ launcher = "clusters/local-kind/registered-kind/run.sh"
 [inventory.ci.".github/workflows/provider-go.yml"]
 "provider-go / actions/checkout" = { kind = "declarative", command = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", sha256 = "7177db841e62bf45eaafb0f230af82ffbb8247da3dee26fbc308e579c6e61b44" }
 "provider-go / actions/setup-go" = { kind = "declarative", command = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", sha256 = "03d23acfc699c79b0576f45c41d00cb3c27f81b05ecc47bab023b7bd946c9af4" }
-"provider-go / Check reviewed branch and dependency scope" = { kind = "harness", command = "go test -count=1 ./cmd/k8s-infrastructure/testdata/verify -run \"TestGoLocks|TestBranchDelta|TestCandidateScope\"", sha256 = "fc32c16801d11da03413cb6f465be77315bae06d49b2af200aba745bd7e04693" }
+"provider-go / Check reviewed branch and dependency scope" = { kind = "harness", command = "go test -count=1 ./cmd/k8s-infrastructure/testdata/verify/policy_test.go -run \"TestGoLocks|TestBranchDelta|TestCandidateScope\"", sha256 = "7334b9d4fbc3b80e03b4c606af80dc083f3b928e6c43d13abc948931a487c90f" }
 "provider-go / go mod tidy -diff" = { kind = "setup", command = "go mod tidy -diff", sha256 = "ab15001c555ca8450cd49721946b59b417ef9c8ba6a20de813a462040a9f8f54" }
 "provider-go / git diff --exit-code -- go.mod go.sum" = { kind = "harness", command = "git diff --exit-code -- go.mod go.sum", sha256 = "2548a8bc237f72fcf18becd704594b224c8e277d2aa81ad1f73a5d88dd61e809" }
 "provider-go / go mod verify" = { kind = "harness", command = "go mod verify", sha256 = "17b044caffaa2d245a00c81ca6ec68cbca8fb036cd7229ac679249f51ce4671e" }

@@ -76,8 +76,8 @@ func allowed(path, mode string) bool {
 func TestBranchDelta(t *testing.T) {
 	// Bind job-level settings and the complete registration, including the
 	// untouched legacy entries. Step fingerprints alone omit job conditions.
-	verified(t, root+"harness/manifest.toml", "e1668af74bc414f2b126e613ea483cd1c9fbf85c413da9213590bf162449306a")
-	verified(t, root+".github/workflows/provider-go.yml", "0673d48fd6f536b787969d4a71b437624f9683cfc46dd40e988b6c97401ba40f")
+	verified(t, root+"harness/manifest.toml", "4e3f172f20f0c1282e31d963e4944f0fe80acfd5d23014d05288bcccd1edfd0a")
+	verified(t, root+".github/workflows/provider-go.yml", "2fbbb340ff966abdc261ce4ba7b3860acfa4f7122a6ace8bc4c91f8034a124a7")
 	verified(t, root+".github/workflows/pr-metadata.yml", "a9948008ed5e0dac27a6813e658faccb52f6f920c7bfdd2d59620753ae435496")
 	cmd := exec.Command("git", "diff", "--raw", "--no-renames", "-z", base, "HEAD", "--")
 	cmd.Dir = root
@@ -128,5 +128,21 @@ func TestSelectedModules(t *testing.T) {
 		if !selected[name] {
 			t.Fatal("missing selected dependency", name)
 		}
+	}
+}
+
+func verified(t *testing.T, path, digest string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil || !matches(raw, digest) {
+		t.Fatalf("missing or changed %s", filepath.Base(path))
+	}
+	return raw
+}
+
+func writeFixture(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
 	}
 }
