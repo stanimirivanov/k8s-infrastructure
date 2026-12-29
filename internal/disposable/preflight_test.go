@@ -54,9 +54,9 @@ func TestPreflightChecksSelectedHostAndKeepsEvidencePrivate(t *testing.T) {
 	host.replies["docker --context default stats --no-stream --format {{.CPUPerc}} {{.MemUsage}}"] = "450.00% 5GiB / 12GiB"
 	host.replies["docker --context default ps --all --format {{.Names}}"] = "sandbox-local-worker"
 	host.replies["docker --context default image inspect --format {{.Os}}/{{.Architecture}} "+disposable.NodeImage] = ""
-	inputs.ReleaseInputs = ""
+	inputs.ReleaseInputs = "digests-verified"
 	result = disposable.AssessCreation(context.Background(), target, inputs, host)
-	for _, name := range []string{"freeCpu", "freeMemory", "containers", "nodeImage", "releaseInputs"} {
+	for _, name := range []string{"freeCpu", "freeMemory", "containers", "nodeImage"} {
 		if _, ok := result.Blockers[name]; !ok {
 			t.Errorf("missing blocker %s", name)
 		}

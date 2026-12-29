@@ -2,6 +2,7 @@ package disposable_test
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -108,5 +109,26 @@ nodes:
 	}
 	if match, err := target.ValidateOwner(nil, nil, nil); err != nil || match {
 		t.Fatalf("absent ownership refused: %v", err)
+	}
+}
+
+func TestPrivatePreview(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := root + "/selection.toml"
+	if err := os.WriteFile(path, []byte(selection), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := disposable.Preview(path); err != nil || p["action"] != "up" {
+		t.Fatal(p, err)
+	}
+	link := t.TempDir() + "/link"
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := disposable.Preview(link + "/selection.toml"); err == nil {
+		t.Fatal("redirect accepted")
 	}
 }

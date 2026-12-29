@@ -67,12 +67,6 @@ func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host
 		"disk":     "No measured installation disk minimum. Check both volumes and free inodes.",
 		"peak":     "Docker stats estimate current usage only. Confirm an idle window for host CPU and bootstrap peaks.",
 	}}
-	available, err := host.AvailableMemory()
-	if err == nil {
-		report.Observed["hostAvailableBytes"] = available
-	}
-	report.check("hostMemory", "Check Linux MemAvailable and free RAM for both nodes.", err == nil && available >= 8*gib)
-	report.check("stateDisk", "Check state volume space and inodes.", report.disk(host, "state", target.StateRoot))
 	report.check("profile", "Restore the reviewed network profile.", inputs.Profile)
 	for _, declaration := range ReleaseDeclarations() {
 		checked := map[string]bool{"network": inputs.Network, "values": inputs.Values, "database": inputs.Database}[declaration.Key]
@@ -81,6 +75,15 @@ func AssessCreation(ctx context.Context, target Target, inputs InputStatus, host
 	if report.check("releaseInputs", "Inspect release-inputs and repeat explicit staging before creation.", inputs.ReleaseInputs == "not-staged" || inputs.ReleaseInputs == "digests-verified") {
 		report.Observed["releaseInputs"] = inputs.ReleaseInputs
 	}
+	if len(report.Blockers) > 0 {
+		return report
+	}
+	available, err := host.AvailableMemory()
+	if err == nil {
+		report.Observed["hostAvailableBytes"] = available
+	}
+	report.check("hostMemory", "Check Linux MemAvailable and free RAM for both nodes.", err == nil && available >= 8*gib)
+	report.check("stateDisk", "Check state volume space and inodes.", report.disk(host, "state", target.StateRoot))
 	run := func(args ...string) (string, bool) {
 		if ctx.Err() != nil {
 			return "", false

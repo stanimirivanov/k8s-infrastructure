@@ -61,3 +61,43 @@ func TestReviewedReleaseSelection(t *testing.T) {
 		t.Error("kind-storage is not a staged manifest")
 	}
 }
+
+func TestIncompleteStoreStopsBeforeHost(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/selection.toml", []byte(selection), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root+"/release-inputs", 0700); err != nil {
+		t.Fatal(err)
+	}
+	checkout := providerCheckout(t)
+	report, err := disposable.Preflight(root+"/selection.toml", checkout)
+	if err != nil || len(report.Blockers) != 1 || report.Blockers["releaseInputs"] == "" || report.Observed["hostAvailableBytes"] != nil {
+		t.Fatal(report, err)
+	}
+}
+
+func providerCheckout(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	const prefix = "clusters/local-kind/isolated-network-local/"
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root+"/"+prefix+"database", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"profile.yaml", "releases.json", "database/releases.json", "cilium-values.yaml"} {
+		raw, err := os.ReadFile("../../" + prefix + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(root+"/"+prefix+name, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}

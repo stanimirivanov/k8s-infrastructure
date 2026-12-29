@@ -17,14 +17,14 @@ const guide = `Discover laptop Kubernetes targets without accessing them.
 Choose the owner before operating a target:
   Disposable       disposable preview /absolute/path/selection.toml
                    disposable preflight SELECTION CHECKOUT reads the local host.
-                   disposable stage SELECTION CHECKOUT --execute stages release inputs.
+                   disposable stage SELECTION CHECKOUT --execute is unavailable.
   Rehearsal        preview describes historical OpenTofu targets only.
   Base             Local kind lifecycle (docs/local-kind.md).
   Registered       See docs/registered-kind-targets.md.
   Retained         Review evidence first (docs/retained-profile-transition.md).
   Consumer-pinned  Use the environment's immutable provider selection.
 
-This Go candidate supports historical rehearsal preview. Other operations
+This Go candidate supports disposable preview, preflight and historical rehearsal preview. Other operations
 require their corresponding reviewed Go conversion before use.
 `
 
